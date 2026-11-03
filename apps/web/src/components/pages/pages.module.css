@@ -30,10 +30,15 @@
   z-index: 1;
 }
 
+/* Content aligns with the page container (Figma 351:974: px 96). The 856px text measure is applied
+   to the copy, not the container, so the hero no longer shrinks and centres the whole block. */
 .pageHeroContent {
   position: relative;
   z-index: 2;
   padding: 60px 0;
+}
+
+.pageHeroContent > * {
   max-width: 860px;
 }
 
@@ -361,7 +366,7 @@
   display: grid;
   grid-template-columns: 1.4fr 1fr;
   gap: 28px;
-  padding: 60px 0;
+  align-items: start;
 }
 
 .guideCol {
@@ -968,8 +973,9 @@
 /* Stage 3: Job Details Page (Desktop 1440px from Figma 421:6082)   */
 /* ---------------------------------------------------------------- */
 
+/* Values follow Figma 421:6082 */
 .jobDetailsPage {
-  padding: 60px 0 100px;
+  padding: 80px 0 100px;
 }
 
 .jobDetailsBreadcrumb {
@@ -978,7 +984,7 @@
   gap: 8px;
   font-size: 14px;
   color: var(--blue-300);
-  margin-bottom: 32px;
+  margin-bottom: 40px;
 }
 
 .jobDetailsBreadcrumb a {
@@ -990,22 +996,33 @@
   color: var(--green-500);
 }
 
-.jobDetailsBreadcrumb span {
+.jobDetailsBreadcrumb [aria-current="page"] {
   color: var(--blue-500);
   font-weight: 700;
+}
+
+.breadcrumbSeparator {
+  color: var(--blue-300);
 }
 
 .jobDetailsHeaderCard {
   background: var(--white);
   border: 1px solid var(--blue-50);
-  border-radius: 20px;
-  padding: 36px 40px;
-  box-shadow: 0 4px 12px rgba(10, 38, 71, 0.04);
+  border-radius: 16px;
+  padding: 24px;
+  box-shadow: 0 4px 6px rgba(10, 38, 71, 0.03);
   display: flex;
-  align-items: flex-start;
+  flex-direction: column;
+  gap: 16px;
+  margin-bottom: 20px;
+}
+
+.jobDetailsTopRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   justify-content: space-between;
-  gap: 24px;
-  margin-bottom: 24px;
+  gap: 16px;
 }
 
 .jobDetailsHeaderLeft {
@@ -1013,56 +1030,56 @@
 }
 
 .jobDetailsRef {
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 700;
   color: var(--blue-300);
   display: block;
-  margin-bottom: 12px;
 }
 
 .jobDetailsTitle {
-  font-size: 32px;
+  font-size: 24px;
   font-weight: 700;
-  line-height: 40px;
+  line-height: 30px;
   color: var(--blue-500);
 }
 
 .jobDetailsSubtext {
-  font-size: 16px;
-  font-weight: 600;
-  color: var(--blue-400);
-  margin-top: 8px;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--blue-300);
+  margin-top: 6px;
 }
 
 .jobDetailsMetaRow {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 24px;
-  margin-top: 20px;
+  gap: 16px;
+  margin-top: 16px;
 }
 
 .jobDetailsMetaItem {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  font-size: 15px;
+  gap: 4px;
+  font-size: 14px;
   color: var(--blue-300);
 }
 
 .jobDetailsHeaderActions {
   display: flex;
   align-items: center;
-  gap: 16px;
+  gap: 10px;
 }
 
 .applyButton {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  min-width: 140px;
   padding: 0 32px;
   height: 48px;
-  border-radius: 12px;
+  border-radius: 16px;
   background: var(--green-500);
   color: var(--white);
   font-size: 16px;
@@ -1075,17 +1092,20 @@
   opacity: 0.9;
 }
 
+/* Figma 421:6517: text button with the archive-add icon, no border */
 .saveJobButton {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 8px;
+  min-width: 140px;
   padding: 0 20px;
   height: 48px;
-  border-radius: 12px;
-  border: 1.5px solid var(--green-500);
+  border-radius: 16px;
+  border: 0;
   background: transparent;
   color: var(--green-500);
-  font-size: 15px;
+  font-size: 16px;
   font-weight: 700;
   cursor: pointer;
   transition: all 0.2s;
@@ -1099,10 +1119,10 @@
 .jobDetailCard {
   background: var(--white);
   border: 1px solid var(--blue-50);
-  border-radius: 20px;
-  padding: 32px 40px;
-  box-shadow: 0 4px 12px rgba(10, 38, 71, 0.04);
-  margin-bottom: 24px;
+  border-radius: 16px;
+  padding: 24px;
+  box-shadow: 0 4px 6px rgba(10, 38, 71, 0.03);
+  margin-bottom: 20px;
 }
 
 .jobDetailCardTitle {
@@ -1116,23 +1136,22 @@
 
 .jobDetailCardBody {
   font-size: 16px;
-  line-height: 26px;
+  line-height: 1.6;
   color: var(--blue-400);
 }
 
 .jobCheckList {
   display: flex;
   flex-direction: column;
-  gap: 16px;
-  margin-top: 8px;
+  gap: 12px;
 }
 
 .jobCheckItem {
   display: flex;
   align-items: flex-start;
-  gap: 14px;
-  font-size: 15px;
-  line-height: 24px;
+  gap: 12px;
+  font-size: 16px;
+  line-height: 1.6;
   color: var(--blue-400);
 }
 
@@ -1140,9 +1159,9 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 22px;
-  height: 22px;
-  border-radius: 6px;
+  width: 24px;
+  height: 24px;
+  border-radius: 100px;
   background: var(--green-50);
   color: var(--green-500);
   flex-shrink: 0;
@@ -1479,13 +1498,8 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  .jobDetailsHeaderCard {
-    flex-direction: column;
-    align-items: stretch;
-  }
-
   .jobDetailsHeaderActions {
-    margin-top: 16px;
+    flex-wrap: wrap;
   }
 }
 
@@ -2280,3 +2294,808 @@
 
 
 
+
+/* ==========================================================================
+   Phase 1 UI layer: hero entrance, country pages, card/button/field states.
+   Figma values above are unchanged; motion is disabled under
+   prefers-reduced-motion by the global rule in app/globals.css.
+   ========================================================================== */
+
+/* Page heroes: background settles, copy rises in */
+.pageHeroBgImg {
+  animation: settle-in 1.8s var(--ease-out) var(--enter-delay) both;
+}
+
+.pageHeroContent > * {
+  animation: rise-in 0.8s var(--ease-out) var(--enter-delay) both;
+}
+
+.pageHeroContent > :nth-child(2) {
+  animation-delay: calc(var(--enter-delay) + 110ms);
+}
+
+.pageHeroContent > :nth-child(3) {
+  animation-delay: calc(var(--enter-delay) + 220ms);
+}
+
+.pageHeroContent > :nth-child(4) {
+  animation-delay: calc(var(--enter-delay) + 330ms);
+}
+
+/* Hero without an image: deliberate brand gradient with a soft teal glow */
+.pageHeroFallback {
+  background:
+    radial-gradient(circle at 85% 20%, rgba(73, 161, 161, 0.35), transparent 45%),
+    linear-gradient(135deg, var(--blue-500) 0%, #123a63 60%, var(--blue-400) 100%);
+}
+
+.heroBreadcrumb a {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 16px;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--blue-100);
+  transition: color var(--duration-fast) ease;
+}
+
+.heroBreadcrumb a svg {
+  transition: transform var(--duration-fast) var(--ease-out);
+}
+
+.heroBreadcrumb a:hover {
+  color: var(--white);
+}
+
+.heroBreadcrumb a:hover svg {
+  transform: translateX(-3px);
+}
+
+/* Shared button states */
+.btnPrimary,
+.btnOutline,
+.submitBtn,
+.applyButton,
+.saveJobButton,
+.authSubmitBtn,
+.pageBtn,
+.clearFiltersBtn {
+  transition:
+    background-color var(--duration-fast) ease,
+    border-color var(--duration-fast) ease,
+    color var(--duration-fast) ease,
+    box-shadow var(--duration-fast) ease,
+    opacity var(--duration-fast) ease,
+    transform var(--duration-fast) ease;
+}
+
+.btnPrimary:hover,
+.submitBtn:hover:not(:disabled) {
+  background: #157070;
+  box-shadow: 0 8px 20px rgba(27, 138, 138, 0.3);
+}
+
+.btnOutline:hover {
+  background: var(--white);
+  color: var(--blue-500);
+}
+
+.pageBtn:hover:not(.pageBtnActive) {
+  border-color: var(--green-500);
+  color: var(--green-500);
+}
+
+.btnPrimary:active,
+.btnOutline:active,
+.submitBtn:active:not(:disabled),
+.applyButton:active,
+.saveJobButton:active,
+.authSubmitBtn:active:not(:disabled),
+.pageBtn:active {
+  transform: scale(0.97);
+}
+
+/* Shared field focus ring (contact, jobs filters, auth forms) */
+.input:focus-visible,
+.select:focus-visible,
+.textarea:focus-visible,
+.filterSelect:focus-visible,
+.authInput:focus-visible {
+  outline: none;
+  border-color: var(--green-500);
+  box-shadow: var(--ring);
+}
+
+.input:hover:not(:focus),
+.select:hover:not(:focus),
+.textarea:hover:not(:focus),
+.authInput:hover:not(:focus) {
+  border-color: var(--blue-100);
+}
+
+.input,
+.select,
+.textarea,
+.authInput {
+  transition:
+    border-color var(--duration-fast) ease,
+    box-shadow var(--duration-fast) ease;
+}
+
+/* Image cards (countries, hospitals): whole card clickable, lift and zoom on hover.
+   Figma 351:984 uses a 16px radius for these cards. */
+.countryCard,
+.hospitalCard {
+  border-radius: 16px;
+  transition:
+    transform var(--duration) var(--ease-out),
+    box-shadow var(--duration) var(--ease-out);
+}
+
+/* The link's ::after must be sized by the card, so the content wrapper is static and the image
+   layers move below it inside the card's own stacking context. */
+.countryCard,
+.hospitalCard {
+  isolation: isolate;
+}
+
+.countryCardImg,
+.hospitalCardImg {
+  z-index: -2;
+}
+
+.countryCardOverlay,
+.hospitalCardOverlay,
+.countryCardIso {
+  z-index: -1;
+}
+
+.countryCardContent,
+.hospitalCardContent {
+  position: static;
+}
+
+.stretchedLink::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  border-radius: 16px;
+}
+
+/* A transform would make the link the containing block of its ::after, shrinking the click area
+   to the button mid-click, so stretched links skip the press-scale used by other buttons. */
+.stretchedLink:active {
+  transform: none;
+}
+
+.stretchedLink:focus-visible {
+  outline: none;
+}
+
+.stretchedLink:focus-visible::after {
+  outline: 3px solid var(--white);
+  outline-offset: -6px;
+}
+
+.countryCard:hover,
+.hospitalCard:hover,
+.countryCard:focus-within,
+.hospitalCard:focus-within {
+  transform: translateY(-4px);
+  box-shadow: 0 18px 40px rgba(10, 38, 71, 0.18);
+}
+
+.countryCardImg,
+.hospitalCardImg {
+  transition: transform var(--duration-slow) var(--ease-out);
+}
+
+.countryCard:hover .countryCardImg,
+.hospitalCard:hover .hospitalCardImg {
+  transform: scale(1.06);
+}
+
+.countryCardOverlay,
+.hospitalCardOverlay {
+  transition: background-color var(--duration) ease;
+}
+
+.countryCard:hover .countryCardOverlay,
+.hospitalCard:hover .hospitalCardOverlay {
+  background: rgba(10, 38, 71, 0.62);
+}
+
+.countryCard:hover .btnOutline,
+.hospitalCard:hover .btnOutline {
+  background: var(--white);
+  color: var(--blue-500);
+}
+
+.countryCard:hover .btnPrimary {
+  background: #157070;
+}
+
+.countryCardName {
+  transition: transform var(--duration) var(--ease-out);
+}
+
+.countryCard:hover .countryCardName {
+  transform: translateX(4px);
+}
+
+/* Countries listing: Figma 351:978 places the grid on a white section */
+.countriesSectionListing {
+  background: var(--white);
+}
+
+/* Country card without an uploaded image */
+.countryCardFallback {
+  background:
+    radial-gradient(circle at 80% 15%, rgba(73, 161, 161, 0.45), transparent 50%),
+    linear-gradient(160deg, var(--blue-400) 0%, var(--blue-500) 70%);
+}
+
+.countryCardFallback .countryCardOverlay {
+  background: transparent;
+}
+
+.countryCardIso {
+  position: absolute;
+  top: 20px;
+  right: 24px;
+  z-index: 1;
+  font-family: var(--font-alexandria, Alexandria), sans-serif;
+  font-size: 88px;
+  line-height: 1;
+  letter-spacing: 0.04em;
+  color: rgba(255, 255, 255, 0.12);
+}
+
+/* Country details: "On this page" chips, sticky under the header */
+.guideNav {
+  position: sticky;
+  top: var(--header-height);
+  z-index: 10;
+  background: rgba(255, 255, 255, 0.92);
+  backdrop-filter: blur(8px);
+  border-bottom: 1px solid var(--blue-50);
+}
+
+.guideNavInner {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-height: 64px;
+}
+
+.guideNavLabel {
+  flex-shrink: 0;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--blue-300);
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+
+.guideNavList {
+  display: flex;
+  gap: 8px;
+  min-width: 0;
+  padding: 12px 2px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.guideNavList::-webkit-scrollbar {
+  display: none;
+}
+
+.guideNavLink {
+  display: inline-flex;
+  align-items: center;
+  height: 36px;
+  padding: 0 14px;
+  border: 1px solid var(--blue-50);
+  border-radius: 999px;
+  background: var(--white);
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--blue-400);
+  white-space: nowrap;
+  transition:
+    background-color var(--duration-fast) ease,
+    border-color var(--duration-fast) ease,
+    color var(--duration-fast) ease;
+}
+
+.guideNavLink:hover {
+  border-color: var(--green-500);
+  background: var(--green-50);
+  color: var(--green-500);
+}
+
+/* Guide sections land below the sticky header and chip bar */
+.infoCard {
+  scroll-margin-top: calc(var(--header-height) + 80px);
+  transition:
+    border-color var(--duration) ease,
+    box-shadow var(--duration) ease;
+}
+
+.infoCard:hover {
+  border-color: rgba(27, 138, 138, 0.3);
+  box-shadow: 0 10px 24px rgba(10, 38, 71, 0.06);
+}
+
+.infoCard:target {
+  border-color: var(--green-500);
+  box-shadow: var(--ring);
+}
+
+/* Country details: closing call to action */
+.guideCta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  margin-top: 40px;
+  padding: 32px 40px;
+  border-radius: 20px;
+  background: linear-gradient(90deg, var(--blue-500) 0%, #22466f 100%);
+  color: var(--white);
+}
+
+.guideCtaTitle {
+  font-size: 28px;
+  font-weight: 400;
+  line-height: 34px;
+}
+
+.guideCtaBody {
+  margin-top: 8px;
+  font-size: 16px;
+  line-height: 24px;
+  color: var(--blue-100);
+}
+
+.guideCtaButton,
+.emptyStatePrimary {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 48px;
+  padding: 0 24px;
+  border-radius: 16px;
+  background: var(--green-500);
+  color: var(--white);
+  font-size: 16px;
+  font-weight: 700;
+  transition:
+    background-color var(--duration-fast) ease,
+    box-shadow var(--duration-fast) ease,
+    transform var(--duration-fast) ease;
+}
+
+.guideCtaButton svg {
+  transition: transform var(--duration-fast) var(--ease-out);
+}
+
+.guideCtaButton:hover,
+.emptyStatePrimary:hover {
+  background: #157070;
+  box-shadow: 0 8px 20px rgba(27, 138, 138, 0.3);
+}
+
+.guideCtaButton:hover svg {
+  transform: translateX(4px);
+}
+
+.guideCtaButton:active,
+.emptyStatePrimary:active {
+  transform: scale(0.97);
+}
+
+/* Country guide not yet published: give the visitor next steps instead of a dead end */
+.guideEmptyState {
+  max-width: 760px;
+  margin-inline: auto;
+}
+
+.emptyStateActions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 12px;
+  margin-top: 28px;
+}
+
+.emptyStateSecondary {
+  display: inline-flex;
+  align-items: center;
+  height: 48px;
+  padding: 0 24px;
+  border: 1px solid var(--blue-50);
+  border-radius: 16px;
+  background: var(--white);
+  color: var(--blue-500);
+  font-size: 16px;
+  font-weight: 700;
+  transition:
+    border-color var(--duration-fast) ease,
+    color var(--duration-fast) ease;
+}
+
+.emptyStateSecondary:hover {
+  border-color: var(--green-500);
+  color: var(--green-500);
+}
+
+/* Informational cards on About / Contact / Jobs */
+.visionMissionCard,
+.whyCard,
+.stepCard {
+  transition:
+    transform var(--duration) var(--ease-out),
+    box-shadow var(--duration) var(--ease-out),
+    border-color var(--duration) ease;
+}
+
+.whyCard:hover,
+.visionMissionCard:hover {
+  transform: translateY(-3px);
+  border-color: rgba(27, 138, 138, 0.35);
+  box-shadow: var(--shadow-hover);
+}
+
+.stepCard:hover {
+  transform: translateY(-3px);
+  border-color: rgba(255, 255, 255, 0.3);
+}
+
+.whyBadge {
+  transition:
+    background-color var(--duration) ease,
+    color var(--duration) ease;
+}
+
+.whyCard:hover .whyBadge {
+  background: var(--green-500);
+  color: var(--white);
+}
+
+/* FAQ accordion */
+.faqItem {
+  transition:
+    border-color var(--duration) ease,
+    box-shadow var(--duration) ease;
+}
+
+.faqItem:hover,
+.faqItemOpen {
+  border-color: rgba(27, 138, 138, 0.35);
+}
+
+.faqItemOpen {
+  box-shadow: 0 10px 24px rgba(10, 38, 71, 0.06);
+}
+
+.faqQuestion {
+  transition: color var(--duration-fast) ease;
+}
+
+.faqTrigger:hover .faqQuestion {
+  color: var(--green-500);
+}
+
+.faqIcon {
+  background: var(--page-bg);
+  transition:
+    transform var(--duration) var(--ease-out),
+    background-color var(--duration) ease,
+    color var(--duration) ease;
+}
+
+.faqItemOpen .faqIcon {
+  transform: rotate(180deg);
+  background: var(--green-50);
+  color: var(--green-500);
+}
+
+/* Answer height animates with the grid-rows technique; the closed panel is hidden from assistive tech */
+.faqPanel {
+  display: grid;
+  grid-template-rows: 0fr;
+  visibility: hidden;
+  transition:
+    grid-template-rows var(--duration) var(--ease-out),
+    visibility 0s linear var(--duration);
+}
+
+.faqItemOpen .faqPanel {
+  grid-template-rows: 1fr;
+  visibility: visible;
+  transition-delay: 0s;
+}
+
+.faqPanel > div {
+  overflow: hidden;
+}
+
+/* Responsive: country cards and guide on smaller screens */
+@media (max-width: 1024px) {
+  .countryCard,
+  .countryCardLarge {
+    min-height: 320px;
+  }
+
+  .guideCta {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}
+
+@media (max-width: 640px) {
+  .countryCard,
+  .countryCardLarge,
+  .hospitalCard {
+    min-height: 280px;
+    padding: 24px 20px;
+  }
+
+  .countryCardName {
+    font-size: 24px;
+    line-height: 30px;
+  }
+
+  .countryCardIso {
+    font-size: 64px;
+  }
+
+  .guideNavLabel {
+    display: none;
+  }
+
+  .infoCard {
+    padding: 24px;
+  }
+
+  .guideCta {
+    padding: 28px 24px;
+  }
+
+  .guideCtaButton,
+  .emptyStatePrimary,
+  .emptyStateSecondary {
+    width: 100%;
+    justify-content: center;
+  }
+
+  .countriesSection,
+  .hospitalsSection,
+  .faqSection,
+  .aboutVisionMission,
+  .aboutApproach,
+  .aboutWhy {
+    padding: 56px 0;
+  }
+
+  .pageHero {
+    min-height: 0;
+  }
+
+  .pageHeroContent {
+    padding: 48px 0;
+  }
+}
+
+/* ==========================================================================
+   Apply Job (Figma 421:6725): section cards with a teal bar title,
+   two-column fields, 48px inputs, full-width submit
+   ========================================================================== */
+.applyPage {
+  min-height: 80vh;
+  padding: 60px 0 80px;
+  background: var(--page-bg);
+}
+
+.applyForm {
+  display: flex;
+  flex-direction: column;
+  gap: 32px;
+}
+
+.applyTitle {
+  font-size: 32px;
+  font-weight: 700;
+  line-height: 39px;
+  color: var(--blue-500);
+}
+
+.applyIntro {
+  margin-top: -24px; /* 8px below the title, as in Figma, inside the 32px form gap */
+  font-size: 16px;
+  line-height: 24px;
+  color: var(--blue-300);
+}
+
+.applySection {
+  min-width: 0;
+  margin: 0;
+  padding: 24px;
+  border: 1px solid var(--blue-50);
+  border-radius: 16px;
+  background: var(--white);
+  box-shadow: 0 4px 6px rgba(10, 38, 71, 0.03);
+}
+
+/* A floated legend behaves like a normal heading inside the padded card */
+.applySectionTitle {
+  float: left;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0 0 16px;
+  padding: 0;
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--blue-500);
+}
+
+.applySectionTitle::before {
+  content: "";
+  width: 4px;
+  height: 20px;
+  border-radius: 2px;
+  background: var(--green-500);
+  flex-shrink: 0;
+}
+
+.applySectionTitle + * {
+  clear: both;
+}
+
+.applyGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px 24px;
+}
+
+.applyLabel {
+  display: block;
+  margin-bottom: 8px;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--blue-500);
+}
+
+.applyInput {
+  width: 100%;
+  height: 48px;
+  padding: 0 16px;
+  border: 1px solid var(--blue-50);
+  border-radius: 16px;
+  background: var(--white);
+  color: var(--blue-500);
+  font-size: 14px;
+  transition:
+    border-color var(--duration-fast) ease,
+    box-shadow var(--duration-fast) ease;
+}
+
+.applyInput::placeholder {
+  color: var(--blue-200);
+}
+
+.applyInput:hover:not(:focus):not(:disabled) {
+  border-color: var(--blue-100);
+}
+
+.applyInput:focus-visible {
+  outline: none;
+  border-color: var(--green-500);
+  box-shadow: var(--ring);
+}
+
+select.applyInput {
+  appearance: none;
+  padding-right: 44px;
+  background-image: url("data:image/svg+xml;charset=UTF-8,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%235b6e84' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3e%3cpolyline points='6 9 12 15 18 9'%3e%3c/polyline%3e%3c/svg%3e");
+  background-repeat: no-repeat;
+  background-position: right 16px center;
+  background-size: 18px;
+  cursor: pointer;
+}
+
+/* Matches the previous disabled look of the notice-period select */
+.applyInput:disabled {
+  background-color: var(--page-bg);
+  color: var(--blue-200);
+  cursor: not-allowed;
+}
+
+.applySalary {
+  display: flex;
+  gap: 8px;
+}
+
+.applyCurrency {
+  flex: 0 0 104px;
+}
+
+.applyTextarea {
+  height: auto;
+  min-height: 120px;
+  padding: 16px;
+  line-height: 1.5;
+  resize: vertical;
+}
+
+.applyConsent {
+  padding: 16px;
+  border-radius: 16px;
+  background: var(--white);
+  border: 1px solid var(--blue-50);
+}
+
+.applyActions {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+}
+
+.applySubmit {
+  width: 100%;
+  border: 0;
+  font-size: 18px;
+  cursor: pointer;
+}
+
+.applySubmit:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.applyCancel {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--blue-300);
+  transition: color var(--duration-fast) ease;
+}
+
+.applyCancel:hover {
+  color: var(--green-500);
+}
+
+@media (max-width: 768px) {
+  .applyGrid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 640px) {
+  .applyPage {
+    padding: 40px 0 56px;
+  }
+
+  .applyTitle {
+    font-size: 26px;
+    line-height: 32px;
+  }
+
+  .applySection {
+    padding: 20px;
+  }
+}
+
+/* Press feedback on whole-card links */
+.countryCard:active,
+.hospitalCard:active {
+  transform: translateY(-2px) scale(0.985);
+  transition-duration: 120ms;
+}

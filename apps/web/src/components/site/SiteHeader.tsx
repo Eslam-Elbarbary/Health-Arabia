@@ -15,6 +15,7 @@ import {
 } from "iconsax-react";
 import Image from "next/image";
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import type { HeaderContent, LinkItem } from "@/lib/home-content";
 import styles from "./site.module.css";
 
@@ -47,11 +48,50 @@ export function SiteHeader({
   content: HeaderContent;
   activeHref: string;
 }) {
+  const pathname = usePathname();
   const [user, setUser] = useState<AuthUser | null>(null);
   const [loadingSession, setLoadingSession] = useState(true);
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [avatarFailed, setAvatarFailed] = useState(false);
+  const [scrolled, setScrolled] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
+  const mobileMenuRef = useRef<HTMLDetailsElement>(null);
+
+  // Sticky header gains a stronger shadow once the page scrolls
+  useEffect(() => {
+    const onScroll = () => setScrolled(window.scrollY > 8);
+    onScroll();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, []);
+
+  // Mobile menu: close on Escape or a click outside it. Links close it themselves (closeMobileMenu),
+  // because client-side navigation keeps the header mounted and the <details> would stay open.
+  useEffect(() => {
+    const menu = mobileMenuRef.current;
+    if (!menu) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && menu.open) {
+        menu.open = false;
+        menu.querySelector("summary")?.focus();
+      }
+    };
+    const onPointerDown = (event: PointerEvent) => {
+      if (menu.open && !menu.contains(event.target as Node)) menu.open = false;
+    };
+    document.addEventListener("keydown", onKeyDown);
+    document.addEventListener("pointerdown", onPointerDown);
+    return () => {
+      document.removeEventListener("keydown", onKeyDown);
+      document.removeEventListener("pointerdown", onPointerDown);
+    };
+  }, []);
+
+  const closeMobileMenu = (event: React.MouseEvent<HTMLElement>) => {
+    if ((event.target as HTMLElement).closest("a") && mobileMenuRef.current) {
+      mobileMenuRef.current.open = false;
+    }
+  };
 
   // Check active session from /api/auth/me
   useEffect(() => {
@@ -129,6 +169,10 @@ export function SiteHeader({
     </>
   );
 
+  // Figma 428:2715 marks the current page inside the account dropdown
+  const menuItemClass = (href: string) =>
+    `${styles.accountMenuItem} ${pathname === href ? styles.accountMenuItemActive : ""}`;
+
   // Derive initials for avatar
   const getInitials = (name?: string | null) => {
     if (!name) return "HA";
@@ -138,7 +182,7 @@ export function SiteHeader({
   };
 
   return (
-    <header className={styles.header}>
+    <header className={`${styles.header} ${scrolled ? styles.headerScrolled : ""}`}>
       <div className={`container ${styles.headerInner}`}>
         <Link href="/" className={styles.logo} aria-label={`${content.brand?.name ?? "Health Arabia"} home`}>
           <Image
@@ -219,31 +263,27 @@ export function SiteHeader({
                 />
               </button>
 
-              {/* Authenticated Dropdown Menu matching Figma (428:2716 / 446:2320) */}
+              {/* Authenticated Dropdown Menu matching Figma (428:2715 doctor / 430:4233 hospital) */}
               {dropdownOpen && (
                 <div className={styles.accountDropdown}>
-                  <div className={styles.accountDropdownHeader}>
-                    <div className={styles.dropdownName}>{user.displayName || user.email}</div>
-                    <div className={styles.dropdownBadgeRow}>
-                      <span className={styles.dropdownRoleBadge}>{user.role}</span>
-                      <span
-                        className={`${styles.dropdownStatusBadge} ${
-                          user.status === "APPROVED"
-                            ? styles.statusApproved
-                            : styles.statusPending
-                        }`}
-                      >
-                        {user.status === "APPROVED" ? "Verified" : "Pending Review"}
-                      </span>
+                  {/* Not in Figma: kept only while the account is not approved, so the user can see why access is limited */}
+                  {user.status !== "APPROVED" ? (
+                    <div className={styles.accountDropdownHeader}>
+                      <div className={styles.dropdownName}>{user.displayName || user.email}</div>
+                      <div className={styles.dropdownBadgeRow}>
+                        <span className={styles.dropdownRoleBadge}>{user.role}</span>
+                        <span className={`${styles.dropdownStatusBadge} ${styles.statusPending}`}>Pending Review</span>
+                      </div>
                     </div>
-                  </div>
+                  ) : null}
 
                   <div className={styles.accountDropdownList}>
                     {user.role === "DOCTOR" && (
                       <>
                         <Link
                           href="/dashboard/doctor"
-                          className={styles.accountMenuItem}
+                          className={menuItemClass("/dashboard/doctor")}
+                          aria-current={pathname === "/dashboard/doctor" ? "page" : undefined}
                           onClick={() => setDropdownOpen(false)}
                         >
                           <Element3 size={20} color="currentColor" variant="Outline" />
@@ -252,7 +292,8 @@ export function SiteHeader({
 
                         <Link
                           href="/profile/doctor"
-                          className={styles.accountMenuItem}
+                          className={menuItemClass("/profile/doctor")}
+                          aria-current={pathname === "/profile/doctor" ? "page" : undefined}
                           onClick={() => setDropdownOpen(false)}
                         >
                           <Profile size={20} color="currentColor" variant="Outline" />
@@ -261,7 +302,8 @@ export function SiteHeader({
 
                         <Link
                           href="/settings"
-                          className={styles.accountMenuItem}
+                          className={menuItemClass("/settings")}
+                          aria-current={pathname === "/settings" ? "page" : undefined}
                           onClick={() => setDropdownOpen(false)}
                         >
                           <Setting2 size={20} color="currentColor" variant="Outline" />
@@ -292,7 +334,8 @@ export function SiteHeader({
                       <>
                         <Link
                           href="/dashboard/facility"
-                          className={styles.accountMenuItem}
+                          className={menuItemClass("/dashboard/facility")}
+                          aria-current={pathname === "/dashboard/facility" ? "page" : undefined}
                           onClick={() => setDropdownOpen(false)}
                         >
                           <Element3 size={20} color="currentColor" variant="Outline" />
@@ -301,7 +344,8 @@ export function SiteHeader({
 
                         <Link
                           href="/profile/facility"
-                          className={styles.accountMenuItem}
+                          className={menuItemClass("/profile/facility")}
+                          aria-current={pathname === "/profile/facility" ? "page" : undefined}
                           onClick={() => setDropdownOpen(false)}
                         >
                           <Profile size={20} color="currentColor" variant="Outline" />
@@ -310,7 +354,8 @@ export function SiteHeader({
 
                         <Link
                           href="/settings"
-                          className={styles.accountMenuItem}
+                          className={menuItemClass("/settings")}
+                          aria-current={pathname === "/settings" ? "page" : undefined}
                           onClick={() => setDropdownOpen(false)}
                         >
                           <Setting2 size={20} color="currentColor" variant="Outline" />
@@ -392,11 +437,11 @@ export function SiteHeader({
           )}
 
           {/* Responsive Mobile Drawer Menu */}
-          <details className={styles.mobileMenu}>
-            <summary className={styles.mobileMenuButton} aria-label="Open menu">
+          <details className={styles.mobileMenu} ref={mobileMenuRef}>
+            <summary className={styles.mobileMenuButton} aria-label="Menu">
               <HambergerMenu size={24} color="currentColor" variant="Outline" />
             </summary>
-            <nav className={styles.mobileNav} aria-label="Main mobile">
+            <nav className={styles.mobileNav} aria-label="Main mobile" onClick={closeMobileMenu}>
               {navLinks}
               {content.secondaryLink ? (
                 <MaybeLink item={content.secondaryLink} className={styles.navLink} />

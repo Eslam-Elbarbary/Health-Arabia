@@ -16,6 +16,16 @@
 
   --container: 1248px;
   --gutter: 96px;
+
+  /* Interaction tokens (not in Figma: the design is static, so motion follows these restrained defaults) */
+  --header-height: 88px;
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --duration-fast: 160ms;
+  --duration: 240ms;
+  --duration-slow: 600ms;
+  --shadow-card: 0 4px 10px rgba(10, 38, 71, 0.03);
+  --shadow-hover: 0 14px 32px rgba(10, 38, 71, 0.1);
+  --ring: 0 0 0 3px rgba(27, 138, 138, 0.25);
 }
 
 @media (max-width: 1024px) {
@@ -27,6 +37,7 @@
 @media (max-width: 640px) {
   :root {
     --gutter: 20px;
+    --header-height: 72px;
   }
 }
 
@@ -38,6 +49,19 @@
 
 html {
   -webkit-text-size-adjust: 100%;
+  /* In-page anchors land below the sticky header */
+  scroll-padding-top: calc(var(--header-height) + 16px);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html {
+    scroll-behavior: smooth;
+  }
+}
+
+::selection {
+  background: var(--green-50);
+  color: var(--blue-500);
 }
 
 body {
@@ -72,6 +96,12 @@ select {
   font: inherit;
 }
 
+/* Inputs and textareas use the brand font (browsers default them to system/monospace fonts); sizes are unchanged */
+input,
+textarea {
+  font-family: inherit;
+}
+
 :focus-visible {
   outline: 2px solid var(--green-500);
   outline-offset: 2px;
@@ -89,4 +119,214 @@ select {
   overflow: hidden;
   clip: rect(0 0 0 0);
   white-space: nowrap;
+}
+
+/* Keyboard focus on dark surfaces (heroes, image cards, banners, footer) */
+:where([data-surface="dark"]) :focus-visible {
+  outline-color: var(--white);
+}
+
+/* --------------------------------------------------------------------------
+   Motion system. The designs are static, so motion is an enhancement: every
+   rule below leaves content visible when scripts or animations do not run.
+   -------------------------------------------------------------------------- */
+
+/* Initial loads delay page entrances until the preloader lifts; navigations start at once.
+   Without scripts the delay still ends, so content always appears. */
+:root {
+  --enter-delay: 0.45s;
+}
+
+html[data-preloader] {
+  --enter-delay: 0s;
+}
+
+@keyframes rise-in {
+  from {
+    opacity: 0;
+    transform: translateY(28px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes settle-in {
+  from {
+    transform: scale(1.1);
+  }
+  to {
+    transform: none;
+  }
+}
+
+@keyframes page-enter {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* Coordinated page entrance: each page's <main> fades and rises in when it mounts */
+main {
+  animation: page-enter 0.55s var(--ease-out) var(--enter-delay) backwards;
+}
+
+/* Scroll reveal (see components/site/ScrollReveal.tsx). Animations use backwards fill only, so once
+   finished they never override a card's own hover transform or transitions. */
+html[data-reveal-ready] [data-reveal]:not(.is-revealed),
+html[data-reveal-ready] [data-reveal-stagger]:not(.is-revealed) > * {
+  opacity: 0;
+}
+
+[data-reveal].is-revealed {
+  animation: rise-in 0.75s var(--ease-out) backwards;
+}
+
+/* Staggered children: up to nine steps of 90ms */
+[data-reveal-stagger].is-revealed > * {
+  animation: rise-in 0.7s var(--ease-out) calc(var(--reveal-i, 0) * 90ms) backwards;
+}
+
+/* Printing never waits for a scroll: every revealed block prints */
+@media print {
+  html[data-reveal-ready] [data-reveal]:not(.is-revealed),
+  html[data-reveal-ready] [data-reveal-stagger]:not(.is-revealed) > * {
+    opacity: 1;
+  }
+
+  .site-preloader {
+    display: none;
+  }
+}
+
+/* --------------------------------------------------------------------------
+   Branded preloader (markup in app/layout.tsx, lifecycle in RouteTransitions)
+   -------------------------------------------------------------------------- */
+.site-preloader {
+  position: fixed;
+  inset: 0;
+  z-index: 2000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--white);
+  /* Failsafe without JavaScript: fades out by itself after 3s */
+  animation: preloader-failsafe 0.4s ease 3s forwards;
+}
+
+.site-preloader-inner {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 20px;
+}
+
+.site-preloader-logo {
+  display: block;
+  width: 360px; /* the asset has transparent padding, so it renders larger than the header logo */
+  max-width: 78vw;
+  height: auto;
+  animation: preloader-breathe 1.6s ease-in-out infinite;
+}
+
+.site-preloader-bar {
+  position: relative;
+  width: 160px;
+  height: 3px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: var(--green-50);
+}
+
+.site-preloader-bar::after {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 40%;
+  border-radius: 3px;
+  background: var(--green-500);
+  animation: preloader-slide 1.1s ease-in-out infinite;
+}
+
+html[data-preloader="done"] .site-preloader {
+  animation: none;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition:
+    opacity 0.35s ease,
+    visibility 0s linear 0.35s;
+}
+
+/* During a slow navigation the current page stays visible behind a soft veil */
+html[data-preloader="route"] .site-preloader {
+  animation: preloader-veil-in 0.25s ease both;
+  background: rgba(248, 250, 252, 0.82);
+  backdrop-filter: blur(3px);
+}
+
+@keyframes preloader-failsafe {
+  to {
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+  }
+}
+
+@keyframes preloader-veil-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes preloader-breathe {
+  0%,
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+  50% {
+    transform: scale(1.04);
+    opacity: 0.85;
+  }
+}
+
+@keyframes preloader-slide {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(250%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-delay: 0s !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    transition-delay: 0s !important;
+  }
+
+  html[data-reveal-ready] [data-reveal]:not(.is-revealed),
+  html[data-reveal-ready] [data-reveal-stagger]:not(.is-revealed) > * {
+    opacity: 1;
+  }
+
+  /* Static logo; on the initial load the no-script failsafe still lifts the preloader after 3s */
+  html:not([data-preloader]) .site-preloader {
+    animation: preloader-failsafe 0.01ms linear 3s forwards !important;
+  }
 }

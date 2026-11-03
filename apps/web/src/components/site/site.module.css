@@ -1,9 +1,15 @@
 /* Header: Figma "Header" component 551:5801 (1440 x 88) */
 .header {
-  position: relative;
+  position: sticky;
+  top: 0;
   z-index: 20;
   background: var(--white);
   box-shadow: 0 4px 10px rgba(10, 38, 71, 0.05);
+  transition: box-shadow var(--duration) ease;
+}
+
+.headerScrolled {
+  box-shadow: 0 8px 24px rgba(10, 38, 71, 0.1);
 }
 
 .headerInner {
@@ -34,9 +40,43 @@
   white-space: nowrap;
 }
 
+.navLink {
+  transition: color var(--duration-fast) ease;
+}
+
 .navLink:hover,
 .navLinkActive {
   color: var(--green-500);
+}
+
+/* Figma marks the active item with Bold weight (551:5878) */
+.navLinkActive {
+  font-weight: 700;
+}
+
+/* Desktop nav: underline slides in on hover and marks the current page */
+.nav .navLink {
+  position: relative;
+  padding-block: 6px;
+}
+
+.nav .navLink::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--green-500);
+  transform: scaleX(0);
+  transform-origin: left;
+  transition: transform var(--duration) var(--ease-out);
+}
+
+.nav .navLink:hover::after,
+.nav .navLinkActive::after {
+  transform: scaleX(1);
 }
 
 .headerActions {
@@ -70,16 +110,37 @@
   cursor: pointer;
   white-space: nowrap;
   text-decoration: none;
-  transition: background-color 0.2s ease;
+  transition:
+    background-color var(--duration-fast) ease,
+    transform var(--duration-fast) ease;
 }
 
 .joinButton:hover {
   background: #157070;
 }
 
+.joinButton:active {
+  transform: scale(0.97);
+}
+
+.joinButton svg {
+  transition: transform var(--duration) var(--ease-out);
+}
+
+.joinMenu:hover .joinButton svg,
+.joinMenu:focus-within .joinButton svg {
+  transform: rotate(180deg);
+}
+
 /* Figma "Join as" overlay 480:2254 (274 x 82) */
 .joinList {
-  display: none;
+  visibility: hidden;
+  opacity: 0;
+  transform: translateY(-6px);
+  transition:
+    opacity var(--duration-fast) ease,
+    transform var(--duration-fast) ease,
+    visibility 0s linear var(--duration-fast);
   position: absolute;
   top: calc(100% + 4px);
   right: 0;
@@ -87,16 +148,26 @@
   background: var(--white);
   box-shadow: 0 8px 24px rgba(10, 38, 71, 0.12);
   border-radius: 8px;
-  overflow: hidden;
   list-style: none;
   padding: 0;
   margin: 0;
   z-index: 50;
 }
 
+/* Hover bridge so the pointer can travel across the 4px gap without the list closing */
+.joinList::before {
+  content: "";
+  position: absolute;
+  inset: -8px 0 auto;
+  height: 8px;
+}
+
 .joinMenu:hover .joinList,
 .joinMenu:focus-within .joinList {
-  display: block;
+  visibility: visible;
+  opacity: 1;
+  transform: none;
+  transition-delay: 0s;
 }
 
 .joinItem {
@@ -107,6 +178,30 @@
   padding: 0 12px;
   font-size: 14px;
   color: var(--blue-300);
+  transition:
+    background-color var(--duration-fast) ease,
+    color var(--duration-fast) ease;
+}
+
+.joinList li:first-child .joinItem {
+  border-radius: 8px 8px 0 0;
+}
+
+.joinList li:last-child .joinItem {
+  border-radius: 0 0 8px 8px;
+}
+
+.joinItem:hover {
+  background: var(--green-50);
+  color: var(--green-500);
+}
+
+.joinItem svg:last-child {
+  transition: transform var(--duration-fast) ease;
+}
+
+.joinItem:hover svg:last-child {
+  transform: rotate(-90deg) translateY(3px);
 }
 
 .joinItemActive {
@@ -139,10 +234,20 @@
   color: var(--blue-500);
   list-style: none;
   cursor: pointer;
+  transition:
+    background-color var(--duration-fast) ease,
+    border-color var(--duration-fast) ease;
 }
 
 .mobileMenuButton::-webkit-details-marker {
   display: none;
+}
+
+.mobileMenuButton:hover,
+.mobileMenu[open] .mobileMenuButton {
+  background: var(--green-50);
+  border-color: var(--green-50);
+  color: var(--green-500);
 }
 
 .mobileNav {
@@ -151,12 +256,35 @@
   right: 0;
   display: flex;
   flex-direction: column;
-  gap: 16px;
-  min-width: 240px;
-  padding: 20px;
+  gap: 4px;
+  min-width: 260px;
+  max-height: calc(100dvh - var(--header-height) - 16px);
+  overflow-y: auto;
+  padding: 12px;
   border-radius: 16px;
   background: var(--white);
   box-shadow: 0 8px 24px rgba(10, 38, 71, 0.12);
+  animation: fadeInDown var(--duration) var(--ease-out);
+}
+
+/* Comfortable touch targets in the mobile drawer */
+.mobileNav > .navLink,
+.mobileUserSection > .navLink {
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: 10px;
+  font-size: 16px;
+  color: var(--blue-400);
+}
+
+.mobileNav > .navLink:hover,
+.mobileUserSection > .navLink:hover {
+  background: var(--page-bg);
+}
+
+.mobileNav > .navLinkActive {
+  background: var(--green-50);
+  color: var(--green-500);
 }
 
 /* Reserved space during auth check to prevent layout jump */
@@ -243,9 +371,10 @@
   flex-shrink: 0;
 }
 
+/* Figma 428:2650 / 430:3876: 14px Carlito Regular, navy */
 .accountUserName {
   font-size: 14px;
-  font-weight: 700;
+  font-weight: 400;
   color: var(--blue-500);
   max-width: 160px;
   white-space: nowrap;
@@ -262,16 +391,17 @@
   transform: rotate(180deg);
 }
 
-/* Authenticated Dropdown Menu matching Figma 428:2716 & 446:2320 */
+/* Figma "Dropdown Menu" 428:2715 (doctor) / 430:4233 (hospital): 202px, square corners */
 .accountDropdown {
   position: absolute;
   top: calc(100% + 8px);
   right: 0;
-  width: 230px;
+  width: 202px;
   background: #ffffff;
-  border-radius: 12px;
-  box-shadow: 0 10px 25px rgba(10, 38, 71, 0.12);
-  border: 1px solid #e2e8f0;
+  box-shadow:
+    0 2px 4px rgba(0, 0, 0, 0.05),
+    0 4px 12px rgba(0, 0, 0, 0.1);
+  border: 1px solid #e0e5eb;
   overflow: hidden;
   z-index: 60;
   animation: fadeInDown 0.15s ease-out;
@@ -341,18 +471,19 @@
 .accountDropdownList {
   display: flex;
   flex-direction: column;
-  padding: 6px 0;
 }
 
 .accountMenuItem {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 9px 16px;
-  font-size: 13px;
-  font-weight: 600;
+  padding: 10px 16px;
+  font-size: 14px;
+  font-weight: 400;
   color: var(--blue-300);
-  transition: all 0.15s ease;
+  transition:
+    background-color var(--duration-fast) ease,
+    color var(--duration-fast) ease;
   width: 100%;
   text-align: left;
   background: none;
@@ -360,31 +491,35 @@
   cursor: pointer;
 }
 
-.accountMenuItem:hover {
-  background: var(--green-50);
-  color: var(--green-500);
+.accountMenuItem svg {
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
 }
 
-.accountLogoutItem {
-  color: #dc2626;
-  border-top: 1px solid #f1f5f9;
-  margin-top: 4px;
-  padding-top: 10px;
+.accountMenuItem:hover,
+.accountMenuItemActive {
+  background: #f0f5fa;
+  color: var(--blue-500);
 }
 
+.accountMenuItemActive {
+  font-weight: 700;
+}
+
+/* Log out keeps the default item style in Figma (446:2398) */
 .accountLogoutItem:hover {
-  background: #fee2e2;
-  color: #b91c1c;
+  background: #f0f5fa;
+  color: var(--blue-500);
 }
 
 .accountDangerItem {
-  font-size: 12px;
-  color: #94a3b8;
+  color: var(--red);
 }
 
 .accountDangerItem:hover {
-  background: #fff1f2;
-  color: #e11d48;
+  background: #fff1f0;
+  color: var(--red);
 }
 
 /* Mobile user section inside drawer */
@@ -509,8 +644,20 @@
   line-height: 17px;
 }
 
+.footerLinks a {
+  display: inline-block;
+  transition:
+    color var(--duration-fast) ease,
+    transform var(--duration-fast) ease;
+}
+
 .footerLinks a:hover {
   color: var(--green-400);
+  transform: translateX(3px);
+}
+
+.footer :focus-visible {
+  outline-color: var(--white);
 }
 
 .copyright {

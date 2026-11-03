@@ -4,7 +4,6 @@ import React, { useEffect, useState, use } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
-  ArrowRight,
   Briefcase,
   Calendar,
   DocumentUpload,
@@ -16,7 +15,7 @@ import {
 } from "iconsax-react";
 import { SiteHeader } from "@/components/site/SiteHeader";
 import { SiteFooter } from "@/components/site/SiteFooter";
-import { defaultFooterContent } from "@/lib/home-content";
+import { defaultFooterContent, defaultHeaderContent } from "@/lib/home-content";
 import styles from "@/components/pages/pages.module.css";
 import portalStyles from "@/components/portal/portal.module.css";
 
@@ -349,39 +348,20 @@ export default function ApplyJobPage({
     }
   };
 
-  const headerContent = {
-    nav: [
-      { label: "Home", href: "/" },
-      { label: "About", href: "/about" },
-      { label: "Countries", href: "/countries", hasMenu: true },
-      { label: "Hospitals", href: "/hospitals" },
-      { label: "FAQ’s", href: "/faqs" },
-      { label: "Contact Us", href: "/contact" },
-    ],
-    jobsLink: { label: "Available Jobs", href: "/jobs" },
-    secondaryLink: null,
-    joinMenu: {
-      label: "Join Us",
-      items: [
-        { label: "Join as Healthcare Professional", href: "/login/doctor", icon: "doctor" as const },
-        { label: "Join as Hospital / Clinic", href: "/login/facility", icon: "facility" as const },
-      ],
-    },
-  };
-
   return (
     <>
-      <SiteHeader content={headerContent} activeHref="/jobs" />
+      {/* Shared default header, so this page shows the same items as every other page (Figma 421:6725) */}
+      <SiteHeader content={defaultHeaderContent} activeHref="/jobs" />
 
-      <main style={{ backgroundColor: "#f8fafc", minHeight: "80vh", padding: "40px 0 80px" }}>
-        <div className="container" style={{ maxWidth: "1000px", margin: "0 auto", padding: "0 20px" }}>
+      <main className={styles.applyPage}>
+        <div className="container">
           {/* Breadcrumb matching Figma 421:6725 */}
           <nav className={styles.jobDetailsBreadcrumb} aria-label="Breadcrumb">
             <Link href="/jobs">Available Jobs</Link>
-            <ArrowRight size={14} color="currentColor" variant="Outline" />
+            <span className={styles.breadcrumbSeparator} aria-hidden="true">&gt;</span>
             <Link href={`/jobs/${jobId}`}>Job Details</Link>
-            <ArrowRight size={14} color="currentColor" variant="Outline" />
-            <span>Apply Job</span>
+            <span className={styles.breadcrumbSeparator} aria-hidden="true">&gt;</span>
+            <span aria-current="page">Apply Job</span>
           </nav>
 
           {loading ? (
@@ -558,20 +538,11 @@ export default function ApplyJobPage({
                 </div>
               ) : (
                 /* Application Form matching Figma 421:6725 */
-                <form
-                  onSubmit={handleSubmitApplication}
-                  style={{
-                    background: "#ffffff",
-                    border: "1px solid #e2e8f0",
-                    borderRadius: "20px",
-                    padding: "36px 40px",
-                    boxShadow: "0 4px 16px rgba(10, 38, 71, 0.04)",
-                  }}
-                >
-                  <h2 style={{ fontSize: "22px", fontWeight: 700, color: "#0a2647", marginBottom: "6px" }}>
+                <form onSubmit={handleSubmitApplication} className={styles.applyForm}>
+                  <h2 className={styles.applyTitle}>
                     Job Application Form
                   </h2>
-                  <p style={{ fontSize: "14px", color: "#5b6e84", marginBottom: "28px" }}>
+                  <p className={styles.applyIntro}>
                     Please review your prefilled credentials and specify your position preferences. Your identity will remain
                     strictly anonymous to the healthcare facility until you grant consent.
                   </p>
@@ -593,13 +564,13 @@ export default function ApplyJobPage({
                   )}
 
                   {/* Section 1: Candidate Personal Info */}
-                  <fieldset style={{ border: "none", padding: 0, margin: "0 0 32px 0" }}>
-                    <legend style={{ fontSize: "16px", fontWeight: 700, color: "#1b8a8a", marginBottom: "16px" }}>
+                  <fieldset className={styles.applySection}>
+                    <legend className={styles.applySectionTitle}>
                       1. Personal & Contact Information
                     </legend>
-                    <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: "16px" }}>
+                    <div className={styles.applyGrid}>
                       <div>
-                        <label style={{ display: "block", fontSize: "13px", fontWeight: 600, color: "#3b516c", marginBottom: "6px" }}>
+                        <label className={styles.applyLabel}>
                           First Name *
                         </label>
                         <input
@@ -607,34 +578,22 @@ export default function ApplyJobPage({
                           required
                           value={firstName}
                           onChange={(e) => setFirstName(e.target.value)}
-                          style={{
-                            width: "100%",
-                            padding: "12px 14px",
-                            borderRadius: "10px",
-                            border: "1px solid #cbd5e1",
-                            fontSize: "14px",
-                          }}
+                          className={styles.applyInput}
                         />
                       </div>
                       <div>
-                        <label style={{ display: "block", fontSize: "13px", fontWeight: 600, color: "#3b516c", marginBottom: "6px" }}>
+                        <label className={styles.applyLabel}>
                           Last Name
                         </label>
                         <input
                           type="text"
                           value={lastName}
                           onChange={(e) => setLastName(e.target.value)}
-                          style={{
-                            width: "100%",
-                            padding: "12px 14px",
-                            borderRadius: "10px",
-                            border: "1px solid #cbd5e1",
-                            fontSize: "14px",
-                          }}
+                          className={styles.applyInput}
                         />
                       </div>
                       <div>
-                        <label style={{ display: "block", fontSize: "13px", fontWeight: 600, color: "#3b516c", marginBottom: "6px" }}>
+                        <label className={styles.applyLabel}>
                           Email Address *
                         </label>
                         <input
@@ -642,17 +601,11 @@ export default function ApplyJobPage({
                           required
                           value={email}
                           onChange={(e) => setEmail(e.target.value)}
-                          style={{
-                            width: "100%",
-                            padding: "12px 14px",
-                            borderRadius: "10px",
-                            border: "1px solid #cbd5e1",
-                            fontSize: "14px",
-                          }}
+                          className={styles.applyInput}
                         />
                       </div>
                       <div>
-                        <label style={{ display: "block", fontSize: "13px", fontWeight: 600, color: "#3b516c", marginBottom: "6px" }}>
+                        <label className={styles.applyLabel}>
                           Mobile Number *
                         </label>
                         <input
@@ -660,67 +613,41 @@ export default function ApplyJobPage({
                           required
                           value={phone}
                           onChange={(e) => setPhone(e.target.value)}
-                          style={{
-                            width: "100%",
-                            padding: "12px 14px",
-                            borderRadius: "10px",
-                            border: "1px solid #cbd5e1",
-                            fontSize: "14px",
-                          }}
+                          className={styles.applyInput}
                         />
                       </div>
                       <div>
-                        <label style={{ display: "block", fontSize: "13px", fontWeight: 600, color: "#3b516c", marginBottom: "6px" }}>
+                        <label className={styles.applyLabel}>
                           Date of Birth
                         </label>
                         <input
                           type="date"
                           value={dateOfBirth}
                           onChange={(e) => setDateOfBirth(e.target.value)}
-                          style={{
-                            width: "100%",
-                            padding: "12px 14px",
-                            borderRadius: "10px",
-                            border: "1px solid #cbd5e1",
-                            fontSize: "14px",
-                          }}
+                          className={styles.applyInput}
                         />
                       </div>
                       <div>
-                        <label style={{ display: "block", fontSize: "13px", fontWeight: 600, color: "#3b516c", marginBottom: "6px" }}>
+                        <label className={styles.applyLabel}>
                           Gender
                         </label>
                         <select
                           value={gender}
                           onChange={(e) => setGender(e.target.value)}
-                          style={{
-                            width: "100%",
-                            padding: "12px 14px",
-                            borderRadius: "10px",
-                            border: "1px solid #cbd5e1",
-                            fontSize: "14px",
-                            backgroundColor: "#fff",
-                          }}
+                          className={styles.applyInput}
                         >
                           <option value="MALE">Male</option>
                           <option value="FEMALE">Female</option>
                         </select>
                       </div>
                       <div>
-                        <label style={{ display: "block", fontSize: "13px", fontWeight: 600, color: "#3b516c", marginBottom: "6px" }}>
+                        <label className={styles.applyLabel}>
                           Nationality
                         </label>
                         <select
                           value={nationalityId}
                           onChange={(e) => setNationalityId(e.target.value)}
-                          style={{
-                            width: "100%",
-                            padding: "12px 14px",
-                            borderRadius: "10px",
-                            border: "1px solid #cbd5e1",
-                            fontSize: "14px",
-                            backgroundColor: "#fff",
-                          }}
+                          className={styles.applyInput}
                         >
                           {data.options.countries.map((c) => (
                             <option key={c.id} value={c.id}>
@@ -730,7 +657,7 @@ export default function ApplyJobPage({
                         </select>
                       </div>
                       <div>
-                        <label style={{ display: "block", fontSize: "13px", fontWeight: 600, color: "#3b516c", marginBottom: "6px" }}>
+                        <label className={styles.applyLabel}>
                           Current Residence
                         </label>
                         <input
@@ -738,26 +665,20 @@ export default function ApplyJobPage({
                           value={currentLocation}
                           onChange={(e) => setCurrentLocation(e.target.value)}
                           placeholder="e.g. Riyadh, Saudi Arabia"
-                          style={{
-                            width: "100%",
-                            padding: "12px 14px",
-                            borderRadius: "10px",
-                            border: "1px solid #cbd5e1",
-                            fontSize: "14px",
-                          }}
+                          className={styles.applyInput}
                         />
                       </div>
                     </div>
                   </fieldset>
 
                   {/* Section 2: Clinical & Professional Details */}
-                  <fieldset style={{ border: "none", padding: 0, margin: "0 0 32px 0" }}>
-                    <legend style={{ fontSize: "16px", fontWeight: 700, color: "#1b8a8a", marginBottom: "16px" }}>
+                  <fieldset className={styles.applySection}>
+                    <legend className={styles.applySectionTitle}>
                       2. Clinical & Professional Credentials
                     </legend>
-                    <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: "16px" }}>
+                    <div className={styles.applyGrid}>
                       <div>
-                        <label style={{ display: "block", fontSize: "13px", fontWeight: 600, color: "#3b516c", marginBottom: "6px" }}>
+                        <label className={styles.applyLabel}>
                           Current Job Title *
                         </label>
                         <input
@@ -765,17 +686,11 @@ export default function ApplyJobPage({
                           required
                           value={currentJobTitle}
                           onChange={(e) => setCurrentJobTitle(e.target.value)}
-                          style={{
-                            width: "100%",
-                            padding: "12px 14px",
-                            borderRadius: "10px",
-                            border: "1px solid #cbd5e1",
-                            fontSize: "14px",
-                          }}
+                          className={styles.applyInput}
                         />
                       </div>
                       <div>
-                        <label style={{ display: "block", fontSize: "13px", fontWeight: 600, color: "#3b516c", marginBottom: "6px" }}>
+                        <label className={styles.applyLabel}>
                           Years of Clinical Experience *
                         </label>
                         <input
@@ -785,17 +700,11 @@ export default function ApplyJobPage({
                           required
                           value={yearsOfExperience}
                           onChange={(e) => setYearsOfExperience(parseInt(e.target.value, 10) || 0)}
-                          style={{
-                            width: "100%",
-                            padding: "12px 14px",
-                            borderRadius: "10px",
-                            border: "1px solid #cbd5e1",
-                            fontSize: "14px",
-                          }}
+                          className={styles.applyInput}
                         />
                       </div>
                       <div>
-                        <label style={{ display: "block", fontSize: "13px", fontWeight: 600, color: "#3b516c", marginBottom: "6px" }}>
+                        <label className={styles.applyLabel}>
                           Main Medical Qualification
                         </label>
                         <input
@@ -803,39 +712,26 @@ export default function ApplyJobPage({
                           value={mainQualification}
                           onChange={(e) => setMainQualification(e.target.value)}
                           placeholder="e.g. Fellowship in Paediatric Intensive Care"
-                          style={{
-                            width: "100%",
-                            padding: "12px 14px",
-                            borderRadius: "10px",
-                            border: "1px solid #cbd5e1",
-                            fontSize: "14px",
-                          }}
+                          className={styles.applyInput}
                         />
                       </div>
                     </div>
                   </fieldset>
 
                   {/* Section 3: Job Preferences & Availability */}
-                  <fieldset style={{ border: "none", padding: 0, margin: "0 0 32px 0" }}>
-                    <legend style={{ fontSize: "16px", fontWeight: 700, color: "#1b8a8a", marginBottom: "16px" }}>
+                  <fieldset className={styles.applySection}>
+                    <legend className={styles.applySectionTitle}>
                       3. Position Preferences & Availability
                     </legend>
-                    <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: "16px" }}>
+                    <div className={styles.applyGrid}>
                       <div>
-                        <label style={{ display: "block", fontSize: "13px", fontWeight: 600, color: "#3b516c", marginBottom: "6px" }}>
+                        <label className={styles.applyLabel}>
                           Preferred GCC City
                         </label>
                         <select
                           value={preferredCityId}
                           onChange={(e) => setPreferredCityId(e.target.value)}
-                          style={{
-                            width: "100%",
-                            padding: "12px 14px",
-                            borderRadius: "10px",
-                            border: "1px solid #cbd5e1",
-                            fontSize: "14px",
-                            backgroundColor: "#fff",
-                          }}
+                          className={styles.applyInput}
                         >
                           {data.options.cities.map((city) => (
                             <option key={city.id} value={city.id}>
@@ -846,7 +742,7 @@ export default function ApplyJobPage({
                       </div>
 
                       <div>
-                        <label style={{ display: "block", fontSize: "13px", fontWeight: 600, color: "#3b516c", marginBottom: "6px" }}>
+                        <label className={styles.applyLabel}>
                           Notice Period
                         </label>
                         <select
@@ -855,15 +751,7 @@ export default function ApplyJobPage({
                           // Notice period options are platform-managed and still awaiting client approval;
                           // until they exist the field is disabled and submits no value.
                           disabled={data.options.noticePeriods.length === 0}
-                          style={{
-                            width: "100%",
-                            padding: "12px 14px",
-                            borderRadius: "10px",
-                            border: "1px solid #cbd5e1",
-                            fontSize: "14px",
-                            backgroundColor: data.options.noticePeriods.length === 0 ? "#f8fafc" : "#fff",
-                            color: data.options.noticePeriods.length === 0 ? "#8e9baa" : undefined,
-                          }}
+                          className={styles.applyInput}
                         >
                           {data.options.noticePeriods.length === 0 ? (
                             <option value="">Options pending client approval</option>
@@ -878,20 +766,13 @@ export default function ApplyJobPage({
                       </div>
 
                       <div>
-                        <label style={{ display: "block", fontSize: "13px", fontWeight: 600, color: "#3b516c", marginBottom: "6px" }}>
+                        <label className={styles.applyLabel}>
                           Employment Type
                         </label>
                         <select
                           value={preferredEmploymentTypeId}
                           onChange={(e) => setPreferredEmploymentTypeId(e.target.value)}
-                          style={{
-                            width: "100%",
-                            padding: "12px 14px",
-                            borderRadius: "10px",
-                            border: "1px solid #cbd5e1",
-                            fontSize: "14px",
-                            backgroundColor: "#fff",
-                          }}
+                          className={styles.applyInput}
                         >
                           {data.options.employmentTypes.map((et) => (
                             <option key={et.id} value={et.id}>
@@ -902,21 +783,14 @@ export default function ApplyJobPage({
                       </div>
 
                       <div>
-                        <label style={{ display: "block", fontSize: "13px", fontWeight: 600, color: "#3b516c", marginBottom: "6px" }}>
+                        <label className={styles.applyLabel}>
                           Expected Monthly Salary
                         </label>
-                        <div style={{ display: "flex", gap: "8px" }}>
+                        <div className={styles.applySalary}>
                           <select
                             value={expectedSalaryCurrencyCode}
                             onChange={(e) => setExpectedSalaryCurrencyCode(e.target.value)}
-                            style={{
-                              width: "100px",
-                              padding: "12px 8px",
-                              borderRadius: "10px",
-                              border: "1px solid #cbd5e1",
-                              fontSize: "14px",
-                              backgroundColor: "#fff",
-                            }}
+                            className={`${styles.applyInput} ${styles.applyCurrency}`}
                           >
                             {data.options.currencies.map((curr) => (
                               <option key={curr.code} value={curr.code}>
@@ -929,13 +803,7 @@ export default function ApplyJobPage({
                             placeholder="Amount"
                             value={expectedSalary}
                             onChange={(e) => setExpectedSalary(e.target.value)}
-                            style={{
-                              flex: 1,
-                              padding: "12px 14px",
-                              borderRadius: "10px",
-                              border: "1px solid #cbd5e1",
-                              fontSize: "14px",
-                            }}
+                            className={styles.applyInput}
                           />
                         </div>
                       </div>
@@ -955,8 +823,8 @@ export default function ApplyJobPage({
                   </fieldset>
 
                   {/* Section 4: CV Upload & Documents */}
-                  <fieldset style={{ border: "none", padding: 0, margin: "0 0 32px 0" }}>
-                    <legend style={{ fontSize: "16px", fontWeight: 700, color: "#1b8a8a", marginBottom: "16px" }}>
+                  <fieldset className={styles.applySection}>
+                    <legend className={styles.applySectionTitle}>
                       4. Curriculum Vitae (CV)
                     </legend>
 
@@ -1058,8 +926,8 @@ export default function ApplyJobPage({
                   </fieldset>
 
                   {/* Section 5: Additional Notes */}
-                  <fieldset style={{ border: "none", padding: 0, margin: "0 0 32px 0" }}>
-                    <legend style={{ fontSize: "16px", fontWeight: 700, color: "#1b8a8a", marginBottom: "16px" }}>
+                  <fieldset className={styles.applySection}>
+                    <legend className={styles.applySectionTitle}>
                       5. Additional Notes & Career Statement
                     </legend>
                     <textarea
@@ -1067,19 +935,12 @@ export default function ApplyJobPage({
                       value={additionalNotes}
                       onChange={(e) => setAdditionalNotes(e.target.value)}
                       placeholder="Explain your clinical background, GCC licensing status, and career goals for this position..."
-                      style={{
-                        width: "100%",
-                        padding: "14px",
-                        borderRadius: "10px",
-                        border: "1px solid #cbd5e1",
-                        fontSize: "14px",
-                        lineHeight: 1.5,
-                      }}
+                      className={`${styles.applyInput} ${styles.applyTextarea}`}
                     />
                   </fieldset>
 
                   {/* Section 6: Terms Acceptance */}
-                  <div style={{ marginBottom: "28px", padding: "16px", background: "#f8fafc", borderRadius: "12px" }}>
+                  <div className={styles.applyConsent}>
                     <label style={{ display: "flex", alignItems: "flex-start", gap: "10px", cursor: "pointer", fontSize: "14px", color: "#3b516c" }}>
                       <input
                         type="checkbox"
@@ -1096,18 +957,17 @@ export default function ApplyJobPage({
                   </div>
 
                   {/* Submit Button */}
-                  <div style={{ display: "flex", gap: "16px", alignItems: "center" }}>
+                  <div className={styles.applyActions}>
                     <button
                       type="submit"
                       disabled={submitting || uploadingCv}
-                      className={styles.applyButton}
-                      style={{ border: "none", cursor: submitting ? "not-allowed" : "pointer" }}
+                      className={`${styles.applyButton} ${styles.applySubmit}`}
                     >
                       {submitting ? "Submitting Application..." : "Submit Application Anonymously"}
                     </button>
                     <Link
                       href={`/jobs/${jobId}`}
-                      style={{ color: "#5b6e84", fontSize: "15px", fontWeight: 600, textDecoration: "none" }}
+                      className={styles.applyCancel}
                     >
                       Cancel
                     </Link>

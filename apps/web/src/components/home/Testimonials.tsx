@@ -1,7 +1,7 @@
 "use client";
 
 import { ArrowLeft, ArrowRight } from "iconsax-react";
-import { useRef } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { Section, SectionIntro, Testimonial } from "@/lib/home-content";
 import { SectionHeader } from "./HomeSections";
 import styles from "./home.module.css";
@@ -14,6 +14,23 @@ export function Testimonials({
   testimonials: Testimonial[];
 }) {
   const trackRef = useRef<HTMLUListElement>(null);
+  const [edges, setEdges] = useState({ atStart: true, atEnd: false });
+
+  // Disable the arrow that has nowhere to go, so the controls reflect the carousel position
+  const updateEdges = useCallback(() => {
+    const track = trackRef.current;
+    if (!track) return;
+    setEdges({
+      atStart: track.scrollLeft <= 2,
+      atEnd: track.scrollLeft + track.clientWidth >= track.scrollWidth - 2,
+    });
+  }, []);
+
+  useEffect(() => {
+    updateEdges();
+    window.addEventListener("resize", updateEdges);
+    return () => window.removeEventListener("resize", updateEdges);
+  }, [updateEdges]);
 
   const scroll = (direction: 1 | -1) => {
     const track = trackRef.current;
@@ -31,16 +48,16 @@ export function Testimonials({
           title={section.title}
           aside={
             <div className={styles.carouselControls}>
-              <button type="button" className={styles.carouselPrev} onClick={() => scroll(-1)} aria-label="Previous">
+              <button type="button" className={styles.carouselPrev} onClick={() => scroll(-1)} aria-label="Previous" disabled={edges.atStart}>
                 <ArrowLeft size={24} color="currentColor" variant="Outline" />
               </button>
-              <button type="button" className={styles.carouselNext} onClick={() => scroll(1)} aria-label="Next">
+              <button type="button" className={styles.carouselNext} onClick={() => scroll(1)} aria-label="Next" disabled={edges.atEnd}>
                 <ArrowRight size={24} color="currentColor" variant="Outline" />
               </button>
             </div>
           }
         />
-        <ul ref={trackRef} className={styles.testimonialTrack}>
+        <ul ref={trackRef} className={styles.testimonialTrack} data-reveal-stagger onScroll={updateEdges}>
           {testimonials.map((item) => (
             <li key={item.id} className={styles.testimonialCard}>
               <blockquote className={styles.testimonialQuote}>&ldquo;{item.quote}&rdquo;</blockquote>

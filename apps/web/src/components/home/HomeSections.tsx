@@ -34,7 +34,7 @@ export function SectionHeader({
   aside?: React.ReactNode;
 }) {
   return (
-    <div className={styles.sectionHeader}>
+    <div className={styles.sectionHeader} data-reveal>
       <div>
         <p className={styles.eyebrow}>{intro.eyebrow}</p>
         <h2 className={styles.sectionTitle}>{title}</h2>
@@ -82,7 +82,7 @@ export function Hero({
 }) {
   const { search, bgImage } = section.data;
   return (
-    <section className={styles.heroFrame}>
+    <section className={styles.heroFrame} data-surface="dark">
       <div className={styles.hero}>
         {bgImage ? (
           <div className={styles.heroBgWrap} aria-hidden="true">
@@ -140,7 +140,7 @@ export function Hero({
 export function Stats({ section }: { section: Section<StatsData> }) {
   return (
     <section className={styles.stats}>
-      <div className={`container ${styles.statsGrid}`}>
+      <div className={`container ${styles.statsGrid}`} data-reveal-stagger>
         {section.data.items.map((item, index) => (
           <div key={`${item.label}-${index}`} className={styles.statItem}>
             {item.icon === "hospital" ? (
@@ -207,7 +207,7 @@ export function LatestJobs({ section, jobs }: { section: Section<LatestJobsData>
     <section className={styles.latestJobs}>
       <div className="container">
         <SectionHeader intro={section.data} title={section.title} />
-        <div className={styles.jobList}>
+        <div className={styles.jobList} data-reveal-stagger>
           {jobs.map((job) => (
             <JobCard key={job.id} job={job} labels={section.data} />
           ))}
@@ -220,8 +220,8 @@ export function LatestJobs({ section, jobs }: { section: Section<LatestJobsData>
 export function CvBanner({ section }: { section: Section<CtaData> }) {
   const { action } = section.data;
   return (
-    <section className={styles.cvBanner}>
-      <div className={`container ${styles.cvBannerInner}`}>
+    <section className={styles.cvBanner} data-surface="dark">
+      <div className={`container ${styles.cvBannerInner}`} data-reveal>
         <div className={styles.cvBannerText}>
           {section.data.eyebrow ? <p className={styles.eyebrow}>{section.data.eyebrow}</p> : null}
           <h2 className={styles.cvBannerTitle}>{section.title}</h2>
@@ -241,7 +241,7 @@ export function Partners({ section }: { section: Section<PartnersData> }) {
     <section className={styles.partners}>
       <div className="container">
         <SectionHeader intro={section.data} title={section.title} />
-        <ul className={styles.partnerGrid}>
+        <ul className={styles.partnerGrid} data-reveal-stagger>
           {section.data.items.map((item) => (
             <li key={item.label}>
               <Link href={item.href ?? "#"} className={styles.partnerCard}>
@@ -264,8 +264,8 @@ export function Partners({ section }: { section: Section<PartnersData> }) {
 export function TeamCta({ section }: { section: Section<CtaData> }) {
   const { action } = section.data;
   return (
-    <section className={styles.teamCta}>
-      <div className={`container ${styles.teamCtaInner}`}>
+    <section className={styles.teamCta} data-surface="dark">
+      <div className={`container ${styles.teamCtaInner}`} data-reveal>
         <h2 className={styles.teamCtaTitle}>{section.title}</h2>
         <p className={styles.teamCtaBody}>{section.body}</p>
         <Link href={action.href ?? "#"} className={styles.teamCtaButton}>
@@ -281,7 +281,7 @@ export function PartnerWithUs({ section }: { section: Section<PartnerWithUsData>
     <section className={styles.partnerWithUs}>
       <div className="container">
         <SectionHeader intro={section.data} title={section.title} />
-        <div className={styles.solutionGrid}>
+        <div className={styles.solutionGrid} data-reveal-stagger>
           {section.data.cards.map((card) => (
             <article key={card.title} className={styles.solutionCard}>
               {card.image ? (

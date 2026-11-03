@@ -1,13 +1,24 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowRight, Bookmark, Location, Moneys, TickCircle } from "iconsax-react";
+import { ArchiveAdd, Location, Moneys } from "iconsax-react";
 import { SiteHeader } from "@/components/site/SiteHeader";
 import { SiteFooter } from "@/components/site/SiteFooter";
 import { getJobDetailsContent, type PublicJobItem } from "@/lib/public-content";
 import styles from "@/components/pages/pages.module.css";
 
 export const dynamic = "force-dynamic";
+
+// Figma 421:6082 list marker: 14px check inside a 24px green-50 circle
+function CheckMark() {
+  return (
+    <span className={styles.jobCheckIcon} aria-hidden="true">
+      <svg width="14" height="14" viewBox="0 0 14 14" fill="none">
+        <path d="M2.5 7.3 5.6 10.2 11.5 3.8" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+      </svg>
+    </span>
+  );
+}
 
 function formatSalary(salary: NonNullable<PublicJobItem["salary"]>) {
   const format = (value: string | null) =>
@@ -61,16 +72,28 @@ export default async function JobDetailsPage({
           {/* Breadcrumb matching Figma 421:6082 */}
           <nav className={styles.jobDetailsBreadcrumb} aria-label="Breadcrumb">
             <Link href="/jobs">Available Jobs</Link>
-            <ArrowRight size={14} color="currentColor" variant="Outline" />
-            <span>Job Details</span>
+            <span className={styles.breadcrumbSeparator} aria-hidden="true">&gt;</span>
+            <span aria-current="page">Job Details</span>
           </nav>
 
           {/* Top Header Card */}
-          <section className={styles.jobDetailsHeaderCard}>
-            <div className={styles.jobDetailsHeaderLeft}>
+          <section className={styles.jobDetailsHeaderCard} data-reveal>
+            <div className={styles.jobDetailsTopRow}>
               <span className={styles.jobDetailsRef}>
                 REF: JO{String(job.referenceNumber).padStart(10, "0")}
               </span>
+              {/* Actions: Apply Now (visitor link to join/login) and Save Job */}
+              <div className={styles.jobDetailsHeaderActions}>
+                <Link href={`/jobs/${job.id}/apply`} className={styles.applyButton}>
+                  Apply Now
+                </Link>
+                <button type="button" className={styles.saveJobButton}>
+                  <ArchiveAdd size={24} color="currentColor" variant="Outline" />
+                  Save Job
+                </button>
+              </div>
+            </div>
+            <div className={styles.jobDetailsHeaderLeft}>
               <h1 className={styles.jobDetailsTitle}>{job.title}</h1>
               {/* 
                 CRITICAL PRIVACY RULE: 
@@ -99,25 +122,10 @@ export default async function JobDetailsPage({
                 ) : null}
               </div>
             </div>
-
-            {/* Actions: Apply Now (visitor link to join/login) and Save Job */}
-            <div className={styles.jobDetailsHeaderActions}>
-              <Link href={`/jobs/${job.id}/apply`} className={styles.applyButton}>
-                Apply Now
-              </Link>
-              <button
-                type="button"
-                className={styles.saveJobButton}
-                aria-label="Save Job"
-              >
-                <Bookmark size={20} color="currentColor" variant="Outline" />
-                Save Job
-              </button>
-            </div>
           </section>
 
           {/* About the Hospital (Anonymized Overview matching Figma 421:6082) */}
-          <section className={styles.jobDetailCard}>
+          <section className={styles.jobDetailCard} data-reveal>
             <h2 className={styles.jobDetailCardTitle}>About the Hospital</h2>
             <p className={styles.jobDetailCardBody}>
               {job.aboutHospital ||
@@ -126,21 +134,19 @@ export default async function JobDetailsPage({
           </section>
 
           {/* Job Description */}
-          <section className={styles.jobDetailCard}>
+          <section className={styles.jobDetailCard} data-reveal>
             <h2 className={styles.jobDetailCardTitle}>Job Description</h2>
             <p className={styles.jobDetailCardBody}>{job.description}</p>
           </section>
 
           {/* Key Responsibilities */}
           {job.responsibilities && job.responsibilities.length > 0 ? (
-            <section className={styles.jobDetailCard}>
+            <section className={styles.jobDetailCard} data-reveal>
               <h2 className={styles.jobDetailCardTitle}>Key Responsibilities</h2>
               <div className={styles.jobCheckList}>
                 {job.responsibilities.map((resp, idx) => (
                   <div key={idx} className={styles.jobCheckItem}>
-                    <span className={styles.jobCheckIcon}>
-                      <TickCircle size={16} color="currentColor" variant="Bold" />
-                    </span>
+                    <CheckMark />
                     <span>{resp}</span>
                   </div>
                 ))}
@@ -150,14 +156,12 @@ export default async function JobDetailsPage({
 
           {/* Requirements */}
           {job.requirements && job.requirements.length > 0 ? (
-            <section className={styles.jobDetailCard}>
+            <section className={styles.jobDetailCard} data-reveal>
               <h2 className={styles.jobDetailCardTitle}>Requirements</h2>
               <div className={styles.jobCheckList}>
                 {job.requirements.map((req, idx) => (
                   <div key={idx} className={styles.jobCheckItem}>
-                    <span className={styles.jobCheckIcon}>
-                      <TickCircle size={16} color="currentColor" variant="Bold" />
-                    </span>
+                    <CheckMark />
                     <span>{req}</span>
                   </div>
                 ))}
@@ -167,14 +171,12 @@ export default async function JobDetailsPage({
 
           {/* Benefits & Perks */}
           {job.benefits && job.benefits.length > 0 ? (
-            <section className={styles.jobDetailCard}>
+            <section className={styles.jobDetailCard} data-reveal>
               <h2 className={styles.jobDetailCardTitle}>Benefits & Perks</h2>
               <div className={styles.jobCheckList}>
                 {job.benefits.map((ben, idx) => (
                   <div key={idx} className={styles.jobCheckItem}>
-                    <span className={styles.jobCheckIcon}>
-                      <TickCircle size={16} color="currentColor" variant="Bold" />
-                    </span>
+                    <CheckMark />
                     <span>{ben}</span>
                   </div>
                 ))}

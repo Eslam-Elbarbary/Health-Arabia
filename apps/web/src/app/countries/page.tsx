@@ -3,7 +3,7 @@ import { pageMetadata } from "@/lib/seo";
 import Link from "next/link";
 import { SiteFooter } from "@/components/site/SiteFooter";
 import { SiteHeader } from "@/components/site/SiteHeader";
-import { getCountriesContent } from "@/lib/public-content";
+import { type CountryListItem, getCountriesContent } from "@/lib/public-content";
 import styles from "@/components/pages/pages.module.css";
 
 const fallbackMetadata: Metadata = {
@@ -14,6 +14,38 @@ const fallbackMetadata: Metadata = {
 
 export async function generateMetadata(): Promise<Metadata> {
   return pageMetadata("COUNTRIES", fallbackMetadata);
+}
+
+// The whole card is clickable through the See Guide link (its ::after covers the card), so the
+// guide opens from anywhere on the card while screen readers still hear a single link per country.
+// Countries without an uploaded image get a branded gradient with the ISO code instead of an empty box.
+function CountryCard({ country, featured = false }: { country: CountryListItem; featured?: boolean }) {
+  return (
+    <article
+      className={`${styles.countryCard} ${featured ? styles.countryCardLarge : ""} ${country.heroImageUrl ? "" : styles.countryCardFallback}`}
+      data-surface="dark"
+    >
+      {country.heroImageUrl ? (
+        <img src={country.heroImageUrl} alt="" className={styles.countryCardImg} aria-hidden="true" />
+      ) : (
+        <span className={styles.countryCardIso} aria-hidden="true">
+          {country.isoCode}
+        </span>
+      )}
+      <div className={styles.countryCardOverlay} aria-hidden="true" />
+      <div className={styles.countryCardContent}>
+        <h3 className={styles.countryCardName}>{country.name}</h3>
+        {country.summary ? <p className={styles.countryCardSummary}>{country.summary}</p> : null}
+        <Link
+          href={`/countries/${country.slug}`}
+          className={`${featured ? styles.btnPrimary : styles.btnOutline} ${styles.stretchedLink}`}
+          aria-label={`See Guide: ${country.name}`}
+        >
+          See Guide
+        </Link>
+      </div>
+    </article>
+  );
 }
 
 export default async function CountriesPage() {
@@ -31,7 +63,7 @@ export default async function CountriesPage() {
 
       <main>
         {/* Page Hero */}
-        <section className={styles.pageHero}>
+        <section className={styles.pageHero} data-surface="dark">
           {hero?.data?.bgImage ? (
             <>
               <img src={hero.data.bgImage} alt="" className={styles.pageHeroBgImg} aria-hidden="true" />
@@ -48,9 +80,9 @@ export default async function CountriesPage() {
         </section>
 
         {/* Countries Grid */}
-        <section className={styles.countriesSection}>
+        <section className={`${styles.countriesSection} ${styles.countriesSectionListing}`}>
           <div className="container">
-            <div className={styles.sectionHeader}>
+            <div className={styles.sectionHeader} data-reveal>
               <p className={styles.eyebrow}>{hero?.data?.eyebrow ?? "SELECT A COUNTRY"}</p>
               <h2 className={styles.sectionTitle}>
                 {hero?.data?.subtitle ?? "Find below information relating to the countries"}
@@ -67,47 +99,17 @@ export default async function CountriesPage() {
             ) : (
               <div className={styles.countriesGrid}>
                 {topCountries.length > 0 ? (
-                  <div className={styles.countriesTopRow}>
+                  <div className={styles.countriesTopRow} data-reveal-stagger>
                     {topCountries.map((c, idx) => (
-                      <article
-                        key={c.id}
-                        className={`${styles.countryCard} ${idx === 0 ? styles.countryCardLarge : ""}`}
-                      >
-                        {c.heroImageUrl ? (
-                          <img src={c.heroImageUrl} alt="" className={styles.countryCardImg} aria-hidden="true" />
-                        ) : null}
-                        <div className={styles.countryCardOverlay} aria-hidden="true" />
-                        <div className={styles.countryCardContent}>
-                          <h3 className={styles.countryCardName}>{c.name}</h3>
-                          {c.summary ? <p className={styles.countryCardSummary}>{c.summary}</p> : null}
-                          <Link
-                            href={`/countries/${c.slug}`}
-                            className={idx === 0 ? styles.btnPrimary : styles.btnOutline}
-                          >
-                            See Guide
-                          </Link>
-                        </div>
-                      </article>
+                      <CountryCard key={c.id} country={c} featured={idx === 0} />
                     ))}
                   </div>
                 ) : null}
 
                 {bottomCountries.length > 0 ? (
-                  <div className={styles.countriesBottomRow}>
+                  <div className={styles.countriesBottomRow} data-reveal-stagger>
                     {bottomCountries.map((c) => (
-                      <article key={c.id} className={styles.countryCard}>
-                        {c.heroImageUrl ? (
-                          <img src={c.heroImageUrl} alt="" className={styles.countryCardImg} aria-hidden="true" />
-                        ) : null}
-                        <div className={styles.countryCardOverlay} aria-hidden="true" />
-                        <div className={styles.countryCardContent}>
-                          <h3 className={styles.countryCardName}>{c.name}</h3>
-                          {c.summary ? <p className={styles.countryCardSummary}>{c.summary}</p> : null}
-                          <Link href={`/countries/${c.slug}`} className={styles.btnOutline}>
-                            See Guide
-                          </Link>
-                        </div>
-                      </article>
+                      <CountryCard key={c.id} country={c} />
                     ))}
                   </div>
                 ) : null}

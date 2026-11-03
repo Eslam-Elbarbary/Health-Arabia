@@ -27,7 +27,7 @@ export default async function FaqsPage() {
 
       <main>
         {/* Page Hero */}
-        <section className={styles.pageHero}>
+        <section className={styles.pageHero} data-surface="dark">
           {hero?.data?.bgImage ? (
             <>
               <img src={hero.data.bgImage} alt="" className={styles.pageHeroBgImg} aria-hidden="true" />
@@ -46,7 +46,7 @@ export default async function FaqsPage() {
         {/* FAQs Section */}
         <section className={styles.faqSection}>
           <div className={`container ${styles.faqContainer}`}>
-            <div className={styles.sectionHeader}>
+            <div className={styles.sectionHeader} data-reveal>
               <p className={styles.eyebrow}>{hero?.data?.eyebrow ?? "CLEAR ANSWERS"}</p>
               <h2 className={styles.sectionTitle}>
                 {hero?.data?.subtitle ?? "Frequently Asked Questions"}

@@ -55,7 +55,7 @@ export default async function AvailableJobsPage(props: PageProps) {
 
       <main>
         {/* Hero Section matching Figma 351:1303 */}
-        <section className={styles.pageHero}>
+        <section className={styles.pageHero} data-surface="dark">
           <img src={heroBg} alt="" className={styles.pageHeroBgImg} aria-hidden="true" />
           <div className={styles.pageHeroOverlay} />
           <div className={`container ${styles.pageHeroContent}`}>
@@ -132,7 +132,7 @@ export default async function AvailableJobsPage(props: PageProps) {
                   </p>
                 </div>
               ) : (
-                <div className={styles.jobsFeed}>
+                <div className={styles.jobsFeed} data-reveal-stagger>
                   {content.jobs.map((job) => (
                     <PublicJobCard key={job.id} job={job} />
                   ))}

@@ -29,7 +29,7 @@ export default async function ContactPage() {
 
       <main>
         {/* Page Hero */}
-        <section className={styles.pageHero}>
+        <section className={styles.pageHero} data-surface="dark">
           {hero?.data?.bgImage ? (
             <>
               <img src={hero.data.bgImage} alt="" className={styles.pageHeroBgImg} aria-hidden="true" />

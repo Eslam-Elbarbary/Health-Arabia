@@ -36,7 +36,7 @@ export default async function HospitalDetailsPage({ params }: Props) {
 
       <main>
         {/* Page Hero */}
-        <section className={styles.pageHero}>
+        <section className={styles.pageHero} data-surface="dark">
           {facility.logoUrl ? (
             <>
               <img src={facility.logoUrl} alt="" className={styles.pageHeroBgImg} aria-hidden="true" />

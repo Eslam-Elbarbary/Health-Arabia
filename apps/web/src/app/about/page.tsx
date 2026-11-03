@@ -29,7 +29,7 @@ export default async function AboutPage() {
 
       <main>
         {/* Page Hero */}
-        <section className={styles.pageHero}>
+        <section className={styles.pageHero} data-surface="dark">
           {hero?.data?.bgImage ? (
             <>
               <img src={hero.data.bgImage} alt="" className={styles.pageHeroBgImg} aria-hidden="true" />
@@ -71,7 +71,7 @@ export default async function AboutPage() {
                   {content.sections.approach?.title ?? "Your Relocation Journey Step-by-Step"}
                 </h2>
               </div>
-              <div className={styles.stepsRow}>
+              <div className={styles.stepsRow} data-reveal-stagger>
                 {approach.steps.map((item, index) => (
                   <div key={item.step} style={{ display: "contents" }}>
                     <div className={styles.stepCard}>
@@ -94,13 +94,13 @@ export default async function AboutPage() {
         {whyChooseUs ? (
           <section className={styles.aboutWhy}>
             <div className="container">
-              <div className={styles.sectionHeader}>
+              <div className={styles.sectionHeader} data-reveal>
                 <p className={styles.eyebrow}>{whyChooseUs.eyebrow}</p>
                 <h2 className={styles.sectionTitle}>
                   {content.sections["why-choose-us"]?.title ?? "A Higher Standard of Recruitment"}
                 </h2>
               </div>
-              <div className={styles.whyGrid}>
+              <div className={styles.whyGrid} data-reveal-stagger>
                 {whyChooseUs.items.map((item) => (
                   <div key={item.num} className={styles.whyCard}>
                     <span className={styles.whyBadge}>{item.num}</span>

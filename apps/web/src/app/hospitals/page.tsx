@@ -34,7 +34,7 @@ export default async function HospitalsPage({ searchParams }: Props) {
 
       <main>
         {/* Page Hero */}
-        <section className={styles.pageHero}>
+        <section className={styles.pageHero} data-surface="dark">
           {hero?.data?.bgImage ? (
             <>
               <img src={hero.data.bgImage} alt="" className={styles.pageHeroBgImg} aria-hidden="true" />
@@ -53,7 +53,7 @@ export default async function HospitalsPage({ searchParams }: Props) {
         {/* Directory Section */}
         <section className={styles.hospitalsSection}>
           <div className="container">
-            <div className={styles.sectionHeader}>
+            <div className={styles.sectionHeader} data-reveal>
               <p className={styles.eyebrow}>{hero?.data?.eyebrow ?? "SELECT A HOSPITAL"}</p>
               <h2 className={styles.sectionTitle}>
                 {hero?.data?.subtitle ?? "Please find below information relating to our client institutions."}
@@ -70,9 +70,9 @@ export default async function HospitalsPage({ searchParams }: Props) {
               </div>
             ) : (
               <>
-                <div className={styles.hospitalsGrid}>
+                <div className={styles.hospitalsGrid} data-reveal-stagger>
                   {facilities.map((facility) => (
-                    <article key={facility.id} className={styles.hospitalCard}>
+                    <article key={facility.id} className={styles.hospitalCard} data-surface="dark">
                       {facility.logoUrl ? (
                         <img src={facility.logoUrl} alt="" className={styles.hospitalCardImg} aria-hidden="true" />
                       ) : (
@@ -96,7 +96,7 @@ export default async function HospitalsPage({ searchParams }: Props) {
                         ) : null}
                         <Link
                           href={facility.slug ? `/hospitals/${facility.slug}` : "#"}
-                          className={styles.btnOutline}
+                          className={facility.slug ? `${styles.btnOutline} ${styles.stretchedLink}` : styles.btnOutline}
                         >
                           See Guide
                         </Link>

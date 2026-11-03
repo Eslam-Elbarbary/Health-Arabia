@@ -29,27 +29,31 @@ export function FaqAccordion({ faqs }: { faqs: FaqItem[] }) {
   }
 
   return (
-    <div className={styles.faqList}>
+    <div className={styles.faqList} data-reveal-stagger>
       {faqs.map((faq) => {
         const isOpen = !!openIds[faq.id];
         return (
-          <div key={faq.id} className={styles.faqItem}>
+          <div key={faq.id} className={`${styles.faqItem} ${isOpen ? styles.faqItemOpen : ""}`}>
             <button
               type="button"
               className={styles.faqTrigger}
               onClick={() => toggle(faq.id)}
               aria-expanded={isOpen}
+              aria-controls={`faq-answer-${faq.id}`}
             >
               <span className={styles.faqQuestion}>{faq.question}</span>
               <span className={styles.faqIcon} aria-hidden="true">
                 {isOpen ? "−" : "+"}
               </span>
             </button>
-            {isOpen ? (
-              <div className={styles.faqAnswerWrap}>
-                <p className={styles.faqAnswer}>{faq.answer}</p>
+            {/* Always rendered so the height can animate; hidden from assistive tech while closed (CSS visibility) */}
+            <div id={`faq-answer-${faq.id}`} className={styles.faqPanel}>
+              <div>
+                <div className={styles.faqAnswerWrap}>
+                  <p className={styles.faqAnswer}>{faq.answer}</p>
+                </div>
               </div>
-            ) : null}
+            </div>
           </div>
         );
       })}

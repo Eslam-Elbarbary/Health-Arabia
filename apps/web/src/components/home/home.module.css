@@ -794,3 +794,224 @@
     width: auto;
   }
 }
+
+/* ---------------------------------------------------------------- */
+/* Interaction layer: entrance, hover, focus and press states.       */
+/* Static values above still follow Figma; motion is reduced to none */
+/* by the global prefers-reduced-motion rule in app/globals.css.     */
+/* ---------------------------------------------------------------- */
+
+/* Hero: background settles in, copy rises in sequence after the preloader (--enter-delay) */
+.heroBgImg {
+  animation: settle-in 1.8s var(--ease-out) var(--enter-delay) both;
+}
+
+.heroTitle,
+.heroText,
+.heroActions {
+  animation: rise-in 0.8s var(--ease-out) var(--enter-delay) both;
+}
+
+.heroText {
+  animation-delay: calc(var(--enter-delay) + 120ms);
+}
+
+.heroActions {
+  animation-delay: calc(var(--enter-delay) + 240ms);
+}
+
+.searchBar {
+  animation: rise-in 0.8s var(--ease-out) calc(var(--enter-delay) + 360ms) both;
+}
+
+.heroAction,
+.cvBannerButton,
+.teamCtaButton,
+.solutionButton,
+.searchButton {
+  transition:
+    background-color var(--duration-fast) ease,
+    color var(--duration-fast) ease,
+    border-color var(--duration-fast) ease,
+    box-shadow var(--duration-fast) ease,
+    transform var(--duration-fast) ease;
+}
+
+.heroAction_outline:hover {
+  background: var(--white);
+  color: var(--blue-500);
+}
+
+.heroAction_primary:hover,
+.cvBannerButton:hover,
+.solutionButton:hover {
+  background: #157070;
+  box-shadow: 0 8px 20px rgba(27, 138, 138, 0.3);
+}
+
+.heroAction_link:hover {
+  color: var(--green-50);
+}
+
+.searchButton:hover,
+.solutionButtonDark:hover {
+  background: var(--blue-400);
+  box-shadow: 0 8px 20px rgba(10, 38, 71, 0.2);
+}
+
+.teamCtaButton:hover {
+  box-shadow: 0 10px 24px rgba(10, 38, 71, 0.25);
+  transform: translateY(-2px);
+}
+
+.heroAction:active,
+.cvBannerButton:active,
+.teamCtaButton:active,
+.solutionButton:active,
+.searchButton:active {
+  transform: scale(0.97);
+}
+
+/* Arrow links nudge forward */
+.seeMore svg,
+.jobDetails svg,
+.heroAction_link svg {
+  transition: transform var(--duration-fast) var(--ease-out);
+}
+
+.seeMore:hover svg,
+.jobDetails:hover svg,
+.heroAction_link:hover svg {
+  transform: translateX(4px);
+}
+
+.seeMore:hover,
+.jobDetails:hover {
+  color: #157070;
+}
+
+/* Search selects */
+.select {
+  transition:
+    border-color var(--duration-fast) ease,
+    box-shadow var(--duration-fast) ease;
+}
+
+.select:hover {
+  border-color: var(--blue-100);
+}
+
+.select:focus-visible {
+  outline: none;
+  border-color: var(--green-500);
+  box-shadow: var(--ring);
+}
+
+/* Cards lift on hover */
+.jobCard,
+.solutionCard,
+.testimonialCard {
+  transition:
+    transform var(--duration) var(--ease-out),
+    box-shadow var(--duration) var(--ease-out),
+    border-color var(--duration) ease;
+}
+
+.jobCard:hover,
+.solutionCard:hover {
+  transform: translateY(-3px);
+  border-color: rgba(27, 138, 138, 0.35);
+  box-shadow: var(--shadow-hover);
+}
+
+.testimonialCard:hover {
+  border-color: rgba(27, 138, 138, 0.3);
+}
+
+.statItem svg {
+  transition: transform var(--duration) var(--ease-out);
+}
+
+.statItem:hover svg {
+  transform: translateY(-4px);
+}
+
+.solutionImage {
+  transition: transform var(--duration-slow) var(--ease-out);
+}
+
+.solutionCard:hover .solutionImage {
+  transform: scale(1.04);
+}
+
+/* Partner tiles: image zoom (above), overlay lightens, label shifts */
+.partnerCard {
+  transition:
+    transform var(--duration) var(--ease-out),
+    box-shadow var(--duration) var(--ease-out);
+}
+
+.partnerCard:hover,
+.partnerCard:focus-visible {
+  transform: translateY(-3px);
+  box-shadow: var(--shadow-hover);
+}
+
+.partnerCardOverlay {
+  transition: background-color var(--duration) ease;
+}
+
+.partnerCard:hover .partnerCardOverlay,
+.partnerCard:focus-visible .partnerCardOverlay {
+  background: rgba(10, 38, 71, 0.6);
+}
+
+.partnerLabel {
+  transition: transform var(--duration) var(--ease-out);
+}
+
+.partnerCard:hover .partnerLabel,
+.partnerCard:focus-visible .partnerLabel {
+  transform: translateX(4px);
+}
+
+.partnerCard:focus-visible {
+  outline: 3px solid var(--green-500);
+  outline-offset: 3px;
+}
+
+/* Testimonial carousel controls */
+.carouselPrev,
+.carouselNext {
+  transition:
+    background-color var(--duration-fast) ease,
+    color var(--duration-fast) ease,
+    opacity var(--duration-fast) ease,
+    transform var(--duration-fast) ease;
+}
+
+.carouselPrev:hover:not(:disabled) {
+  border-color: var(--green-500);
+  color: var(--green-500);
+}
+
+.carouselNext:hover:not(:disabled) {
+  background: #157070;
+}
+
+.carouselPrev:active:not(:disabled),
+.carouselNext:active:not(:disabled) {
+  transform: scale(0.94);
+}
+
+.carouselPrev:disabled,
+.carouselNext:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+/* Press feedback on partner tiles */
+.partnerCard:active {
+  transform: scale(0.98);
+  transition-duration: 120ms;
+}
