@@ -1,0 +1,133 @@
+import type { CandidateSource, CandidateStatus, Prisma } from "../generated/prisma/client";
+
+type Tx = Prisma.TransactionClient;
+
+function invalidTransition(message = "Invalid candidate status transition") {
+  return Object.assign(new Error(message), { statusCode: 409, code: "INVALID_TRANSITION" });
+}
+
+export const CANDIDATE_TRANSITIONS: Record<CandidateStatus, CandidateStatus[]> = {
+  PLATFORM_REVIEW: ["FORWARDED", "NOT_SELECTED", "WITHDRAWN"],
+  FORWARDED: ["SELECTED", "NOT_SELECTED", "WITHDRAWN"],
+  SELECTED: ["HIRED", "NOT_SELECTED", "WITHDRAWN", "FORWARDED"],
+  HIRED: [],
+  NOT_SELECTED: [],
+  WITHDRAWN: [],
+};
+
+export function canTransition(from: CandidateStatus, to: CandidateStatus): boolean {
+  return CANDIDATE_TRANSITIONS[from].includes(to);
+}
+
+const TERMINAL: CandidateStatus[] = ["HIRED", "NOT_SELECTED", "WITHDRAWN"];
+
+/** Conditional bulk transition; throws 409 INVALID_TRANSITION if any id is not in a `from` status. */
+export async function transitionCandidates(
+  tx: Tx,
+  ids: string[],
+  from: CandidateStatus[],
+  to: CandidateStatus,
+  data: Prisma.JobCandidateUpdateManyMutationInput = {},
+): Promise<number> {
+  for (const f of from) {
+    if (!canTransition(f, to)) throw invalidTransition(`Cannot move candidate from ${f} to ${to}`);
+  }
+  const { count } = await tx.jobCandidate.updateMany({
+    where: { id: { in: ids }, status: { in: from } },
+    data: { ...(TERMINAL.includes(to) ? { closedAt: new Date() } : {}), ...data, status: to },
+  });
+  if (count !== ids.length) throw invalidTransition();
+  return count;
+}
+
+/** Mirror a hire-request item outcome onto its candidate. Non-terminal item statuses change nothing. */
+export async function syncCandidateFromItem(tx: Tx, itemId: string): Promise<void> {
+  const item = await tx.hireRequestItem.findUnique({
+    where: { id: itemId },
+    select: { status: true, jobCandidateId: true, jobId: true },
+  });
+  if (!item) return;
+
+  let target: CandidateStatus | null = null;
+  switch (item.status) {
+    case "HIRED":
+      target = "HIRED";
+      break;
+    case "REJECTED":
+      target = "NOT_SELECTED";
+      break;
+    case "WITHDRAWN":
+      target = "WITHDRAWN";
+      break;
+    case "CANCELLED": {
+      const job = await tx.job.findUnique({ where: { id: item.jobId }, select: { status: true } });
+      target = job?.status === "PUBLISHED" ? "FORWARDED" : "NOT_SELECTED";
+      break;
+    }
+    default:
+      return;
+  }
+
+  await tx.jobCandidate.update({
+    where: { id: item.jobCandidateId },
+    data: { status: target, closedAt: TERMINAL.includes(target) ? new Date() : null },
+  });
+}
+
+/** Job closed: candidates still waiting become NOT_SELECTED. Returns affected doctor ids. */
+export async function sweepClosedJob(tx: Tx, jobId: string): Promise<string[]> {
+  const rows = await tx.jobCandidate.findMany({
+    where: { jobId, status: { in: ["PLATFORM_REVIEW", "FORWARDED"] } },
+    select: { id: true, doctorId: true },
+  });
+  if (rows.length === 0) return [];
+  await tx.jobCandidate.updateMany({
+    where: { id: { in: rows.map((r) => r.id) }, status: { in: ["PLATFORM_REVIEW", "FORWARDED"] } },
+    data: { status: "NOT_SELECTED", closedAt: new Date() },
+  });
+  return [...new Set(rows.map((r) => r.doctorId))];
+}
+
+export type DoctorFacingStatus = "UNDER_REVIEW" | "CONSENT_NEEDED" | "HIRED" | "NOT_SELECTED" | "WITHDRAWN";
+
+/** null = hide from the professional (RECOMMENDED candidates before SELECTED). */
+export function doctorFacingStatus(
+  c: { status: CandidateStatus; source: CandidateSource },
+  consentPending: boolean,
+): DoctorFacingStatus | null {
+  switch (c.status) {
+    case "PLATFORM_REVIEW":
+      return "UNDER_REVIEW";
+    case "FORWARDED":
+      return c.source === "RECOMMENDED" ? null : "UNDER_REVIEW";
+    case "SELECTED":
+      return consentPending ? "CONSENT_NEEDED" : "UNDER_REVIEW";
+    case "HIRED":
+      return "HIRED";
+    case "NOT_SELECTED":
+      return "NOT_SELECTED";
+    case "WITHDRAWN":
+      return "WITHDRAWN";
+  }
+}
+
+export const FACILITY_VISIBLE: CandidateStatus[] = ["FORWARDED", "SELECTED", "HIRED"];
+
+/** The only candidate shape hospital routes may return. */
+export function facilityCandidateView(c: {
+  id: string;
+  candidateCode: string;
+  anonymousJobTitle: string;
+  anonymousYearsOfExperience: number;
+  anonymousSpecialty: { nameEn: string };
+  status: CandidateStatus;
+}) {
+  return {
+    candidateId: c.id,
+    candidateCode: c.candidateCode,
+    title: c.anonymousJobTitle,
+    specialty: c.anonymousSpecialty.nameEn,
+    yearsOfExperience: c.anonymousYearsOfExperience,
+    status: c.status,
+  };
+}
