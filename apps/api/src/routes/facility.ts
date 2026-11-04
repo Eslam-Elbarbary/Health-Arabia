@@ -1,11 +1,12 @@
 import { Router, type Request, type Response, type NextFunction } from "express";
 import { prisma } from "../lib/prisma";
 import { checkCanPostJob } from "../lib/plans";
-import { FACILITY_VISIBLE, facilityCandidateView, transitionCandidates, closeJobAndSweep } from "../lib/candidates";
+import { FACILITY_VISIBLE, facilityCandidateView, transitionCandidates, closeJobAndSweep, lockPublishedJob } from "../lib/candidates";
 import { getAuthenticatedUser } from "./auth";
 
 export const facilityRouter = Router();
 
+class JobNotOpen extends Error {}
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 // Middleware: Require FACILITY role
@@ -543,6 +544,17 @@ facilityRouter.post("/hire-requests", async (req: Request, res: Response) => {
       return;
     }
 
+    const jobNotOpen = () =>
+      res.status(409).json({
+        status: "error",
+        code: "INVALID_TRANSITION",
+        message: "Hire requests can be sent only while the job is published.",
+      });
+    if (job.status !== "PUBLISHED") {
+      jobNotOpen();
+      return;
+    }
+
     const uniqueCandidateIds = Array.from(new Set(candidateIds.map((id: unknown) => String(id))));
     const candidateNotFound = () =>
       res.status(404).json({
@@ -567,6 +579,7 @@ facilityRouter.post("/hire-requests", async (req: Request, res: Response) => {
     let result: { hireRequest: { id: string }; itemsCount: number };
     try {
       result = await prisma.$transaction(async (tx) => {
+        if (!(await lockPublishedJob(tx, job.id))) throw new JobNotOpen();
         await transitionCandidates(tx, uniqueCandidateIds, ["FORWARDED"], "SELECTED");
 
         const hireRequest = await tx.hireRequest.create({
@@ -635,6 +648,10 @@ facilityRouter.post("/hire-requests", async (req: Request, res: Response) => {
         return { hireRequest, itemsCount: candidates.length };
       });
     } catch (err) {
+      if (err instanceof JobNotOpen) {
+        jobNotOpen();
+        return;
+      }
       // Lost a race: a candidate left FORWARDED between the check and the update. Nothing was written.
       if ((err as { code?: string })?.code === "INVALID_TRANSITION") {
         candidateNotFound();

@@ -86,8 +86,14 @@ ALTER TABLE "JobCandidate" ADD CONSTRAINT "JobCandidate_forwardedById_fkey" FORE
 -- AddForeignKey
 ALTER TABLE "JobCandidate" ADD CONSTRAINT "JobCandidate_decidedById_fkey" FOREIGN KEY ("decidedById") REFERENCES "User"("id") ON DELETE SET NULL ON UPDATE CASCADE;
 
--- Backfill: one APPLIED candidate per application. Hospitals already saw these rows,
--- so open ones become FORWARDED with forwardedAt = submittedAt.
+-- Backfill: one APPLIED candidate per application. Hospitals already saw these rows (forwardedAt = submittedAt).
+-- Status rules:
+--   SUBMITTED / UNDER_REVIEW: FORWARDED while the job is PUBLISHED, else NOT_SELECTED (closed).
+--   HIRE_REQUESTED: from the latest hire request item: open (closedAt NULL) -> SELECTED; HIRED -> HIRED;
+--     REJECTED -> NOT_SELECTED; WITHDRAWN -> WITHDRAWN; CANCELLED or no item -> FORWARDED if the job is
+--     PUBLISHED, else NOT_SELECTED.
+--   HIRED / NOT_SELECTED / WITHDRAWN: unchanged.
+-- closedAt is set for HIRED, NOT_SELECTED and WITHDRAWN.
 INSERT INTO "JobCandidate" (
     "id", "jobId", "facilityId", "doctorId", "source", "applicationId", "candidateCode",
     "anonymousJobTitle", "anonymousSpecialtyId", "anonymousYearsOfExperience",
@@ -95,33 +101,62 @@ INSERT INTO "JobCandidate" (
 )
 SELECT
     gen_random_uuid(),
-    a."jobId",
-    j."facilityId",
-    a."doctorId",
+    s."jobId",
+    s."facilityId",
+    s."doctorId",
     'APPLIED'::"CandidateSource",
-    a."id",
-    a."candidateCode",
-    a."anonymousJobTitle",
-    a."anonymousSpecialtyId",
-    a."anonymousYearsOfExperience",
-    (CASE a."status"::text
-        WHEN 'SUBMITTED' THEN 'FORWARDED'
-        WHEN 'UNDER_REVIEW' THEN 'FORWARDED'
-        WHEN 'HIRE_REQUESTED' THEN 'SELECTED'
-        WHEN 'HIRED' THEN 'HIRED'
-        WHEN 'NOT_SELECTED' THEN 'NOT_SELECTED'
-        WHEN 'WITHDRAWN' THEN 'WITHDRAWN'
-    END)::"CandidateStatus",
-    a."submittedAt",
-    CASE
-        WHEN a."status"::text = 'WITHDRAWN' THEN COALESCE(a."withdrawnAt", a."updatedAt")
-        WHEN a."status"::text IN ('HIRED', 'NOT_SELECTED') THEN a."updatedAt"
-        ELSE NULL
-    END,
-    a."submittedAt",
-    a."updatedAt"
-FROM "Application" a
-JOIN "Job" j ON j."id" = a."jobId";
+    s."applicationId",
+    s."candidateCode",
+    s."anonymousJobTitle",
+    s."anonymousSpecialtyId",
+    s."anonymousYearsOfExperience",
+    s."candidateStatus"::"CandidateStatus",
+    s."submittedAt",
+    CASE WHEN s."candidateStatus" IN ('HIRED', 'NOT_SELECTED', 'WITHDRAWN') THEN s."terminalAt" ELSE NULL END,
+    s."submittedAt",
+    s."updatedAt"
+FROM (
+    SELECT
+        a."id" AS "applicationId",
+        a."jobId",
+        j."facilityId",
+        a."doctorId",
+        a."candidateCode",
+        a."anonymousJobTitle",
+        a."anonymousSpecialtyId",
+        a."anonymousYearsOfExperience",
+        a."submittedAt",
+        a."updatedAt",
+        (CASE
+            WHEN a."status"::text IN ('SUBMITTED', 'UNDER_REVIEW') THEN
+                CASE WHEN j."status"::text = 'PUBLISHED' THEN 'FORWARDED' ELSE 'NOT_SELECTED' END
+            WHEN a."status"::text = 'HIRE_REQUESTED' THEN
+                CASE
+                    WHEN li."id" IS NOT NULL AND li."closedAt" IS NULL THEN 'SELECTED'
+                    WHEN li."status"::text = 'HIRED' THEN 'HIRED'
+                    WHEN li."status"::text = 'REJECTED' THEN 'NOT_SELECTED'
+                    WHEN li."status"::text = 'WITHDRAWN' THEN 'WITHDRAWN'
+                    WHEN j."status"::text = 'PUBLISHED' THEN 'FORWARDED'
+                    ELSE 'NOT_SELECTED'
+                END
+            ELSE a."status"::text
+        END) AS "candidateStatus",
+        (CASE
+            WHEN a."status"::text = 'WITHDRAWN' THEN COALESCE(a."withdrawnAt", a."updatedAt")
+            WHEN a."status"::text = 'HIRE_REQUESTED' THEN COALESCE(li."closedAt", j."closedAt", a."updatedAt")
+            WHEN a."status"::text IN ('SUBMITTED', 'UNDER_REVIEW') THEN COALESCE(j."closedAt", a."updatedAt")
+            ELSE a."updatedAt"
+        END) AS "terminalAt"
+    FROM "Application" a
+    JOIN "Job" j ON j."id" = a."jobId"
+    LEFT JOIN LATERAL (
+        SELECT i."id", i."status", i."closedAt"
+        FROM "HireRequestItem" i
+        WHERE i."applicationId" = a."id"
+        ORDER BY i."createdAt" DESC
+        LIMIT 1
+    ) li ON true
+) s;
 
 -- AlterTable: add the new item column as nullable, fill it, then require it.
 ALTER TABLE "HireRequestItem" ADD COLUMN "jobCandidateId" UUID;
