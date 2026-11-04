@@ -2,8 +2,17 @@ import { Router, type Request, type Response, type NextFunction } from "express"
 import { prisma } from "../lib/prisma";
 import { getAuthenticatedUser } from "./auth";
 import { legacyCountryIdForIso, worldCountryOptions } from "../lib/world-countries";
+import { doctorFacingStatus, syncCandidateFromItem } from "../lib/candidates";
 
 export const doctorRouter = Router();
+
+const CONFIDENTIAL_FACILITY = "Confidential Client Institution";
+
+const alreadyCandidateBody = {
+  status: "error",
+  code: "ALREADY_CANDIDATE",
+  message: "You are already being considered for this opportunity. We will contact you about next steps.",
+};
 
 // Middleware: Require DOCTOR role
 export async function requireDoctor(req: Request, res: Response, next: NextFunction) {
@@ -40,15 +49,15 @@ doctorRouter.get("/dashboard", async (req: Request, res: Response) => {
       include: {
         photo: { select: { id: true, originalName: true, storageKey: true } },
         primarySpecialty: true,
-        applications: {
+        candidacies: {
           include: {
             job: {
               include: {
-                facility: { select: { name: true, slug: true } },
                 city: { select: { nameEn: true, nameAr: true } },
                 country: { select: { nameEn: true, nameAr: true } },
               },
             },
+            application: { select: { submittedAt: true } },
             hireRequestItems: {
               include: {
                 identityRelease: {
@@ -57,9 +66,10 @@ doctorRouter.get("/dashboard", async (req: Request, res: Response) => {
                   },
                 },
               },
+              orderBy: { createdAt: "desc" },
             },
           },
-          orderBy: { submittedAt: "desc" },
+          orderBy: { createdAt: "desc" },
         },
         savedJobs: {
           include: {
@@ -83,6 +93,15 @@ doctorRouter.get("/dashboard", async (req: Request, res: Response) => {
       res.status(404).json({ status: "error", message: "Doctor profile not found." });
       return;
     }
+
+    // Candidacies the professional may see, with the derived status (RECOMMENDED ones stay hidden until selected).
+    const visibleCandidacies = doctorProfile.candidacies.flatMap((c) => {
+      const consentPending = c.hireRequestItems.some(
+        (item) => !item.closedAt && item.identityRelease?.doctorConsentStatus === "PENDING",
+      );
+      const displayStatus = doctorFacingStatus(c, consentPending, c.hireRequestItems.length > 0);
+      return displayStatus ? [{ c, displayStatus }] : [];
+    });
 
     // Recommended Opportunities: active published jobs matching doctor's specialty or general top jobs
     const recommendedJobs = await prisma.job.findMany({
@@ -171,17 +190,22 @@ doctorRouter.get("/dashboard", async (req: Request, res: Response) => {
       canAccessJobFeatures: isApproved,
       stats: {
         savedJobs: isApproved ? doctorProfile.savedJobs.length : 0,
-        applications: isApproved ? doctorProfile.applications.length : 0,
+        applications: isApproved ? visibleCandidacies.length : 0,
       },
       applications: isApproved
-        ? doctorProfile.applications.map((app) => ({
-            id: app.id,
-            jobId: app.jobId,
-            jobTitle: app.job.title,
-            facilityName: "Confidential Client Institution",
-            location: `${app.job.city.nameEn}, ${app.job.country.nameEn}`,
-            appliedAt: app.submittedAt,
-            status: app.status,
+        ? visibleCandidacies.map(({ c, displayStatus }) => ({
+            id: c.applicationId ?? c.id,
+            candidateId: c.id,
+            applicationId: c.applicationId,
+            candidateCode: c.candidateCode,
+            jobId: c.jobId,
+            jobTitle: c.job.title,
+            facilityName: CONFIDENTIAL_FACILITY,
+            location: `${c.job.city.nameEn}, ${c.job.country.nameEn}`,
+            appliedAt: c.application?.submittedAt ?? c.createdAt,
+            displayStatus,
+            // Kept for the current web client; carries the derived status, never the raw pipeline status.
+            status: displayStatus,
           }))
         : [],
       recommendedOpportunities: isApproved
@@ -217,16 +241,23 @@ doctorRouter.get("/dashboard", async (req: Request, res: Response) => {
           }))
         : [],
       consentRequests: isApproved
-        ? doctorProfile.applications.flatMap((app) =>
-            app.hireRequestItems.map((item) => ({
+        ? doctorProfile.candidacies.flatMap((c) =>
+            c.hireRequestItems.map((item) => ({
               id: item.identityRelease?.id || item.id,
               hireRequestItemId: item.id,
-              applicationId: app.id,
-              candidateCode: app.candidateCode,
-              jobId: app.job.id,
-              jobRef: `JO${String(app.job.referenceNumber).padStart(10, "0")}`,
-              jobTitle: app.job.title,
-              location: `${app.job.city.nameEn}, ${app.job.country.nameEn}`,
+              candidateId: c.id,
+              applicationId: c.applicationId,
+              candidateCode: c.candidateCode,
+              jobId: c.job.id,
+              jobRef: `JO${String(c.job.referenceNumber).padStart(10, "0")}`,
+              jobTitle: c.job.title,
+              job: {
+                title: c.job.title,
+                facilityName: CONFIDENTIAL_FACILITY,
+                country: c.job.country.nameEn,
+                city: c.job.city.nameEn,
+              },
+              location: `${c.job.city.nameEn}, ${c.job.country.nameEn}`,
               hireRequestStatus: item.status,
               doctorConsentStatus: item.identityRelease?.doctorConsentStatus || "PENDING",
               doctorConsentAt: item.identityRelease?.doctorConsentAt || null,
@@ -433,6 +464,16 @@ doctorRouter.post("/jobs/:id/apply", async (req: Request, res: Response) => {
       return;
     }
 
+    // The platform may already have put this professional forward for the job.
+    const existingCandidate = await prisma.jobCandidate.findUnique({
+      where: { jobId_doctorId: { jobId: job.id, doctorId: doctorProfile.id } },
+      select: { id: true },
+    });
+    if (existingCandidate) {
+      res.status(409).json(alreadyCandidateBody);
+      return;
+    }
+
     const body = req.body || {};
     const firstName = body.firstName ? String(body.firstName).trim() : doctorProfile.fullName.split(" ")[0] || "Doctor";
     const lastName = body.lastName !== undefined ? String(body.lastName).trim() : doctorProfile.fullName.split(" ").slice(1).join(" ") || null;
@@ -463,78 +504,138 @@ doctorRouter.post("/jobs/:id/apply", async (req: Request, res: Response) => {
     // Generate unique candidate tracking code
     const candidateCode = "CAND-" + Math.random().toString(36).substring(2, 8).toUpperCase();
 
-    const application = await prisma.$transaction(async (tx) => {
-      const app = await tx.application.create({
-        data: {
-          jobId: job.id,
-          doctorId: doctorProfile.id,
-          candidateCode,
-          status: "SUBMITTED",
-          anonymousJobTitle: currentJobTitle,
-          anonymousSpecialtyId: specialtyId,
-          anonymousYearsOfExperience: yearsOfExperience,
-        },
-      });
-
-      await tx.applicationSubmission.create({
-        data: {
-          applicationId: app.id,
-          firstName,
-          lastName,
-          email,
-          phoneCountryCode,
-          phoneNumber,
-          dateOfBirth,
-          gender,
-          nationalityId,
-          currentLocation,
-          currentJobTitle,
-          specialtyId,
-          mainQualification,
-          qualificationDate,
-          yearsOfExperience,
-          preferredCityId,
-          acceptableLocations,
-          preferredEmploymentTypeId,
-          noticePeriodId,
-          expectedSalary,
-          expectedSalaryCurrencyCode,
-          openToPrivateSector,
-          referralSourceId,
-          additionalNotes,
-          cvId,
-          termsAcceptedAt: new Date(),
-        },
-      });
-
-      if (documentIds.length > 0) {
-        await Promise.all(
-          documentIds.map((fileId: string) =>
-            tx.applicationDocument.create({
-              data: {
-                applicationId: app.id,
-                fileId,
-              },
-            })
-          )
-        );
-      }
-
-      await tx.notification.create({
-        data: {
-          userId: user.id,
-          type: "APPLICATION_UPDATE",
+    let application;
+    try {
+      application = await prisma.$transaction(async (tx) => {
+        const app = await tx.application.create({
           data: {
-            title: `Application Submitted: ${job.title}`,
-            body: `Your application has been anonymously submitted with candidate code ${candidateCode}.`,
-            applicationId: app.id,
             jobId: job.id,
+            doctorId: doctorProfile.id,
+            candidateCode,
+            status: "SUBMITTED",
+            anonymousJobTitle: currentJobTitle,
+            anonymousSpecialtyId: specialtyId,
+            anonymousYearsOfExperience: yearsOfExperience,
           },
-        },
-      });
+        });
 
-      return app;
-    });
+        await tx.jobCandidate.create({
+          data: {
+            jobId: job.id,
+            facilityId: job.facilityId,
+            doctorId: doctorProfile.id,
+            source: "APPLIED",
+            status: "PLATFORM_REVIEW",
+            applicationId: app.id,
+            candidateCode: app.candidateCode,
+            anonymousJobTitle: app.anonymousJobTitle,
+            anonymousSpecialtyId: app.anonymousSpecialtyId,
+            anonymousYearsOfExperience: app.anonymousYearsOfExperience,
+          },
+        });
+
+        await tx.applicationSubmission.create({
+          data: {
+            applicationId: app.id,
+            firstName,
+            lastName,
+            email,
+            phoneCountryCode,
+            phoneNumber,
+            dateOfBirth,
+            gender,
+            nationalityId,
+            currentLocation,
+            currentJobTitle,
+            specialtyId,
+            mainQualification,
+            qualificationDate,
+            yearsOfExperience,
+            preferredCityId,
+            acceptableLocations,
+            preferredEmploymentTypeId,
+            noticePeriodId,
+            expectedSalary,
+            expectedSalaryCurrencyCode,
+            openToPrivateSector,
+            referralSourceId,
+            additionalNotes,
+            cvId,
+            termsAcceptedAt: new Date(),
+          },
+        });
+
+        if (documentIds.length > 0) {
+          await Promise.all(
+            documentIds.map((fileId: string) =>
+              tx.applicationDocument.create({
+                data: {
+                  applicationId: app.id,
+                  fileId,
+                },
+              })
+            )
+          );
+        }
+
+        await tx.notification.create({
+          data: {
+            userId: user.id,
+            type: "APPLICATION_UPDATE",
+            data: {
+              title: `Application Submitted: ${job.title}`,
+              body: `Your application has been anonymously submitted with candidate code ${candidateCode}.`,
+              applicationId: app.id,
+              jobId: job.id,
+            },
+          },
+        });
+
+        const admins = await tx.user.findMany({
+          where: { role: "PLATFORM_ADMIN", status: "APPROVED" },
+          select: { id: true },
+        });
+        if (admins.length > 0) {
+          await tx.notification.createMany({
+            data: admins.map((admin) => ({
+              userId: admin.id,
+              type: "APPLICATION_UPDATE" as const,
+              data: {
+                title: `New application: ${job.title}`,
+                body: `Candidate ${app.candidateCode} applied and is waiting for platform review.`,
+                applicationId: app.id,
+                jobId: job.id,
+              },
+            })),
+          });
+        }
+
+        return app;
+      });
+    } catch (err) {
+      if ((err as { code?: string })?.code !== "P2002") throw err;
+      // Lost a race with a concurrent apply or recommendation for the same job.
+      const raced = await prisma.application.findUnique({
+        where: { jobId_doctorId: { jobId: job.id, doctorId: doctorProfile.id } },
+        select: { candidateCode: true },
+      });
+      if (raced) {
+        res.status(409).json({
+          status: "error",
+          code: "ALREADY_APPLIED",
+          message: "You have already submitted an application for this opportunity.",
+          candidateCode: raced.candidateCode,
+        });
+        return;
+      }
+      const racedCandidate = await prisma.jobCandidate.findUnique({
+        where: { jobId_doctorId: { jobId: job.id, doctorId: doctorProfile.id } },
+        select: { id: true },
+      });
+      if (!racedCandidate) throw err;
+      res.status(409).json(alreadyCandidateBody);
+      return;
+    }
 
     res.status(201).json({
       status: "success",
@@ -567,7 +668,7 @@ doctorRouter.get("/consent-requests", async (req: Request, res: Response) => {
 
     const items = await prisma.hireRequestItem.findMany({
       where: {
-        application: { doctorId: doctorProfile.id },
+        jobCandidate: { doctorId: doctorProfile.id },
       },
       include: {
         hireRequest: {
@@ -580,7 +681,7 @@ doctorRouter.get("/consent-requests", async (req: Request, res: Response) => {
             },
           },
         },
-        application: true,
+        jobCandidate: { select: { id: true, applicationId: true, candidateCode: true } },
         identityRelease: {
           include: {
             conversation: {
@@ -598,11 +699,19 @@ doctorRouter.get("/consent-requests", async (req: Request, res: Response) => {
       return {
         id: release?.id || item.id,
         hireRequestItemId: item.id,
-        applicationId: item.applicationId,
-        candidateCode: item.application.candidateCode,
+        candidateId: item.jobCandidate.id,
+        applicationId: item.jobCandidate.applicationId,
+        candidateCode: item.jobCandidate.candidateCode,
         jobId: job.id,
         jobRef: `JO${String(job.referenceNumber).padStart(10, "0")}`,
         jobTitle: job.title,
+        // Recommended professionals first see the job here.
+        job: {
+          title: job.title,
+          facilityName: CONFIDENTIAL_FACILITY,
+          country: job.country.nameEn,
+          city: job.city.nameEn,
+        },
         location: `${job.city.nameEn}, ${job.country.nameEn}`,
         hireRequestStatus: item.status,
         doctorConsentStatus: release?.doctorConsentStatus || "PENDING",
@@ -650,14 +759,14 @@ doctorRouter.post("/consent/:id/grant", async (req: Request, res: Response) => {
       include: {
         hireRequestItem: {
           include: {
-            application: true,
+            jobCandidate: { select: { doctorId: true, applicationId: true } },
             hireRequest: { include: { job: true, facility: true } },
           },
         },
       },
     });
 
-    if (!release || release.hireRequestItem.application.doctorId !== doctorProfile.id) {
+    if (!release || release.hireRequestItem.jobCandidate.doctorId !== doctorProfile.id) {
       res.status(404).json({ status: "error", message: "Consent request not found or does not belong to you." });
       return;
     }
@@ -696,7 +805,8 @@ doctorRouter.post("/consent/:id/grant", async (req: Request, res: Response) => {
           entityId: release.id,
           metadata: {
             hireRequestItemId: release.hireRequestItemId,
-            applicationId: release.hireRequestItem.applicationId,
+            jobCandidateId: release.hireRequestItem.jobCandidateId,
+            applicationId: release.hireRequestItem.jobCandidate.applicationId,
           },
         },
       });
@@ -747,14 +857,14 @@ doctorRouter.post("/consent/:id/decline", async (req: Request, res: Response) =>
       include: {
         hireRequestItem: {
           include: {
-            application: true,
+            jobCandidate: { select: { doctorId: true, applicationId: true } },
             hireRequest: { include: { job: true } },
           },
         },
       },
     });
 
-    if (!release || release.hireRequestItem.application.doctorId !== doctorProfile.id) {
+    if (!release || release.hireRequestItem.jobCandidate.doctorId !== doctorProfile.id) {
       res.status(404).json({ status: "error", message: "Consent request not found." });
       return;
     }
@@ -780,10 +890,7 @@ doctorRouter.post("/consent/:id/decline", async (req: Request, res: Response) =>
         },
       });
 
-      await tx.application.update({
-        where: { id: release.hireRequestItem.applicationId },
-        data: { status: "NOT_SELECTED" },
-      });
+      await syncCandidateFromItem(tx, release.hireRequestItemId);
 
       await tx.auditLog.create({
         data: {
@@ -793,7 +900,8 @@ doctorRouter.post("/consent/:id/decline", async (req: Request, res: Response) =>
           entityId: release.id,
           metadata: {
             hireRequestItemId: release.hireRequestItemId,
-            applicationId: release.hireRequestItem.applicationId,
+            jobCandidateId: release.hireRequestItem.jobCandidateId,
+            applicationId: release.hireRequestItem.jobCandidate.applicationId,
           },
         },
       });
@@ -832,14 +940,14 @@ doctorRouter.post("/consent/:id/revoke", async (req: Request, res: Response) => 
       include: {
         hireRequestItem: {
           include: {
-            application: true,
+            jobCandidate: { select: { doctorId: true, applicationId: true } },
             hireRequest: { include: { job: true } },
           },
         },
       },
     });
 
-    if (!release || release.hireRequestItem.application.doctorId !== doctorProfile.id) {
+    if (!release || release.hireRequestItem.jobCandidate.doctorId !== doctorProfile.id) {
       res.status(404).json({ status: "error", message: "Consent record not found." });
       return;
     }
@@ -876,6 +984,7 @@ doctorRouter.post("/consent/:id/revoke", async (req: Request, res: Response) => 
             closedAt: now,
           },
         });
+        await syncCandidateFromItem(tx, release.hireRequestItemId);
       }
 
       await tx.auditLog.create({
@@ -886,7 +995,8 @@ doctorRouter.post("/consent/:id/revoke", async (req: Request, res: Response) => 
           entityId: release.id,
           metadata: {
             hireRequestItemId: release.hireRequestItemId,
-            applicationId: release.hireRequestItem.applicationId,
+            jobCandidateId: release.hireRequestItem.jobCandidateId,
+            applicationId: release.hireRequestItem.jobCandidate.applicationId,
           },
         },
       });
