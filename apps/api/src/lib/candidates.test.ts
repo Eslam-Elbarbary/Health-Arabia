@@ -13,6 +13,9 @@ test("doctorFacingStatus", () => {
   assert.equal(doctorFacingStatus({ status: "FORWARDED", source: "APPLIED" }, false), "UNDER_REVIEW");
   assert.equal(doctorFacingStatus({ status: "SELECTED", source: "RECOMMENDED" }, true), "CONSENT_NEEDED");
   assert.equal(doctorFacingStatus({ status: "SELECTED", source: "APPLIED" }, false), "UNDER_REVIEW");
+  assert.equal(doctorFacingStatus({ status: "NOT_SELECTED", source: "RECOMMENDED" }, false), null);
+  assert.equal(doctorFacingStatus({ status: "NOT_SELECTED", source: "RECOMMENDED" }, false, true), "NOT_SELECTED");
+  assert.equal(doctorFacingStatus({ status: "NOT_SELECTED", source: "APPLIED" }, false), "NOT_SELECTED");
 });
 
 test("facilityCandidateView exposes only the anonymous keys", () => {

@@ -32,11 +32,12 @@ export async function transitionCandidates(
   for (const f of from) {
     if (!canTransition(f, to)) throw invalidTransition(`Cannot move candidate from ${f} to ${to}`);
   }
+  const unique = [...new Set(ids)];
   const { count } = await tx.jobCandidate.updateMany({
-    where: { id: { in: ids }, status: { in: from } },
+    where: { id: { in: unique }, status: { in: from } },
     data: { ...(TERMINAL.includes(to) ? { closedAt: new Date() } : {}), ...data, status: to },
   });
-  if (count !== ids.length) throw invalidTransition();
+  if (count !== unique.length) throw invalidTransition();
   return count;
 }
 
@@ -68,8 +69,8 @@ export async function syncCandidateFromItem(tx: Tx, itemId: string): Promise<voi
       return;
   }
 
-  await tx.jobCandidate.update({
-    where: { id: item.jobCandidateId },
+  await tx.jobCandidate.updateMany({
+    where: { id: item.jobCandidateId, status: "SELECTED" },
     data: { status: target, closedAt: TERMINAL.includes(target) ? new Date() : null },
   });
 }
@@ -78,14 +79,14 @@ export async function syncCandidateFromItem(tx: Tx, itemId: string): Promise<voi
 export async function sweepClosedJob(tx: Tx, jobId: string): Promise<string[]> {
   const rows = await tx.jobCandidate.findMany({
     where: { jobId, status: { in: ["PLATFORM_REVIEW", "FORWARDED"] } },
-    select: { id: true, doctorId: true },
+    select: { id: true, doctorId: true, source: true },
   });
   if (rows.length === 0) return [];
   await tx.jobCandidate.updateMany({
     where: { id: { in: rows.map((r) => r.id) }, status: { in: ["PLATFORM_REVIEW", "FORWARDED"] } },
     data: { status: "NOT_SELECTED", closedAt: new Date() },
   });
-  return [...new Set(rows.map((r) => r.doctorId))];
+  return [...new Set(rows.filter((r) => r.source === "APPLIED").map((r) => r.doctorId))];
 }
 
 export type DoctorFacingStatus = "UNDER_REVIEW" | "CONSENT_NEEDED" | "HIRED" | "NOT_SELECTED" | "WITHDRAWN";
@@ -94,7 +95,9 @@ export type DoctorFacingStatus = "UNDER_REVIEW" | "CONSENT_NEEDED" | "HIRED" | "
 export function doctorFacingStatus(
   c: { status: CandidateStatus; source: CandidateSource },
   consentPending: boolean,
+  everSelected = false,
 ): DoctorFacingStatus | null {
+  if (c.source === "RECOMMENDED" && !everSelected && c.status !== "SELECTED" && c.status !== "HIRED") return null;
   switch (c.status) {
     case "PLATFORM_REVIEW":
       return "UNDER_REVIEW";
