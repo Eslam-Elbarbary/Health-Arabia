@@ -646,6 +646,12 @@ export async function sectionCloseJob(ctx: Ctx) {
   const cP = await mkCand(job.id, d1.profile.id, "APPLIED", "PLATFORM_REVIEW");
   const cF = await mkCand(job.id, d2.profile.id, "RECOMMENDED", "FORWARDED");
   const cS = await mkCand(job.id, d3.profile.id, "RECOMMENDED", "SELECTED");
+  // Recommended, once selected (cancelled item), back in FORWARDED: knows the job, so gets the neutral notice.
+  const d5 = await mkDoc("everselected", 5);
+  const cE = await mkCand(job.id, d5.profile.id, "RECOMMENDED", "FORWARDED");
+  const hrE = await prisma.hireRequest.create({ data: { jobId: job.id, facilityId: ctx.facility.id } });
+  await prisma.hireRequestItem.create({ data: { hireRequestId: hrE.id, jobId: job.id, jobCandidateId: cE.id, status: "CANCELLED", closedAt: new Date() } });
+  await prisma.hireRequest.update({ where: { id: hrE.id }, data: { status: "CANCELLED", closedAt: new Date() } });
   const hr = await prisma.hireRequest.create({ data: { jobId: job.id, facilityId: ctx.facility.id, facilityNote: "ZZ P9 close hire request" } });
   const item = await prisma.hireRequestItem.create({ data: { hireRequestId: hr.id, jobId: job.id, jobCandidateId: cS.id } });
   const release = await prisma.identityRelease.create({ data: { hireRequestItemId: item.id } });
@@ -668,6 +674,18 @@ export async function sectionCloseJob(ctx: Ctx) {
   assert(nd?.title === "Application update" && nd?.body === "This opportunity is no longer open.", "notification uses neutral copy");
   const n2 = await prisma.notification.count({ where: { userId: d2.user.id, type: "APPLICATION_UPDATE" } });
   assert(n2 === 0, "recommended professional is not notified");
+  const n5 = await prisma.notification.count({ where: { userId: d5.user.id, type: "APPLICATION_UPDATE" } });
+  assert(n5 === 1, `ever-selected recommended professional gets the neutral notice (got ${n5})`);
+  assert((await st(cE.id)) === "NOT_SELECTED", "ever-selected recommended candidate swept to NOT_SELECTED");
+
+  // Fix wave (findings 4, 7): no hire request / forward on a closed job.
+  const hrClosed = await api(ctx.facilityToken, "POST", "/facility/hire-requests", { jobId: job.id, candidateIds: [cS.id] });
+  assert(hrClosed.status === 409 && hrClosed.json?.code === "INVALID_TRANSITION", `hire request on a CLOSED job -> 409 INVALID_TRANSITION (got ${hrClosed.status} ${hrClosed.json?.code})`);
+  const d6 = await mkDoc("lateapplicant", 6);
+  const cLate = await mkCand(job.id, d6.profile.id, "APPLIED", "PLATFORM_REVIEW");
+  const fwdClosed = await api(ctx.adminToken, "POST", "/admin/candidates/forward", { candidateIds: [cLate.id] });
+  assert(fwdClosed.status === 409 && fwdClosed.json?.code === "INVALID_TRANSITION", `forward on a CLOSED job -> 409 INVALID_TRANSITION (got ${fwdClosed.status} ${fwdClosed.json?.code})`);
+  assert((await st(cLate.id)) === "PLATFORM_REVIEW", "rejected forward wrote nothing");
   const audit = await prisma.auditLog.count({ where: { action: "JOB_CLOSED", entityId: job.id } });
   assert(audit === 1, "close is audit-logged");
 

@@ -115,18 +115,21 @@ export async function syncCandidateFromItem(tx: Tx, itemId: string): Promise<voi
   });
 }
 
-/** Job closed: candidates still waiting become NOT_SELECTED. Returns affected doctor ids. */
+/**
+ * Job closed: candidates still waiting become NOT_SELECTED. Returns the doctor ids to notify: applicants, plus
+ * recommended professionals who were ever selected (they already know the job; never-selected ones do not).
+ */
 export async function sweepClosedJob(tx: Tx, jobId: string): Promise<string[]> {
   const rows = await tx.jobCandidate.findMany({
     where: { jobId, status: { in: ["PLATFORM_REVIEW", "FORWARDED"] } },
-    select: { id: true, doctorId: true, source: true },
+    select: { id: true, doctorId: true, source: true, _count: { select: { hireRequestItems: true } } },
   });
   if (rows.length === 0) return [];
   await tx.jobCandidate.updateMany({
     where: { id: { in: rows.map((r) => r.id) }, status: { in: ["PLATFORM_REVIEW", "FORWARDED"] } },
     data: { status: "NOT_SELECTED", closedAt: new Date() },
   });
-  return [...new Set(rows.filter((r) => r.source === "APPLIED").map((r) => r.doctorId))];
+  return [...new Set(rows.filter((r) => r.source === "APPLIED" || r._count.hireRequestItems > 0).map((r) => r.doctorId))];
 }
 
 export type DoctorFacingStatus = "UNDER_REVIEW" | "CONSENT_NEEDED" | "HIRED" | "NOT_SELECTED" | "WITHDRAWN";
