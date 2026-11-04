@@ -668,6 +668,21 @@
   gap: 8px 12px;
 }
 
+/* Job-level actions on a published job: request more candidates, close job */
+.jobActionsRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.jobActionsRow .btnDangerOutline {
+  min-height: 0;
+  padding: 7px 16px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
 .selectAllLabel {
   display: flex;
   align-items: center;

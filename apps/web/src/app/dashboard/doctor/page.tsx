@@ -23,6 +23,17 @@ import { SiteFooter } from "@/components/site/SiteFooter";
 import { ThreePartyChatModal } from "@/components/chat/ThreePartyChatModal";
 import styles from "@/components/portal/portal.module.css";
 
+// Status the professional sees (derived by the API). Never reveals who decided or how they became a candidate.
+type DisplayStatus = "UNDER_REVIEW" | "CONSENT_NEEDED" | "HIRED" | "NOT_SELECTED" | "WITHDRAWN";
+
+const DISPLAY_STATUS: Record<DisplayStatus, { label: string; className: string }> = {
+  UNDER_REVIEW: { label: "Under review", className: styles.statusUnderReview },
+  CONSENT_NEEDED: { label: "Your consent is needed", className: styles.statusHireRequested },
+  HIRED: { label: "Hired", className: styles.statusCompleted },
+  NOT_SELECTED: { label: "Not selected", className: styles.statusMuted },
+  WITHDRAWN: { label: "Withdrawn", className: styles.statusMuted },
+};
+
 interface DoctorDashboardData {
   doctor: {
     id: string;
@@ -35,25 +46,28 @@ interface DoctorDashboardData {
     savedJobs: number;
     applications: number;
   };
+  // `id` may be a candidate id (no Application behind it): never build Application links from it.
   applications: Array<{
     id: string;
+    candidateId: string;
     jobId: string;
     jobTitle: string;
     facilityName: string;
     location: string;
     appliedAt: string;
+    displayStatus: DisplayStatus;
     status: string;
   }>;
   consentRequests: Array<{
     id: string;
     hireRequestItemId: string;
-    applicationId: string;
+    candidateId: string;
     candidateCode: string;
     jobId: string;
     jobRef: string;
     jobTitle: string;
+    job: { title: string; facilityName: string; country: string; city: string };
     location: string;
-    hireRequestStatus: string;
     doctorConsentStatus: string;
     doctorConsentAt: string | null;
     doctorConsentRevokedAt: string | null;
@@ -217,44 +231,9 @@ export default function DoctorDashboardPage() {
     return `${diffDays} days ago`;
   };
 
-  const getStatusClass = (status: string) => {
-    switch (status.toUpperCase()) {
-      case "UNDER_REVIEW":
-        return styles.statusUnderReview;
-      case "HIRE_REQUESTED":
-        return styles.statusHireRequested;
-      case "NOT_SELECTED":
-      case "WITHDRAWN":
-        return styles.statusMuted;
-      case "APPROVED":
-      case "HIRED":
-      case "COMPLETED":
-        return styles.statusCompleted;
-      case "REJECTED":
-        return styles.statusRejected;
-      case "SUBMITTED":
-      case "APPLIED":
-      default:
-        return styles.statusApplied;
-    }
-  };
-
-  const formatStatusLabel = (status: string) => {
-    switch (status.toUpperCase()) {
-      case "UNDER_REVIEW":
-        return "Under Review";
-      case "SUBMITTED":
-        return "Applied";
-      case "HIRE_REQUESTED":
-        return "Hire Requested";
-      case "NOT_SELECTED":
-        return "Not Selected";
-      default: {
-        const words = status.replace(/_/g, " ").toLowerCase();
-        return words.charAt(0).toUpperCase() + words.slice(1);
-      }
-    }
-  };
+  // Unknown values fall back to "Under review" so a raw pipeline status is never shown.
+  const displayStatusOf = (app: DoctorDashboardData["applications"][number]) =>
+    DISPLAY_STATUS[(app.displayStatus ?? app.status) as DisplayStatus] ?? DISPLAY_STATUS.UNDER_REVIEW;
 
 
   return (
@@ -351,16 +330,19 @@ export default function DoctorDashboardPage() {
                         return (
                           <article
                             key={req.id}
+                            data-testid="consent-card"
                             className={`${styles.consentCard} ${isPending || (isApproved && !isRevoked) ? styles.consentCardActive : ""}`}
                           >
                             <div className={styles.consentHead}>
                               <div>
                                 <div className={styles.consentTitleRow}>
                                   <span className={styles.consentRef}>{req.jobRef}</span>
-                                  <h3 className={styles.consentTitle}>{req.jobTitle}</h3>
+                                  <h3 className={styles.consentTitle}>{req.job?.title ?? req.jobTitle}</h3>
                                 </div>
+                                {/* Job details: for some professionals this card is the first time they see the job. */}
                                 <span className={styles.consentMeta}>
-                                  Location: {req.location} • Application ID: {req.candidateCode}
+                                  Hospital: {req.job?.facilityName ?? "Confidential Client Institution"} • Location:{" "}
+                                  {req.job ? `${req.job.city}, ${req.job.country}` : req.location} • Candidate ID: {req.candidateCode}
                                 </span>
                               </div>
                               <div>
@@ -458,7 +440,7 @@ export default function DoctorDashboardPage() {
                   ) : (
                     <div className={styles.applicationList} data-reveal-stagger>
                       {data.applications.map((app) => (
-                        <div key={app.id} className={styles.applicationCard}>
+                        <div key={app.candidateId ?? app.id} className={styles.applicationCard} data-testid="application-card">
                           <div className={styles.appCardInfo}>
                             <h3 className={styles.appJobTitle}>{app.jobTitle}</h3>
                             <div className={styles.appMetaRow}>
@@ -469,11 +451,12 @@ export default function DoctorDashboardPage() {
                           </div>
 
                           <div className={styles.appCardRight}>
+                            {/* Neutral date wording: the same for every candidate, however they joined the job. */}
                             <span className={styles.appAppliedDate}>
-                              Applied on {new Date(app.appliedAt).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}
+                              Since {new Date(app.appliedAt).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}
                             </span>
-                            <span className={`${styles.statusPill} ${getStatusClass(app.status)}`}>
-                              {formatStatusLabel(app.status)}
+                            <span className={`${styles.statusPill} ${displayStatusOf(app).className}`}>
+                              {displayStatusOf(app).label}
                             </span>
                           </div>
                         </div>

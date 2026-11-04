@@ -24,6 +24,14 @@ import { ThreePartyChatModal } from "@/components/chat/ThreePartyChatModal";
 import { FacilityPlanPanel } from "@/components/plans/FacilityPlanPanel";
 import styles from "@/components/portal/portal.module.css";
 
+type CandidateStatus = "FORWARDED" | "SELECTED" | "HIRED";
+
+// A hospital may ask for more candidates on a job once every 24 hours.
+const MORE_CANDIDATES_COOLDOWN_MS = 24 * 60 * 60 * 1000;
+
+const formatRetryAt = (iso: string) =>
+  new Date(iso).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+
 interface FacilityDashboardData {
   facility: {
     id: string;
@@ -36,8 +44,8 @@ interface FacilityDashboardData {
     totalApplicants: number;
     recentApplicants: number;
   };
-  // Last 6 calendar months, oldest first. admitted = applications received that month;
-  // completed = of those, applications with a final outcome (hired, not selected, withdrawn).
+  // Last 6 calendar months, oldest first. admitted = candidates received that month;
+  // completed = of those, candidates hired (the only final outcome a hospital sees).
   analytics: Array<{
     month: string;
     label: string;
@@ -61,30 +69,35 @@ interface FacilityDashboardData {
     isUrgent: boolean;
     applicantsCount: number;
   }>;
+  // Candidates the platform sent to this hospital (FORWARDED / SELECTED / HIRED), anonymous fields only.
   availableApplicants: Array<{
-    applicationId: string;
+    candidateId: string;
     jobId: string;
     jobTitle: string;
     candidateCode: string;
     title: string;
     specialty: string;
+    yearsOfExperience: number;
     experienceText: string;
-    status: string;
-    submittedAt: string;
+    status: CandidateStatus;
+    receivedAt: string;
   }>;
   jobsWithApplicants: Array<{
     jobId: string;
     jobRef: string;
     jobTitle: string;
+    jobStatus: string;
+    moreCandidatesRequestedAt: string | null;
     totalApplicants: number;
     applicants: Array<{
-      applicationId: string;
+      candidateId: string;
       candidateCode: string;
-      jobTitle: string;
+      title: string;
       specialty: string;
       yearsOfExperience: number;
-      status: string;
-      submittedAt: string;
+      status: CandidateStatus;
+      receivedAt: string;
+      hireRequestItemId?: string | null;
       isIdentityReleased?: boolean;
       hireRequestStatus?: string | null;
       doctorConsentStatus?: string | null;
@@ -119,6 +132,9 @@ export default function FacilityDashboardPage() {
   const [activeChatConversationId, setActiveChatConversationId] = useState<string | null>(null);
   const [revealedCandidateModal, setRevealedCandidateModal] = useState<any | null>(null);
   const [loadingRevealedCandidate, setLoadingRevealedCandidate] = useState(false);
+  // Per-job "Request more candidates" retry time learned this session (from a send or a 429).
+  const [moreRetryAt, setMoreRetryAt] = useState<Record<string, string>>({});
+  const [jobActionBusy, setJobActionBusy] = useState<string | null>(null);
 
   useEffect(() => {
     async function loadDashboard() {
@@ -156,23 +172,22 @@ export default function FacilityDashboardPage() {
     loadDashboard();
   }, [router]);
 
-  const toggleSelectApplicant = (appId: string) => {
+  const toggleSelectApplicant = (candidateId: string) => {
     setSelectedApplicantIds((prev) =>
-      prev.includes(appId) ? prev.filter((id) => id !== appId) : [...prev, appId]
+      prev.includes(candidateId) ? prev.filter((id) => id !== candidateId) : [...prev, candidateId]
     );
   };
 
-  const handleSelectAll = () => {
-    if (!data) return;
-    if (selectedApplicantIds.length === data.availableApplicants.length) {
-      setSelectedApplicantIds([]);
-    } else {
-      setSelectedApplicantIds(data.availableApplicants.map((a) => a.applicationId));
+  const refreshDashboard = async () => {
+    const refreshRes = await fetch("/api/facility/dashboard", { credentials: "include" });
+    if (refreshRes.ok) {
+      const json = await refreshRes.json();
+      setData(json);
     }
   };
 
-  const handleSubmitHireRequest = async (appIds: string[], jobId: string) => {
-    if (!data || appIds.length === 0 || !jobId) return;
+  const handleSubmitHireRequest = async (candidateIds: string[], jobId: string) => {
+    if (!data || candidateIds.length === 0 || !jobId) return;
     try {
       setSubmittingHireRequest(true);
 
@@ -182,8 +197,8 @@ export default function FacilityDashboardPage() {
         credentials: "include",
         body: JSON.stringify({
           jobId,
-          applicationIds: appIds,
-          facilityNote: "Standard clinical hire request initiated via Facility Portal.",
+          candidateIds,
+          note: "Standard clinical hire request initiated via Facility Portal.",
         }),
       });
 
@@ -192,17 +207,12 @@ export default function FacilityDashboardPage() {
         throw new Error(resData.message || "Failed to submit hire request.");
       }
 
+      const n = candidateIds.length;
       setHireRequestSuccess(
-        `Hire request submitted successfully for ${appIds.length} candidate(s). Platform coordination team has been notified.`
+        `Hire request sent for ${n} candidate${n === 1 ? "" : "s"}. The platform coordination team has been notified.`
       );
-      setSelectedApplicantIds((prev) => prev.filter((id) => !appIds.includes(id)));
-
-      // Refresh dashboard data
-      const refreshRes = await fetch("/api/facility/dashboard", { credentials: "include" });
-      if (refreshRes.ok) {
-        const json = await refreshRes.json();
-        setData(json);
-      }
+      setSelectedApplicantIds((prev) => prev.filter((id) => !candidateIds.includes(id)));
+      await refreshDashboard();
     } catch (err: any) {
       alert(err.message || "An error occurred while submitting the hire request.");
     } finally {
@@ -210,10 +220,91 @@ export default function FacilityDashboardPage() {
     }
   };
 
-  const handleOpenRevealedCandidate = async (applicationId: string) => {
+  // When the job can next ask for more candidates (ISO), or null when it can ask now.
+  const moreCandidatesRetryAt = (jobId: string): string | null => {
+    const requestedAt = data?.jobsWithApplicants.find((g) => g.jobId === jobId)?.moreCandidatesRequestedAt;
+    const fromServer = requestedAt ? new Date(requestedAt).getTime() + MORE_CANDIDATES_COOLDOWN_MS : 0;
+    const fromSession = moreRetryAt[jobId] ? new Date(moreRetryAt[jobId]).getTime() : 0;
+    const retryAt = Math.max(fromServer, fromSession);
+    return retryAt > Date.now() ? new Date(retryAt).toISOString() : null;
+  };
+
+  const handleRequestMoreCandidates = async (jobId: string) => {
+    try {
+      setJobActionBusy(jobId);
+      const res = await fetch(`/api/facility/jobs/${jobId}/request-more-candidates`, {
+        method: "POST",
+        credentials: "include",
+      });
+      const json = await res.json().catch(() => ({}));
+      if (res.status === 429 && json.retryAt) {
+        setMoreRetryAt((prev) => ({ ...prev, [jobId]: json.retryAt }));
+        return;
+      }
+      if (!res.ok) throw new Error(json.message || "Unable to request more candidates.");
+      const requestedAt = json.moreCandidatesRequestedAt || new Date().toISOString();
+      setMoreRetryAt((prev) => ({
+        ...prev,
+        [jobId]: new Date(new Date(requestedAt).getTime() + MORE_CANDIDATES_COOLDOWN_MS).toISOString(),
+      }));
+      setHireRequestSuccess("Request sent. The platform team will look for more candidates for this job.");
+    } catch (err: any) {
+      alert(err.message || "Unable to request more candidates.");
+    } finally {
+      setJobActionBusy(null);
+    }
+  };
+
+  const handleCloseJob = async (jobId: string, jobTitle: string) => {
+    if (!confirm(`Close "${jobTitle}"? The job stops taking candidates and this cannot be undone.`)) return;
+    try {
+      setJobActionBusy(jobId);
+      const res = await fetch(`/api/facility/jobs/${jobId}/close`, { method: "POST", credentials: "include" });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.message || "Unable to close the job.");
+      setHireRequestSuccess(`Job closed. "${jobTitle}" no longer takes new candidates.`);
+      await refreshDashboard();
+    } catch (err: any) {
+      alert(err.message || "Unable to close the job.");
+    } finally {
+      setJobActionBusy(null);
+    }
+  };
+
+  // "Request more candidates" + "Close job" for a PUBLISHED job.
+  const renderJobActions = (jobId: string, jobTitle: string) => {
+    const retryAt = moreCandidatesRetryAt(jobId);
+    const busy = jobActionBusy === jobId;
+    const locked = busy || data?.canManageApplicants === false;
+    return (
+      <div className={styles.jobActionsRow}>
+        <button
+          type="button"
+          className={styles.hireRequestBtn}
+          disabled={locked || retryAt !== null}
+          onClick={() => handleRequestMoreCandidates(jobId)}
+        >
+          Request more candidates
+        </button>
+        <button
+          type="button"
+          className={styles.btnDangerOutline}
+          disabled={locked}
+          onClick={() => handleCloseJob(jobId, jobTitle)}
+        >
+          Close job
+        </button>
+        {retryAt && (
+          <span className={styles.applicantMeta}>Next request available {formatRetryAt(retryAt)}</span>
+        )}
+      </div>
+    );
+  };
+
+  const handleOpenRevealedCandidate = async (candidateId: string) => {
     try {
       setLoadingRevealedCandidate(true);
-      const res = await fetch(`/api/facility/candidates/${applicationId}/revealed-profile`, {
+      const res = await fetch(`/api/facility/candidates/${candidateId}/revealed-profile`, {
         credentials: "include",
       });
       const json = await res.json();
@@ -299,7 +390,7 @@ export default function FacilityDashboardPage() {
                   <People size={24} color="currentColor" variant="Outline" />
                 </div>
                 <div className={styles.statInfo}>
-                  <span className={styles.statLabel}>Total Applicants</span>
+                  <span className={styles.statLabel}>Total Candidates</span>
                   <span className={styles.statValue}>{data.stats.totalApplicants}</span>
                 </div>
               </div>
@@ -309,7 +400,7 @@ export default function FacilityDashboardPage() {
                   <Profile2User size={24} color="currentColor" variant="Outline" />
                 </div>
                 <div className={styles.statInfo}>
-                  <span className={styles.statLabel}>Recent Applicants</span>
+                  <span className={styles.statLabel}>Recent Candidates</span>
                   <span className={styles.statValue}>{data.stats.recentApplicants}</span>
                 </div>
               </div>
@@ -322,15 +413,15 @@ export default function FacilityDashboardPage() {
             <div className={`${styles.dashboardGrid} ${styles.dashboardGridFacility}`}>
               {/* Left Column */}
               <div className={styles.mainColumn}>
-                {/* JOB APPLICATIONS OVERVIEW Card */}
+                {/* CANDIDATES OVERVIEW Card */}
                 <div className={`${styles.panelCard} ${styles.chartPanel}`}>
                   <div className={styles.chartPanelHead}>
                     <div>
                       <h2 className={styles.panelTitle}>
-                        Job Applications Overview
+                        Candidates Overview
                       </h2>
                       <p className={styles.chartSubtitle}>
-                        Applications received per month
+                        Candidates received per month
                         {data.analytics.length > 0
                           ? ` (${data.analytics[0].label} ${data.analytics[0].year} – ${
                               data.analytics[data.analytics.length - 1].label
@@ -341,10 +432,10 @@ export default function FacilityDashboardPage() {
 
                     <div className={styles.chartLegend}>
                       <div>
-                        <span className={styles.legendDotTeal} /> Admitted
+                        <span className={styles.legendDotTeal} /> Received
                       </div>
                       <div>
-                        <span className={styles.legendDotSlate} /> Completed
+                        <span className={styles.legendDotSlate} /> Hired
                       </div>
                     </div>
                   </div>
@@ -357,18 +448,18 @@ export default function FacilityDashboardPage() {
                         <div className={`${styles.barChartContainer} ${styles.barChartEmpty}`} role="status">
                           <p className={styles.mutedText}>
                             {data.analytics.length === 0
-                              ? "Application analytics are available once your facility account is approved."
-                              : "No applications received in this period yet."}
+                              ? "Candidate analytics are available once your facility account is approved."
+                              : "No candidates received in this period yet."}
                           </p>
                         </div>
                       );
                     }
                     const maxVal = Math.max(1, ...data.analytics.map((m) => Math.max(m.admitted, m.completed)));
                     const summary = data.analytics
-                      .map((m) => `${m.label} ${m.year}: ${m.admitted} received, ${m.completed} completed`)
+                      .map((m) => `${m.label} ${m.year}: ${m.admitted} received, ${m.completed} hired`)
                       .join("; ");
                     return (
-                      <div className={styles.barChartContainer} role="img" aria-label={`Applications per month. ${summary}`}>
+                      <div className={styles.barChartContainer} role="img" aria-label={`Candidates per month. ${summary}`}>
                         {data.analytics.map((item) => {
                           const tealHeight = Math.round((item.admitted / maxVal) * 100);
                           const slateHeight = Math.round((item.completed / maxVal) * 100);
@@ -419,6 +510,7 @@ export default function FacilityDashboardPage() {
                             {job.status === "PUBLISHED" && <span className={`${styles.badge} ${styles.badgeSuccess}`}>Published</span>}
                             {job.status === "CHANGES_REQUESTED" && <span className={`${styles.badge} ${styles.badgeWarning}`}>Changes requested</span>}
                             {job.status === "REJECTED" && <span className={`${styles.badge} ${styles.badgeDanger}`}>Rejected</span>}
+                            {job.status === "CLOSED" && <span className={`${styles.badge} ${styles.badgeNeutral}`}>Closed</span>}
                           </div>
                           <span className={styles.jobTypePill}>{job.employmentType}</span>
                         </div>
@@ -474,10 +566,21 @@ export default function FacilityDashboardPage() {
                             </Link>
                           ) : (
                             <span className={styles.jobStateText}>
-                              {job.status === "PENDING_REVIEW" ? "Under platform review" : job.status === "REJECTED" ? "Submission rejected" : "Not published"}
+                              {job.status === "PENDING_REVIEW"
+                                ? "Under platform review"
+                                : job.status === "REJECTED"
+                                  ? "Submission rejected"
+                                  : job.status === "CLOSED"
+                                    ? "Closed"
+                                    : "Not published"}
                             </span>
                           )}
                         </div>
+
+                        {/* Jobs with candidates carry these actions in the Candidates panel instead. */}
+                        {job.status === "PUBLISHED" &&
+                          !data.jobsWithApplicants.some((g) => g.jobId === job.id) &&
+                          renderJobActions(job.id, job.title)}
                       </div>
                     ))}
                   </div>
@@ -519,10 +622,10 @@ export default function FacilityDashboardPage() {
                   )}
                 </div>
 
-                {/* AVAILABLE APPLICANTS Panel (Grouped Under Each Job Requisition) */}
+                {/* CANDIDATES Panel (grouped under each job). Only candidates the platform sent; no source shown. */}
                 <div className={styles.panelCard} id="applicants">
                   <div className={styles.panelHeader}>
-                    <span className={styles.panelTitle}>Available Applicants</span>
+                    <span className={styles.panelTitle}>Candidates</span>
                     <span className={styles.panelHint}>Grouped by Job Requisition</span>
                   </div>
 
@@ -530,7 +633,7 @@ export default function FacilityDashboardPage() {
                   {data.canManageApplicants === false && (
                     <div className={`${styles.notice} ${styles.noticeWarning} ${styles.noticeCompact}`} role="status">
                       <p className={styles.noticeText}>
-                        $1
+                        Your facility account is awaiting platform approval. Candidates appear here once it is approved.
                       </p>
                     </div>
                   )}
@@ -538,7 +641,11 @@ export default function FacilityDashboardPage() {
                   {data.jobsWithApplicants && data.jobsWithApplicants.length > 0 ? (
                     <div className={styles.applicantGroups} data-reveal-stagger>
                       {data.jobsWithApplicants.map((jobGroup) => {
-                        const jobAppIds = jobGroup.applicants.map((a) => a.applicationId);
+                        // Only FORWARDED candidates can still be selected for a hire request.
+                        const jobAppIds = jobGroup.applicants
+                          .filter((a) => a.status === "FORWARDED")
+                          .map((a) => a.candidateId);
+                        const isPublished = jobGroup.jobStatus === "PUBLISHED";
                         const selectedInJob = selectedApplicantIds.filter((id) => jobAppIds.includes(id));
                         const allSelectedForJob = jobAppIds.length > 0 && selectedInJob.length === jobAppIds.length;
 
@@ -553,63 +660,80 @@ export default function FacilityDashboardPage() {
                         };
 
                         return (
-                          <div key={jobGroup.jobId} className={styles.applicantGroup}>
-                            {/* Job Group Header: requisition, applicant count, Select All, selected count and Request Hire stay together */}
+                          <div
+                            key={jobGroup.jobId}
+                            className={styles.applicantGroup}
+                            data-testid="candidate-group"
+                            data-job-id={jobGroup.jobId}
+                          >
+                            {/* Job Group Header: requisition, candidate count, Select All, selected count and Request Hire stay together */}
                             <div className={styles.applicantGroupHeader}>
                               <div className={styles.applicantGroupTitleBlock}>
                                 <div className={styles.applicantGroupTitleRow}>
                                   <span className={styles.candidateCodeTag}>{jobGroup.jobRef}</span>
                                   <h3 className={styles.applicantGroupTitle}>{jobGroup.jobTitle}</h3>
+                                  {jobGroup.jobStatus === "CLOSED" && (
+                                    <span className={`${styles.badge} ${styles.badgeNeutral}`}>Closed</span>
+                                  )}
                                 </div>
                                 <span className={styles.applicantMeta}>
-                                  {jobGroup.totalApplicants} candidate{jobGroup.totalApplicants === 1 ? "" : "s"} applied
+                                  {jobGroup.totalApplicants} candidate{jobGroup.totalApplicants === 1 ? "" : "s"}
                                 </span>
                               </div>
 
                               {/* Per-job Batch Action Bar */}
-                              <div className={styles.applicantGroupActions}>
-                                <label className={styles.selectAllLabel}>
-                                  <input
-                                    type="checkbox"
-                                    className={styles.applicantCheckbox}
-                                    checked={allSelectedForJob}
-                                    onChange={handleSelectAllForJob}
-                                    disabled={data.canManageApplicants === false}
-                                  />
-                                  <span>Select All ({jobGroup.applicants.length})</span>
-                                </label>
+                              {isPublished && (
+                                <div className={styles.applicantGroupActions}>
+                                  <label className={styles.selectAllLabel}>
+                                    <input
+                                      type="checkbox"
+                                      className={styles.applicantCheckbox}
+                                      checked={allSelectedForJob}
+                                      onChange={handleSelectAllForJob}
+                                      disabled={data.canManageApplicants === false || jobAppIds.length === 0}
+                                    />
+                                    <span>Select All ({jobAppIds.length})</span>
+                                  </label>
 
-                                <button
-                                  type="button"
-                                  className={styles.batchButton}
-                                  disabled={
-                                    selectedInJob.length === 0 ||
-                                    submittingHireRequest ||
-                                    data.canManageApplicants === false
-                                  }
-                                  onClick={() => handleSubmitHireRequest(selectedInJob, jobGroup.jobId)}
-                                >
-                                  Request Hire ({selectedInJob.length})
-                                </button>
-                              </div>
+                                  <button
+                                    type="button"
+                                    className={styles.batchButton}
+                                    disabled={
+                                      selectedInJob.length === 0 ||
+                                      submittingHireRequest ||
+                                      data.canManageApplicants === false
+                                    }
+                                    onClick={() => handleSubmitHireRequest(selectedInJob, jobGroup.jobId)}
+                                  >
+                                    Request Hire ({selectedInJob.length})
+                                  </button>
+                                </div>
+                              )}
                             </div>
 
-                            {/* Applicants under this specific job requisition */}
+                            {isPublished && renderJobActions(jobGroup.jobId, jobGroup.jobTitle)}
+
+                            {/* Candidates under this specific job requisition */}
                             <div className={styles.applicantRowsList}>
                               {jobGroup.applicants.map((applicant) => {
-                                const isSelected = selectedApplicantIds.includes(applicant.applicationId);
-                                const isRequested = applicant.status === "HIRE_REQUESTED";
-                                const releaseStatus = applicant.isIdentityReleased
-                                  ? { label: "Identity released", tone: styles.releaseReleased }
-                                  : isRequested
-                                    ? applicant.doctorConsentStatus === "DECLINED"
-                                      ? { label: "Declined by doctor", tone: styles.releaseDeclined }
-                                      : { label: "Awaiting consent", tone: styles.releasePending }
-                                    : { label: "Not requested", tone: styles.releaseNone };
+                                const isSelected = selectedApplicantIds.includes(applicant.candidateId);
+                                const canSelect = isPublished && applicant.status === "FORWARDED";
+                                const isRequested = applicant.status !== "FORWARDED";
+                                const releaseStatus =
+                                  applicant.status === "HIRED"
+                                    ? { label: "Hired", tone: styles.releaseReleased }
+                                    : applicant.isIdentityReleased
+                                      ? { label: "Identity released", tone: styles.releaseReleased }
+                                      : isRequested
+                                        ? applicant.doctorConsentStatus === "DECLINED"
+                                          ? { label: "Declined by doctor", tone: styles.releaseDeclined }
+                                          : { label: "Awaiting consent", tone: styles.releasePending }
+                                        : { label: "Not requested", tone: styles.releaseNone };
 
                                 return (
                                   <div
-                                    key={applicant.applicationId}
+                                    key={applicant.candidateId}
+                                    data-testid="candidate-row"
                                     className={`${styles.applicantCardRow} ${isSelected ? styles.applicantCardRowSelected : ""}`}
                                   >
                                     <div className={styles.applicantRowLeft}>
@@ -617,12 +741,12 @@ export default function FacilityDashboardPage() {
                                         type="checkbox"
                                         className={styles.applicantCheckbox}
                                         checked={isSelected}
-                                        onChange={() => toggleSelectApplicant(applicant.applicationId)}
-                                        disabled={data.canManageApplicants === false}
+                                        onChange={() => toggleSelectApplicant(applicant.candidateId)}
+                                        disabled={data.canManageApplicants === false || !canSelect}
                                         aria-label={`Select ${applicant.candidateCode}`}
                                       />
                                       <div className={styles.applicantInfo}>
-                                        <h4 className={styles.applicantJobTitle}>{applicant.jobTitle}</h4>
+                                        <h4 className={styles.applicantJobTitle}>{applicant.title}</h4>
                                         <span className={styles.applicantMeta}>
                                           {applicant.specialty} • {applicant.yearsOfExperience} yrs
                                         </span>
@@ -639,7 +763,7 @@ export default function FacilityDashboardPage() {
                                           <button
                                             type="button"
                                             className={styles.hireRequestBtn}
-                                            onClick={() => handleOpenRevealedCandidate(applicant.applicationId)}
+                                            onClick={() => handleOpenRevealedCandidate(applicant.candidateId)}
                                             disabled={loadingRevealedCandidate}
                                           >
                                             View Details & CV
@@ -654,12 +778,12 @@ export default function FacilityDashboardPage() {
                                             </button>
                                           )}
                                         </>
-                                      ) : !isRequested ? (
+                                      ) : canSelect ? (
                                         <button
                                           type="button"
                                           className={styles.hireRequestBtn}
                                           disabled={submittingHireRequest || data.canManageApplicants === false}
-                                          onClick={() => handleSubmitHireRequest([applicant.applicationId], jobGroup.jobId)}
+                                          onClick={() => handleSubmitHireRequest([applicant.candidateId], jobGroup.jobId)}
                                         >
                                           Request to hire
                                         </button>
@@ -675,7 +799,7 @@ export default function FacilityDashboardPage() {
                     </div>
                   ) : (
                     <p className={styles.emptyInline}>
-                      No candidate applicants currently awaiting review for your active job postings.
+                      No candidates yet. The platform sends suitable candidates here once they are reviewed.
                     </p>
                   )}
                 </div>
