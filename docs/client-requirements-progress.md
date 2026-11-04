@@ -344,6 +344,24 @@ Admin-only. Matching, recommendations, the revised job-application approval and 
 - The home page statistics show "60 Employers" twice (the second reads "Waiting for Candidates"); this is existing content and can be edited in Site content.
 - The home page shows "[Demo]" job posts (existing seed data).
 
+## Candidate pipeline: platform-screened applications and recommendations (2026-11-04)
+
+Spec `docs/superpowers/specs/2026-11-04-candidate-pipeline-design.md`, plan `docs/superpowers/plans/2026-11-04-candidate-pipeline.md`. Branch `feature/candidate-pipeline` (baseline commit `576cf0d` holds all earlier uncommitted work).
+
+- [x] New `JobCandidate` table (migration `20261109100000_job_candidates`, backfills every application; PG13+). `HireRequestItem` now points at the candidate.
+- [x] Applications go to the platform first (Under review); the hospital sees a candidate only after an Admin forwards it.
+- [x] Admin recommends approved, available professionals from ranked suggestions or the Healthcare Database profile; they reach the hospital anonymously; the professional learns of it only when selected.
+- [x] Hospital sees forwarded candidates only (no source, no names), selects some, sends a hire request, can ask for more candidates (once per 24 h), can close a job (open candidates become Not selected).
+- [x] Professional sees simple statuses only: Under review / Your consent is needed / Hired / Not selected / Withdrawn.
+- [x] Admin dashboard: Candidates tab on the job page, screening queue at `/applications`, "Recommend for a job" on profiles, overview counts from candidates.
+- Evidence: `apps/api/test-candidate-pipeline.ts` 225 PASS, `test-e2e-workflow.ts` 11/11, `candidates.test.ts`, `scripts/e2e/p9-admin.cjs` and `p9-web.cjs` pass; api/dashboard/web typecheck clean; migration dry-run on a throwaway DB with hire items.
+
+### Open items
+- Admin rejects a recommended professional who then applies: they see "Not selected" at once. Proposed: reset to platform review in that case (needs approval).
+- Consent card shows "Confidential Client Institution", not the hospital name: client to confirm.
+- `prisma migrate dev` fails on the shadow DB because `20261108100000_hospital_plans` uses SAR, which only the seed creates; deploy works.
+- Admin release approve/reject/revoke routes have no state guards (pre-existing).
+
 ## Later phases (not started)
 
 - [ ] Admin information architecture and permissions (the healthcare registrations queue was done in Phase 4 above)
