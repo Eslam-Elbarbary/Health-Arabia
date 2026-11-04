@@ -1,7 +1,7 @@
 import { Router, type Request, type Response, type NextFunction } from "express";
 import { prisma } from "../lib/prisma";
 import { checkCanPostJob } from "../lib/plans";
-import { FACILITY_VISIBLE, facilityCandidateView, transitionCandidates } from "../lib/candidates";
+import { FACILITY_VISIBLE, facilityCandidateView, transitionCandidates, closeJobAndSweep } from "../lib/candidates";
 import { getAuthenticatedUser } from "./auth";
 
 export const facilityRouter = Router();
@@ -499,6 +499,23 @@ facilityRouter.post("/hire-requests", async (req: Request, res: Response) => {
         status: "error",
         code: "VALIDATION_ERROR",
         message: "A valid jobId and a non-empty array of candidateIds are required.",
+      });
+      return;
+    }
+
+    if (!UUID_RE.test(String(jobId))) {
+      res.status(404).json({
+        status: "error",
+        code: "NOT_FOUND",
+        message: "Job requisition not found or does not belong to your healthcare facility.",
+      });
+      return;
+    }
+    if (candidateIds.some((id: unknown) => !UUID_RE.test(String(id)))) {
+      res.status(404).json({
+        status: "error",
+        code: "CANDIDATE_NOT_FOUND",
+        message: "One or more selected candidates were not found on this job or can no longer be requested.",
       });
       return;
     }
@@ -1272,11 +1289,15 @@ facilityRouter.post("/jobs/:id/request-more-candidates", async (req: Request, re
     const job = UUID_RE.test(id)
       ? await prisma.job.findFirst({
           where: { id, facility: { userId: user.id } },
-          select: { id: true, title: true, referenceNumber: true, facility: { select: { name: true } } },
+          select: { id: true, title: true, status: true, referenceNumber: true, facility: { select: { name: true } } },
         })
       : null;
     if (!job) {
       res.status(404).json({ status: "error", code: "NOT_FOUND", message: "Job not found." });
+      return;
+    }
+    if (job.status !== "PUBLISHED") {
+      res.status(409).json({ status: "error", code: "INVALID_TRANSITION", message: "Candidates can only be requested for a published job." });
       return;
     }
 
@@ -1326,6 +1347,37 @@ facilityRouter.post("/jobs/:id/request-more-candidates", async (req: Request, re
   } catch (error) {
     console.error("Facility request more candidates error:", error);
     res.status(500).json({ status: "error", message: "Failed to request more candidates." });
+  }
+});
+
+// ---------------------------------------------------------------------------
+// POST /api/facility/jobs/:id/close
+// Closes a PUBLISHED job of this facility; waiting candidates become NOT_SELECTED (see closeJobAndSweep).
+// ---------------------------------------------------------------------------
+facilityRouter.post("/jobs/:id/close", async (req: Request, res: Response) => {
+  try {
+    const user = (req as any).facilityUser;
+    if (user.status !== "APPROVED") {
+      res.status(403).json({ status: "error", code: "ACCOUNT_NOT_APPROVED", message: "Your facility account is not approved." });
+      return;
+    }
+    const id = String(req.params.id);
+    const job = UUID_RE.test(id)
+      ? await prisma.job.findFirst({ where: { id, facility: { userId: user.id } }, select: { id: true, status: true } })
+      : null;
+    if (!job) {
+      res.status(404).json({ status: "error", code: "NOT_FOUND", message: "Job not found." });
+      return;
+    }
+    const result = await prisma.$transaction((tx) => closeJobAndSweep(tx, job.id, { id: user.id, role: "FACILITY" }));
+    if (!result) {
+      res.status(409).json({ status: "error", code: "INVALID_TRANSITION", message: "Only a published job can be closed." });
+      return;
+    }
+    res.json({ status: "success", message: "Job closed.", job: { id: job.id, status: "CLOSED" } });
+  } catch (error) {
+    console.error("Facility close job error:", error);
+    res.status(500).json({ status: "error", message: "Failed to close job." });
   }
 });
 

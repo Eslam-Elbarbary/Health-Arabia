@@ -594,6 +594,109 @@ export async function sectionHospital(ctx: Ctx) {
   assert(audit >= 1, "revealed profile view is audit-logged");
 }
 
+// ---------------------------------------------------------------------------
+// Task 7: closing a job sweeps its open candidates
+// ---------------------------------------------------------------------------
+export async function sectionCloseJob(ctx: Ctx) {
+  logStep("P9-T7: close job (hospital + admin), sweep, cancelled item");
+  const pwHash = await hashPassword("ZzP9Pass123!");
+  const mkDoc = async (label: string, n: number) => {
+    const user = await prisma.user.create({
+      data: {
+        email: `zz_p9_close_${label}_${ctx.ts}@test.com`, passwordHash: pwHash, displayName: `ZZ P9 Close ${label}`,
+        role: "DOCTOR", status: "APPROVED", mobileE164: `+9664${String(ctx.ts + n + 50).slice(-8)}`,
+      },
+    });
+    const profile = await prisma.doctorProfile.create({
+      data: { userId: user.id, fullName: `ZZ P9 Close ${label}`, primarySpecialtyId: ctx.specialty.id, yearsOfExperience: 5, jobTitle: "ZZ P9 Consultant" },
+    });
+    return { user, profile };
+  };
+  const mkJob = (title: string) =>
+    prisma.job.create({
+      data: {
+        facilityId: ctx.facility.id, title, description: "ZZ P9 close test", specialtyId: ctx.specialty.id, cityId: ctx.city.id,
+        countryId: ctx.country.id, employmentTypeId: ctx.employmentType.id, status: "PUBLISHED", publishedAt: new Date(),
+      },
+    });
+  const mkCand = (jobId: string, doctorId: string, source: "APPLIED" | "RECOMMENDED", status: "PLATFORM_REVIEW" | "FORWARDED" | "SELECTED") =>
+    prisma.jobCandidate.create({
+      data: {
+        jobId, facilityId: ctx.facility.id, doctorId, source, status,
+        anonymousJobTitle: "ZZ P9 Consultant", anonymousSpecialtyId: ctx.specialty.id, anonymousYearsOfExperience: 5,
+      },
+    });
+
+  const d1 = await mkDoc("applied", 1);
+  const d2 = await mkDoc("forwarded", 2);
+  const d3 = await mkDoc("selected", 3);
+  const d4 = await mkDoc("adminjob", 4);
+  const job = await mkJob("ZZ P9 Close Job");
+  const cP = await mkCand(job.id, d1.profile.id, "APPLIED", "PLATFORM_REVIEW");
+  const cF = await mkCand(job.id, d2.profile.id, "RECOMMENDED", "FORWARDED");
+  const cS = await mkCand(job.id, d3.profile.id, "RECOMMENDED", "SELECTED");
+  const hr = await prisma.hireRequest.create({ data: { jobId: job.id, facilityId: ctx.facility.id, facilityNote: "ZZ P9 close hire request" } });
+  const item = await prisma.hireRequestItem.create({ data: { hireRequestId: hr.id, jobId: job.id, jobCandidateId: cS.id } });
+  const release = await prisma.identityRelease.create({ data: { hireRequestItemId: item.id } });
+
+  const bad = await api(ctx.facilityToken, "POST", "/facility/jobs/not-a-uuid/close");
+  assert(bad.status === 404, `close with a non-UUID id -> 404 (got ${bad.status})`);
+
+  const closed = await api(ctx.facilityToken, "POST", `/facility/jobs/${job.id}/close`);
+  assert(closed.status === 200, `facility close returns 200 (got ${closed.status} ${JSON.stringify(closed.json)})`);
+  const jobRow = await prisma.job.findUniqueOrThrow({ where: { id: job.id } });
+  assert(jobRow.status === "CLOSED" && Boolean(jobRow.closedAt), "job is CLOSED with closedAt set");
+  const st = async (id: string) => (await prisma.jobCandidate.findUniqueOrThrow({ where: { id } })).status;
+  assert((await st(cP.id)) === "NOT_SELECTED", "PLATFORM_REVIEW candidate swept to NOT_SELECTED");
+  assert((await st(cF.id)) === "NOT_SELECTED", "FORWARDED candidate swept to NOT_SELECTED");
+  assert((await st(cS.id)) === "SELECTED", "SELECTED candidate left alone");
+
+  const n1 = await prisma.notification.findMany({ where: { userId: d1.user.id, type: "APPLICATION_UPDATE" } });
+  assert(n1.length === 1, `applied professional gets one APPLICATION_UPDATE (got ${n1.length})`);
+  const nd: any = n1[0]?.data;
+  assert(nd?.title === "Application update" && nd?.body === "This opportunity is no longer open.", "notification uses neutral copy");
+  const n2 = await prisma.notification.count({ where: { userId: d2.user.id, type: "APPLICATION_UPDATE" } });
+  assert(n2 === 0, "recommended professional is not notified");
+  const audit = await prisma.auditLog.count({ where: { action: "JOB_CLOSED", entityId: job.id } });
+  assert(audit === 1, "close is audit-logged");
+
+  const again = await api(ctx.facilityToken, "POST", `/facility/jobs/${job.id}/close`);
+  assert(again.status === 409 && again.json?.code === "INVALID_TRANSITION", `closing again -> 409 INVALID_TRANSITION (got ${again.status} ${again.json?.code})`);
+  const adminAgain = await api(ctx.adminToken, "POST", `/admin/jobs/${job.id}/close`);
+  assert(adminAgain.status === 409 && adminAgain.json?.code === "INVALID_TRANSITION", `admin close of closed job -> 409 (got ${adminAgain.status})`);
+
+  const more = await api(ctx.facilityToken, "POST", `/facility/jobs/${job.id}/request-more-candidates`);
+  assert(more.status === 409 && more.json?.code === "INVALID_TRANSITION", `request-more on a closed job -> 409 INVALID_TRANSITION (got ${more.status} ${more.json?.code})`);
+
+  // Cancelled hire item on a closed job -> candidate NOT_SELECTED (not FORWARDED).
+  const revoke = await api(ctx.adminToken, "POST", `/admin/hire-requests/releases/${release.id}/revoke`, { reasonNote: "ZZ P9" });
+  assert(revoke.status === 200, `release revoke returns 200 (got ${revoke.status} ${JSON.stringify(revoke.json)})`);
+  const itemRow = await prisma.hireRequestItem.findUniqueOrThrow({ where: { id: item.id } });
+  assert(itemRow.status === "CANCELLED", "hire item CANCELLED");
+  assert((await st(cS.id)) === "NOT_SELECTED", "cancelled item on a closed job -> candidate NOT_SELECTED");
+
+  // Admin close.
+  const job2 = await mkJob("ZZ P9 Admin Close Job");
+  const c4 = await mkCand(job2.id, d4.profile.id, "APPLIED", "PLATFORM_REVIEW");
+  const adminClose = await api(ctx.adminToken, "POST", `/admin/jobs/${job2.id}/close`);
+  assert(adminClose.status === 200, `admin close returns 200 (got ${adminClose.status} ${JSON.stringify(adminClose.json)})`);
+  assert((await st(c4.id)) === "NOT_SELECTED", "admin close sweeps the candidate");
+  const j2 = await prisma.job.findUniqueOrThrow({ where: { id: job2.id } });
+  assert(j2.status === "CLOSED" && Boolean(j2.closedAt), "admin-closed job is CLOSED with closedAt");
+  const n4 = await prisma.notification.count({ where: { userId: d4.user.id, type: "APPLICATION_UPDATE" } });
+  assert(n4 === 1, "admin close notifies the applied professional");
+  const audit2 = await prisma.auditLog.count({ where: { action: "JOB_CLOSED", entityId: job2.id, actorId: ctx.admin.id } });
+  assert(audit2 === 1, "admin close is audit-logged with the admin as actor");
+  const missing = await api(ctx.adminToken, "POST", "/admin/jobs/00000000-0000-4000-8000-000000000000/close");
+  assert(missing.status === 404, `admin close of an unknown job -> 404 (got ${missing.status})`);
+
+  // Carried from Task 6: non-UUID ids on hire-requests are 404, not 500.
+  const hrBadJob = await api(ctx.facilityToken, "POST", "/facility/hire-requests", { jobId: "nope", candidateIds: [cP.id] });
+  assert(hrBadJob.status === 404 && hrBadJob.json?.code === "NOT_FOUND", `hire-request non-UUID jobId -> 404 NOT_FOUND (got ${hrBadJob.status} ${hrBadJob.json?.code})`);
+  const hrBadCand = await api(ctx.facilityToken, "POST", "/facility/hire-requests", { jobId: ctx.job.id, candidateIds: ["nope"] });
+  assert(hrBadCand.status === 404 && hrBadCand.json?.code === "CANDIDATE_NOT_FOUND", `hire-request non-UUID candidate -> 404 CANDIDATE_NOT_FOUND (got ${hrBadCand.status} ${hrBadCand.json?.code})`);
+}
+
 async function main() {
   console.log("Candidate pipeline (P9) verification\n");
   const ctx = await setup();
@@ -603,6 +706,7 @@ async function main() {
   await sectionAdminRecommend(ctx);
   await sectionAdminSuggestions(ctx);
   await sectionHospital(ctx);
+  await sectionCloseJob(ctx);
   console.log("\nALL CANDIDATE PIPELINE CHECKS PASSED");
 }
 

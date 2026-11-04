@@ -135,3 +135,43 @@ export function facilityCandidateView(c: {
     status: c.status,
   };
 }
+
+/**
+ * Close a PUBLISHED job in the caller's transaction: sweep waiting candidates, notify swept applicants
+ * (neutral copy, never the hospital's choice) and write the audit entry.
+ * Returns null when the job was not PUBLISHED (nothing written).
+ */
+export async function closeJobAndSweep(
+  tx: Tx,
+  jobId: string,
+  actor: { id: string; role: "FACILITY" | "PLATFORM_ADMIN" },
+): Promise<{ sweptDoctorIds: string[] } | null> {
+  const now = new Date();
+  const claimed = await tx.job.updateMany({
+    where: { id: jobId, status: "PUBLISHED" },
+    data: { status: "CLOSED", closedAt: now },
+  });
+  if (claimed.count === 0) return null;
+  const sweptDoctorIds = await sweepClosedJob(tx, jobId);
+  if (sweptDoctorIds.length > 0) {
+    const doctors = await tx.doctorProfile.findMany({ where: { id: { in: sweptDoctorIds } }, select: { userId: true } });
+    await tx.notification.createMany({
+      data: doctors.map((d) => ({
+        userId: d.userId,
+        type: "APPLICATION_UPDATE" as const,
+        data: { title: "Application update", body: "This opportunity is no longer open.", jobId },
+      })),
+    });
+  }
+  const job = await tx.job.findUniqueOrThrow({ where: { id: jobId }, select: { title: true, referenceNumber: true, facilityId: true } });
+  await tx.auditLog.create({
+    data: {
+      actorId: actor.id,
+      action: "JOB_CLOSED",
+      entityType: "Job",
+      entityId: jobId,
+      metadata: { jobTitle: job.title, referenceNumber: job.referenceNumber, facilityId: job.facilityId, closedBy: actor.role, sweptCount: sweptDoctorIds.length },
+    },
+  });
+  return { sweptDoctorIds };
+}
