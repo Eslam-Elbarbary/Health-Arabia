@@ -2,6 +2,7 @@ import { Router, type Request, type Response, type NextFunction } from "express"
 import { prisma } from "../lib/prisma";
 import { recordAdminIdentityRead } from "../lib/admin-audit";
 import { getAuthenticatedUser } from "./auth";
+import { syncCandidateFromItem } from "../lib/candidates";
 
 export const adminHireRequestsRouter = Router();
 
@@ -47,7 +48,7 @@ adminHireRequestsRouter.get("/", async (req: Request, res: Response) => {
       where.OR = [
         { job: { title: { contains: q, mode: "insensitive" } } },
         { facility: { name: { contains: q, mode: "insensitive" } } },
-        { items: { some: { application: { candidateCode: { contains: q, mode: "insensitive" } } } } },
+        { items: { some: { jobCandidate: { candidateCode: { contains: q, mode: "insensitive" } } } } },
       ];
     }
     // Requests that need something from someone right now (the same definitions the Overview counts use)
@@ -84,9 +85,10 @@ adminHireRequestsRouter.get("/", async (req: Request, res: Response) => {
             },
             items: {
               include: {
-                application: {
+                jobCandidate: {
                   select: {
                     id: true,
+                    applicationId: true,
                     candidateCode: true,
                     anonymousJobTitle: true,
                     anonymousYearsOfExperience: true,
@@ -149,11 +151,12 @@ adminHireRequestsRouter.get("/", async (req: Request, res: Response) => {
         itemsCount: hr.items.length,
         items: hr.items.map((it) => ({
           id: it.id,
-          applicationId: it.applicationId,
-          candidateCode: it.application.candidateCode,
-          jobTitle: it.application.anonymousJobTitle,
-          specialty: it.application.anonymousSpecialty.nameEn,
-          yearsOfExperience: it.application.anonymousYearsOfExperience,
+          candidateId: it.jobCandidateId,
+          applicationId: it.jobCandidate.applicationId,
+          candidateCode: it.jobCandidate.candidateCode,
+          jobTitle: it.jobCandidate.anonymousJobTitle,
+          specialty: it.jobCandidate.anonymousSpecialty.nameEn,
+          yearsOfExperience: it.jobCandidate.anonymousYearsOfExperience,
           status: it.status,
           identityRelease: it.identityRelease
             ? {
@@ -219,7 +222,7 @@ adminHireRequestsRouter.get("/:id", async (req: Request, res: Response) => {
         coordinator: { select: { id: true, displayName: true, email: true } },
         items: {
           include: {
-            application: {
+            jobCandidate: {
               include: {
                 anonymousSpecialty: true,
                 doctor: {
@@ -231,7 +234,6 @@ adminHireRequestsRouter.get("/:id", async (req: Request, res: Response) => {
                     nationalityCountry: true,
                   },
                 },
-                submission: true,
               },
             },
             identityRelease: {
@@ -275,8 +277,8 @@ adminHireRequestsRouter.get("/:id", async (req: Request, res: Response) => {
     });
     const codeByEntity = new Map<string, string>();
     for (const it of hireRequest.items) {
-      codeByEntity.set(it.id, it.application.candidateCode);
-      if (it.identityRelease) codeByEntity.set(it.identityRelease.id, it.application.candidateCode);
+      codeByEntity.set(it.id, it.jobCandidate.candidateCode);
+      if (it.identityRelease) codeByEntity.set(it.identityRelease.id, it.jobCandidate.candidateCode);
     }
 
     // Detail exposes each applicant's doctor identity/contact to the platform admin
@@ -324,7 +326,7 @@ adminHireRequestsRouter.get("/:id", async (req: Request, res: Response) => {
         }),
         items: hireRequest.items.map((it) => {
           const release = it.identityRelease;
-          const app = it.application;
+          const app = it.jobCandidate;
           const doctor = app.doctor;
 
           return {
@@ -333,7 +335,9 @@ adminHireRequestsRouter.get("/:id", async (req: Request, res: Response) => {
             createdAt: it.createdAt,
             closedAt: it.closedAt,
             application: {
-              id: app.id,
+              id: app.applicationId,
+              candidateId: app.id,
+              source: app.source,
               candidateCode: app.candidateCode,
               anonymousJobTitle: app.anonymousJobTitle,
               specialty: app.anonymousSpecialty.nameEn,
@@ -404,7 +408,7 @@ adminHireRequestsRouter.post("/releases/:id/approve", async (req: Request, res: 
       include: {
         hireRequestItem: {
           include: {
-            application: {
+            jobCandidate: {
               include: {
                 doctor: { select: { id: true, userId: true, fullName: true } },
               },
@@ -455,7 +459,7 @@ adminHireRequestsRouter.post("/releases/:id/approve", async (req: Request, res: 
       return;
     }
 
-    const doctorUserId = release.hireRequestItem.application.doctor.userId;
+    const doctorUserId = release.hireRequestItem.jobCandidate.doctor.userId;
     const facilityUserId = facility.userId;
     const now = new Date();
 
@@ -540,8 +544,9 @@ adminHireRequestsRouter.post("/releases/:id/approve", async (req: Request, res: 
             type: "IDENTITY_RELEASE",
             data: {
               title: "Candidate Identity Released",
-              body: `Identity release approved for Candidate ${release.hireRequestItem.application.candidateCode} (${release.hireRequestItem.application.doctor.fullName}). Doctor profile and CV are now available.`,
-              applicationId: release.hireRequestItem.applicationId,
+              body: `Identity release approved for Candidate ${release.hireRequestItem.jobCandidate.candidateCode} (${release.hireRequestItem.jobCandidate.doctor.fullName}). Doctor profile and CV are now available.`,
+              candidateId: release.hireRequestItem.jobCandidateId,
+              applicationId: release.hireRequestItem.jobCandidate.applicationId,
               conversationId: conversation.id,
             },
           },
@@ -557,7 +562,8 @@ adminHireRequestsRouter.post("/releases/:id/approve", async (req: Request, res: 
           entityId: release.id,
           metadata: {
             hireRequestItemId: release.hireRequestItemId,
-            applicationId: release.hireRequestItem.applicationId,
+            candidateId: release.hireRequestItem.jobCandidateId,
+            applicationId: release.hireRequestItem.jobCandidate.applicationId,
             conversationId: conversation.id,
             facilityId: facility.id,
           },
@@ -617,6 +623,7 @@ adminHireRequestsRouter.post("/releases/:id/reject", async (req: Request, res: R
           closedAt: now,
         },
       });
+      await syncCandidateFromItem(tx, release.hireRequestItemId);
 
       await tx.auditLog.create({
         data: {
@@ -685,6 +692,7 @@ adminHireRequestsRouter.post("/releases/:id/revoke", async (req: Request, res: R
             closedAt: now,
           },
         });
+        await syncCandidateFromItem(tx, release.hireRequestItemId);
       }
 
       await tx.auditLog.create({

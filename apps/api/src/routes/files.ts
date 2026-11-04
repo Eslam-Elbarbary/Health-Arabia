@@ -165,11 +165,11 @@ async function serveFileAsset(req: Request, res: Response) {
                 doctorConsentStatus: "GRANTED",
                 hireRequestItem: {
                   hireRequest: { facilityId: facility.id },
-                  application: {
+                  jobCandidate: {
                     OR: [
-                      { submission: { cvId: fileData.asset.id } },
+                      { application: { submission: { cvId: fileData.asset.id } } },
                       { doctor: { cvId: fileData.asset.id } },
-                      { documents: { some: { fileId: fileData.asset.id } } },
+                      { application: { documents: { some: { fileId: fileData.asset.id } } } },
                     ],
                   },
                 },

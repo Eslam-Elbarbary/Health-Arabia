@@ -54,7 +54,7 @@ conversationsRouter.get("/", async (req: Request, res: Response) => {
                     },
                   },
                 },
-                application: {
+                jobCandidate: {
                   include: {
                     doctor: {
                       select: { id: true, fullName: true },
@@ -85,7 +85,7 @@ conversationsRouter.get("/", async (req: Request, res: Response) => {
       const release = c.identityRelease;
       const job = release?.hireRequestItem?.hireRequest?.job;
       const facility = release?.hireRequestItem?.hireRequest?.facility;
-      const doctor = release?.hireRequestItem?.application?.doctor;
+      const doctor = release?.hireRequestItem?.jobCandidate?.doctor;
 
       const myParticipant = c.participants.find((p) => p.userId === user.id);
       const lastMessage = c.messages[0] || null;
@@ -159,7 +159,7 @@ conversationsRouter.get("/:id", async (req: Request, res: Response) => {
                     },
                   },
                 },
-                application: {
+                jobCandidate: {
                   include: {
                     doctor: {
                       select: { id: true, fullName: true },
@@ -218,7 +218,7 @@ conversationsRouter.get("/:id", async (req: Request, res: Response) => {
     const release = conversation.identityRelease;
     const job = release?.hireRequestItem?.hireRequest?.job;
     const facility = release?.hireRequestItem?.hireRequest?.facility;
-    const doctor = release?.hireRequestItem?.application?.doctor;
+    const doctor = release?.hireRequestItem?.jobCandidate?.doctor;
 
     res.json({
       status: "success",

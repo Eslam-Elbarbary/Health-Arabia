@@ -25,6 +25,7 @@ import { adminDoctorChangesRouter } from "./routes/admin-doctor-changes";
 import { adminJobsRouter } from "./routes/admin-jobs";
 import { adminHireRequestsRouter } from "./routes/admin-hire-requests";
 import { adminApplicationsRouter } from "./routes/admin-applications";
+import { adminJobCandidatesRouter, adminCandidatesRouter } from "./routes/admin-candidates";
 import { adminPlatformRouter } from "./routes/admin-platform";
 import { adminDeletionRequestsRouter } from "./routes/admin-deletion-requests";
 import { adminSettingsRouter } from "./routes/admin-settings";
@@ -72,6 +73,8 @@ export function createApp() {
   api.use("/admin/subscriptions", adminSubscriptionsRouter);
   api.use("/admin/facility-changes", adminFacilityChangesRouter);
   api.use("/admin/doctor-changes", adminDoctorChangesRouter);
+  api.use("/admin/jobs/:jobId", adminJobCandidatesRouter);
+  api.use("/admin/candidates", adminCandidatesRouter);
   api.use("/admin/jobs", adminJobsRouter);
   api.use("/admin/hire-requests", adminHireRequestsRouter);
   api.use("/admin/applications", adminApplicationsRouter);

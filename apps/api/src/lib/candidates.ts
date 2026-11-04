@@ -27,7 +27,7 @@ export async function transitionCandidates(
   ids: string[],
   from: CandidateStatus[],
   to: CandidateStatus,
-  data: Prisma.JobCandidateUpdateManyMutationInput = {},
+  data: Prisma.JobCandidateUncheckedUpdateManyInput = {},
 ): Promise<number> {
   for (const f of from) {
     if (!canTransition(f, to)) throw invalidTransition(`Cannot move candidate from ${f} to ${to}`);

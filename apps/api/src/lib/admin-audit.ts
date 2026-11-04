@@ -5,7 +5,7 @@ import { prisma } from "./prisma";
 // A logging failure is reported but does not fail the admin request that already succeeded.
 export async function recordAdminIdentityRead(args: {
   actorId: string;
-  entityType: "User" | "Application" | "HireRequest" | "DoctorProfileChangeRequest";
+  entityType: "User" | "Application" | "JobCandidate" | "HireRequest" | "DoctorProfileChangeRequest";
   entityIds: string[];
   context: string; // endpoint, e.g. "GET /api/admin/applications"
 }): Promise<void> {

@@ -1,8 +1,9 @@
 import { Router, type Request, type Response } from "express";
-import type { ApplicationStatus } from "../generated/prisma/client";
+import type { CandidateStatus, Prisma } from "../generated/prisma/client";
 import { prisma } from "../lib/prisma";
 import { requirePlatformAdmin } from "./admin-accounts";
 import { recordAdminIdentityRead } from "../lib/admin-audit";
+import { syncCandidateFromItem } from "../lib/candidates";
 
 export const adminApplicationsRouter = Router();
 
@@ -10,10 +11,10 @@ export const adminApplicationsRouter = Router();
 // Facilities never use this router; their view stays anonymous (see facility.ts).
 adminApplicationsRouter.use(requirePlatformAdmin);
 
-const APPLICATION_STATUSES: ApplicationStatus[] = [
-  "SUBMITTED",
-  "UNDER_REVIEW",
-  "HIRE_REQUESTED",
+const CANDIDATE_STATUSES: CandidateStatus[] = [
+  "PLATFORM_REVIEW",
+  "FORWARDED",
+  "SELECTED",
   "HIRED",
   "NOT_SELECTED",
   "WITHDRAWN",
@@ -21,9 +22,10 @@ const APPLICATION_STATUSES: ApplicationStatus[] = [
 
 // ---------------------------------------------------------------------------
 // GET /api/admin/applications
-// Every doctor application with job, facility (incl. recruitment contact captured at registration),
-// and the latest hire-request / identity-release state.
-// Query: status, search, jobId, facilityId, page, limit
+// The cross-job screening queue: candidates waiting for the platform (PLATFORM_REVIEW by default),
+// with job, facility (incl. recruitment contact captured at registration), and the latest hire-request state.
+// `id` stays the application id (detail and complete-placement routes); `candidateId` drives forward/reject.
+// Query: status (a CandidateStatus or ALL; default PLATFORM_REVIEW), search, jobId, facilityId, page, limit
 // ---------------------------------------------------------------------------
 adminApplicationsRouter.get("/", async (req: Request, res: Response) => {
   try {
@@ -31,9 +33,9 @@ adminApplicationsRouter.get("/", async (req: Request, res: Response) => {
     const page = Math.max(1, parseInt(String(req.query.page ?? "1"), 10) || 1);
     const limit = Math.min(100, Math.max(1, parseInt(String(req.query.limit ?? "20"), 10) || 20));
 
-    const base: any = {};
+    const base: Prisma.JobCandidateWhereInput = { source: "APPLIED" };
     if (jobId) base.jobId = String(jobId);
-    if (facilityId) base.job = { facilityId: String(facilityId) };
+    if (facilityId) base.facilityId = String(facilityId);
     if (search && String(search).trim()) {
       const q = String(search).trim();
       base.OR = [
@@ -42,22 +44,23 @@ adminApplicationsRouter.get("/", async (req: Request, res: Response) => {
         { doctor: { user: { email: { contains: q, mode: "insensitive" } } } },
         { doctor: { user: { mobileE164: { contains: q } } } },
         { job: { title: { contains: q, mode: "insensitive" } } },
-        { job: { facility: { name: { contains: q, mode: "insensitive" } } } },
+        { facility: { name: { contains: q, mode: "insensitive" } } },
       ];
     }
-    const where: any = { ...base };
-    if (status && APPLICATION_STATUSES.includes(String(status) as ApplicationStatus)) {
-      where.status = String(status);
-    }
+    const where: Prisma.JobCandidateWhereInput = { ...base };
+    const statusParam = String(status ?? "");
+    if (CANDIDATE_STATUSES.includes(statusParam as CandidateStatus)) where.status = statusParam as CandidateStatus;
+    else if (statusParam !== "ALL") where.status = "PLATFORM_REVIEW";
 
-    const [applications, total, grouped, totalAll] = await Promise.all([
-      prisma.application.findMany({
+    const [candidates, total, grouped, totalAll] = await Promise.all([
+      prisma.jobCandidate.findMany({
         where,
-        orderBy: { submittedAt: "desc" },
+        orderBy: { createdAt: "desc" },
         skip: (page - 1) * limit,
         take: limit,
         include: {
           anonymousSpecialty: { select: { nameEn: true } },
+          application: { select: { id: true, submittedAt: true } },
           doctor: {
             select: {
               id: true,
@@ -65,23 +68,16 @@ adminApplicationsRouter.get("/", async (req: Request, res: Response) => {
               user: { select: { id: true, email: true, mobileE164: true, status: true } },
             },
           },
-          job: {
+          job: { select: { id: true, referenceNumber: true, title: true, status: true } },
+          facility: {
             select: {
               id: true,
-              referenceNumber: true,
-              title: true,
-              status: true,
-              facility: {
-                select: {
-                  id: true,
-                  name: true,
-                  hospitalEmail: true,
-                  officerName: true,
-                  officerPhoneCountryCode: true,
-                  officerPhone: true,
-                  user: { select: { id: true, email: true, status: true } },
-                },
-              },
+              name: true,
+              hospitalEmail: true,
+              officerName: true,
+              officerPhoneCountryCode: true,
+              officerPhone: true,
+              user: { select: { id: true, email: true, status: true } },
             },
           },
           hireRequestItems: {
@@ -96,51 +92,52 @@ adminApplicationsRouter.get("/", async (req: Request, res: Response) => {
           },
         },
       }),
-      prisma.application.count({ where }),
-      prisma.application.groupBy({ by: ["status"], where: base, _count: { _all: true } }),
-      prisma.application.count({ where: base }),
+      prisma.jobCandidate.count({ where }),
+      prisma.jobCandidate.groupBy({ by: ["status"], where: base, _count: { _all: true } }),
+      prisma.jobCandidate.count({ where: base }),
     ]);
 
     const counts: Record<string, number> = { ALL: totalAll };
-    for (const s of APPLICATION_STATUSES) counts[s] = 0;
+    for (const s of CANDIDATE_STATUSES) counts[s] = 0;
     for (const g of grouped) counts[g.status] = g._count._all;
 
     await recordAdminIdentityRead({
       actorId: (req as any).adminUser.id,
-      entityType: "Application",
-      entityIds: applications.map((a) => a.id),
+      entityType: "JobCandidate",
+      entityIds: candidates.map((c) => c.id),
       context: "GET /api/admin/applications",
     });
 
     res.json({
       status: "success",
-      items: applications.map((a) => {
-        const item = a.hireRequestItems[0];
-        const facility = a.job.facility;
+      items: candidates.map((c) => {
+        const item = c.hireRequestItems[0];
+        const facility = c.facility;
         return {
-          id: a.id,
-          candidateCode: a.candidateCode,
-          status: a.status,
-          submittedAt: a.submittedAt,
-          // What the facility sees (anonymous profile)
+          id: c.applicationId,
+          candidateId: c.id,
+          candidateCode: c.candidateCode,
+          status: c.status,
+          submittedAt: c.application?.submittedAt ?? c.createdAt,
+          // What the facility sees once forwarded (anonymous profile)
           anonymous: {
-            jobTitle: a.anonymousJobTitle,
-            specialty: a.anonymousSpecialty.nameEn,
-            yearsOfExperience: a.anonymousYearsOfExperience,
+            jobTitle: c.anonymousJobTitle,
+            specialty: c.anonymousSpecialty.nameEn,
+            yearsOfExperience: c.anonymousYearsOfExperience,
           },
           doctor: {
-            id: a.doctor.id,
-            accountId: a.doctor.user.id,
-            fullName: a.doctor.fullName,
-            email: a.doctor.user.email,
-            mobileE164: a.doctor.user.mobileE164,
-            accountStatus: a.doctor.user.status,
+            id: c.doctor.id,
+            accountId: c.doctor.user.id,
+            fullName: c.doctor.fullName,
+            email: c.doctor.user.email,
+            mobileE164: c.doctor.user.mobileE164,
+            accountStatus: c.doctor.user.status,
           },
           job: {
-            id: a.job.id,
-            ref: `JO${String(a.job.referenceNumber).padStart(10, "0")}`,
-            title: a.job.title,
-            status: a.job.status,
+            id: c.job.id,
+            ref: `JO${String(c.job.referenceNumber).padStart(10, "0")}`,
+            title: c.job.title,
+            status: c.job.status,
           },
           facility: {
             id: facility.id,
@@ -207,14 +204,21 @@ adminApplicationsRouter.get("/:id", async (req: Request, res: Response) => {
             },
           },
         },
-        hireRequestItems: {
-          orderBy: { createdAt: "desc" },
-          include: {
-            hireRequest: { select: { id: true, status: true, submittedAt: true, closedAt: true, facilityNote: true } },
-            identityRelease: {
+        candidate: {
+          select: {
+            id: true,
+            status: true,
+            decisionNote: true,
+            hireRequestItems: {
+              orderBy: { createdAt: "desc" },
               include: {
-                decidedBy: { select: { displayName: true, email: true } },
-                conversation: { select: { id: true, status: true, createdAt: true, _count: { select: { messages: true } } } },
+                hireRequest: { select: { id: true, status: true, submittedAt: true, closedAt: true, facilityNote: true } },
+                identityRelease: {
+                  include: {
+                    decidedBy: { select: { displayName: true, email: true } },
+                    conversation: { select: { id: true, status: true, createdAt: true, _count: { select: { messages: true } } } },
+                  },
+                },
               },
             },
           },
@@ -225,10 +229,13 @@ adminApplicationsRouter.get("/:id", async (req: Request, res: Response) => {
       res.status(404).json({ status: "error", message: "Application not found.", code: "NOT_FOUND" });
       return;
     }
+    const candidate = application.candidate;
+    const items = candidate?.hireRequestItems ?? [];
 
     const relatedIds = [
       application.id,
-      ...application.hireRequestItems.flatMap((it) => [it.id, it.hireRequestId, it.identityRelease?.id ?? ""]),
+      candidate?.id ?? "",
+      ...items.flatMap((it) => [it.id, it.hireRequestId, it.identityRelease?.id ?? ""]),
     ].filter(Boolean);
     const history = await prisma.auditLog.findMany({
       where: { entityId: { in: relatedIds }, action: { not: "ADMIN_VIEWED_DOCTOR_IDENTITY" } },
@@ -236,7 +243,7 @@ adminApplicationsRouter.get("/:id", async (req: Request, res: Response) => {
       include: { actor: { select: { displayName: true, email: true, role: true } } },
     });
 
-    const latest = application.hireRequestItems[0];
+    const latest = items[0];
     const release = latest?.identityRelease;
     const canCompletePlacement =
       !!latest &&
@@ -246,8 +253,8 @@ adminApplicationsRouter.get("/:id", async (req: Request, res: Response) => {
       !!release.conversation;
     let nextAction = "No action available.";
     if (canCompletePlacement) nextAction = "Confirm the doctor and facility have connected, then mark the placement completed.";
-    else if (!latest && (application.status === "SUBMITTED" || application.status === "UNDER_REVIEW"))
-      nextAction = "Waiting for the facility to request to hire this candidate.";
+    else if (candidate?.status === "PLATFORM_REVIEW") nextAction = "Forward this applicant to the facility or reject it.";
+    else if (candidate?.status === "FORWARDED") nextAction = "Waiting for the facility to request to hire this candidate.";
     else if (latest?.status === "HIRED") nextAction = "Placement completed.";
     else if (release?.status === "PENDING" && release.doctorConsentStatus === "PENDING")
       nextAction = "Waiting for the doctor to grant or decline consent.";
@@ -266,8 +273,10 @@ adminApplicationsRouter.get("/:id", async (req: Request, res: Response) => {
       status: "success",
       application: {
         id: application.id,
+        candidateId: candidate?.id ?? null,
         candidateCode: application.candidateCode,
-        status: application.status,
+        status: candidate?.status ?? application.status,
+        decisionNote: candidate?.decisionNote ?? null,
         submittedAt: application.submittedAt,
         anonymous: {
           jobTitle: application.anonymousJobTitle,
@@ -300,7 +309,7 @@ adminApplicationsRouter.get("/:id", async (req: Request, res: Response) => {
             phone: [facility.officerPhoneCountryCode, facility.officerPhone].filter(Boolean).join(" ") || null,
           },
         },
-        hireRequests: application.hireRequestItems.map((it) => ({
+        hireRequests: items.map((it) => ({
           itemId: it.id,
           itemStatus: it.status,
           itemClosedAt: it.closedAt,
@@ -374,10 +383,15 @@ adminApplicationsRouter.post("/:id/complete-placement", async (req: Request, res
       include: {
         doctor: { select: { userId: true } },
         job: { select: { title: true, facility: { select: { id: true, userId: true } } } },
-        hireRequestItems: {
-          orderBy: { createdAt: "desc" },
-          take: 1,
-          include: { identityRelease: { include: { conversation: { select: { id: true } } } } },
+        candidate: {
+          select: {
+            id: true,
+            hireRequestItems: {
+              orderBy: { createdAt: "desc" },
+              take: 1,
+              include: { identityRelease: { include: { conversation: { select: { id: true } } } } },
+            },
+          },
         },
       },
     });
@@ -385,7 +399,7 @@ adminApplicationsRouter.post("/:id/complete-placement", async (req: Request, res
       res.status(404).json({ status: "error", message: "Application not found.", code: "NOT_FOUND" });
       return;
     }
-    const item = application.hireRequestItems[0];
+    const item = application.candidate?.hireRequestItems[0];
     const release = item?.identityRelease;
     const conversationId = release?.conversation?.id;
     if (!item || item.status !== "AGREED" || release?.status !== "APPROVED" || release.doctorConsentStatus !== "GRANTED" || !conversationId) {
@@ -406,7 +420,7 @@ adminApplicationsRouter.post("/:id/complete-placement", async (req: Request, res
       });
       if (claimed.count === 0) throw new PlacementConflict("This placement was already updated by another administrator.");
 
-      await tx.application.update({ where: { id: application.id }, data: { status: "HIRED" } });
+      await syncCandidateFromItem(tx, item.id);
 
       const openItems = await tx.hireRequestItem.count({
         where: { hireRequestId: item.hireRequestId, status: { notIn: [...FINAL_ITEM_STATUSES] } },
@@ -424,6 +438,7 @@ adminApplicationsRouter.post("/:id/complete-placement", async (req: Request, res
           entityId: item.id,
           metadata: {
             applicationId: application.id,
+            candidateId: item.jobCandidateId,
             hireRequestId: item.hireRequestId,
             identityReleaseId: release.id,
             conversationId,

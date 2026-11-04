@@ -230,11 +230,223 @@ export async function sectionProfessionalConsent(ctx: Ctx) {
   assert(!("hireRequestStatus" in (req || {})), "consent request does not expose hireRequestStatus");
 }
 
+// ---------------------------------------------------------------------------
+// Task 5: admin screening (forward / reject), recommending, suggestions
+// ---------------------------------------------------------------------------
+async function makeTestDoctor(
+  ctx: Ctx,
+  label: string,
+  n: number,
+  opts: { status?: "APPROVED" | "PENDING_REVIEW"; primarySpecialtyId?: string | null; additionalSpecialtyIds?: string[]; isAvailable?: boolean; yearsOfExperience?: number | null } = {},
+) {
+  const user = await prisma.user.create({
+    data: {
+      email: `zz_p9_doc_${label.toLowerCase()}_${ctx.ts}@test.com`,
+      passwordHash: "x",
+      displayName: `ZZ P9 Doctor ${label}`,
+      role: "DOCTOR",
+      status: opts.status ?? "APPROVED",
+      mobileE164: `+9665${String(ctx.ts + n).slice(-8)}`,
+    },
+  });
+  const profile = await prisma.doctorProfile.create({
+    data: {
+      userId: user.id,
+      fullName: `ZZ P9 Doctor ${label}`,
+      primarySpecialtyId: opts.primarySpecialtyId === undefined ? ctx.specialty.id : opts.primarySpecialtyId,
+      yearsOfExperience: opts.yearsOfExperience === undefined ? 7 : opts.yearsOfExperience,
+      jobTitle: "ZZ P9 Consultant",
+      isAvailable: opts.isAvailable ?? true,
+      additionalSpecialties: opts.additionalSpecialtyIds?.length ? { connect: opts.additionalSpecialtyIds.map((id) => ({ id })) } : undefined,
+    },
+  });
+  return { user, profile, token: await createTestSession(user.id) };
+}
+
+const facilityCanSee = (candidateId: string, facilityId: string) =>
+  prisma.jobCandidate.count({ where: { id: candidateId, facilityId, status: { in: ["FORWARDED", "SELECTED", "HIRED"] } } });
+
+export async function sectionAdminScreening(ctx: Ctx) {
+  logStep("P9-T5: admin forwards and rejects applicants");
+  const candA = await prisma.jobCandidate.findUniqueOrThrow({
+    where: { jobId_doctorId: { jobId: ctx.job.id, doctorId: ctx.doctorA.profile.id } },
+  });
+  assert(candA.status === "PLATFORM_REVIEW", `doctor A starts in PLATFORM_REVIEW (got ${candA.status})`);
+  assert((await facilityCanSee(candA.id, ctx.facility.id)) === 0, "PLATFORM_REVIEW candidate is not visible to the hospital");
+
+  const queue = await api(ctx.adminToken, "GET", `/admin/applications?jobId=${ctx.job.id}`);
+  assert(queue.status === 200, `admin applications queue 200 (got ${queue.status} ${JSON.stringify(queue.json)})`);
+  const queued = (queue.json.items || []).find((i: any) => i.candidateId === candA.id);
+  assert(Boolean(queued), "queue lists the PLATFORM_REVIEW candidate with candidateId");
+  assert(queued?.id === candA.applicationId, "queue item id stays the application id");
+  assert((queue.json.items || []).every((i: any) => i.status === "PLATFORM_REVIEW"), "queue defaults to PLATFORM_REVIEW only");
+
+  const fwdNotifsBefore = await prisma.notification.count({ where: { userId: ctx.facilityUser.id, type: "CANDIDATES_FORWARDED" } });
+  const [f1, f2] = await Promise.all([
+    api(ctx.adminToken, "POST", "/admin/candidates/forward", { candidateIds: [candA.id] }),
+    api(ctx.adminToken, "POST", "/admin/candidates/forward", { candidateIds: [candA.id] }),
+  ]);
+  const statuses = [f1.status, f2.status].sort();
+  assert(statuses[0] === 200 && statuses[1] === 409, `parallel forward: one 200, one 409 (got ${f1.status} ${JSON.stringify(f1.json)} / ${f2.status} ${JSON.stringify(f2.json)})`);
+  const ok = f1.status === 200 ? f1 : f2;
+  const conflict = f1.status === 200 ? f2 : f1;
+  assert(ok.json?.status === "success" && ok.json?.forwarded === 1, `forward returns { forwarded: 1 } (got ${JSON.stringify(ok.json)})`);
+  assert(conflict.json?.code === "INVALID_TRANSITION", `losing forward has code INVALID_TRANSITION (got ${conflict.json?.code})`);
+  const fwdNotifsAfter = await prisma.notification.count({ where: { userId: ctx.facilityUser.id, type: "CANDIDATES_FORWARDED" } });
+  assert(fwdNotifsAfter - fwdNotifsBefore === 1, `exactly one CANDIDATES_FORWARDED notification (got ${fwdNotifsAfter - fwdNotifsBefore})`);
+  const candAAfter = await prisma.jobCandidate.findUniqueOrThrow({ where: { id: candA.id } });
+  assert(candAAfter.status === "FORWARDED", `forwarded candidate is FORWARDED (got ${candAAfter.status})`);
+  assert(Boolean(candAAfter.forwardedAt) && candAAfter.forwardedById === ctx.admin.id, "forwardedAt / forwardedById set");
+  assert((await facilityCanSee(candA.id, ctx.facility.id)) === 1, "forwarded candidate is now visible to the hospital (dashboard filter)");
+  const fwdAudit = await prisma.auditLog.count({ where: { entityType: "JobCandidate", entityId: candA.id, action: "CANDIDATE_FORWARDED" } });
+  assert(fwdAudit === 1, `forward wrote one AuditLog row (got ${fwdAudit})`);
+
+  // Reject a second applicant
+  const doctorC = await makeTestDoctor(ctx, "C", 11);
+  const applyC = await api(doctorC.token, "POST", `/doctor/jobs/${ctx.job.id}/apply`, { currentJobTitle: "ZZ P9 Consultant", yearsOfExperience: 7 });
+  assert(applyC.status === 201, `doctor C applies (got ${applyC.status} ${JSON.stringify(applyC.json)})`);
+  const candC = await prisma.jobCandidate.findUniqueOrThrow({ where: { jobId_doctorId: { jobId: ctx.job.id, doctorId: doctorC.profile.id } } });
+  const docNotifsBefore = await prisma.notification.count({ where: { userId: doctorC.user.id, type: "APPLICATION_UPDATE" } });
+  const rej = await api(ctx.adminToken, "POST", `/admin/candidates/${candC.id}/reject`, { note: "ZZ P9 internal note" });
+  assert(rej.status === 200 && rej.json?.status === "success", `reject 200 (got ${rej.status} ${JSON.stringify(rej.json)})`);
+  const candCAfter = await prisma.jobCandidate.findUniqueOrThrow({ where: { id: candC.id } });
+  assert(candCAfter.status === "NOT_SELECTED", `rejected candidate NOT_SELECTED (got ${candCAfter.status})`);
+  assert(candCAfter.decisionNote === "ZZ P9 internal note" && candCAfter.decidedById === ctx.admin.id && Boolean(candCAfter.decidedAt), "decision fields set");
+  assert((await facilityCanSee(candC.id, ctx.facility.id)) === 0, "rejected candidate hidden from the hospital");
+  const dashC = await api(doctorC.token, "GET", "/doctor/dashboard");
+  const entryC = (dashC.json.applications || []).find((a: any) => a.jobId === ctx.job.id);
+  assert(entryC?.displayStatus === "NOT_SELECTED", `doctor sees NOT_SELECTED (got ${entryC?.displayStatus})`);
+  assert(!JSON.stringify(dashC.json).includes("ZZ P9 internal note"), "doctor dashboard does not leak the decision note");
+  const docNotifsAfter = await prisma.notification.count({ where: { userId: doctorC.user.id, type: "APPLICATION_UPDATE" } });
+  assert(docNotifsAfter - docNotifsBefore === 1, "rejected applicant gets one APPLICATION_UPDATE notification");
+  const rejAgain = await api(ctx.adminToken, "POST", `/admin/candidates/${candC.id}/reject`, {});
+  assert(rejAgain.status === 409 && rejAgain.json?.code === "INVALID_TRANSITION", `reject twice -> 409 INVALID_TRANSITION (got ${rejAgain.status})`);
+  const rejAudit = await prisma.auditLog.count({ where: { entityType: "JobCandidate", entityId: candC.id, action: "CANDIDATE_REJECTED" } });
+  assert(rejAudit === 1, `reject wrote one AuditLog row (got ${rejAudit})`);
+
+  const list = await api(ctx.adminToken, "GET", `/admin/jobs/${ctx.job.id}/candidates`);
+  assert(list.status === 200, `admin job candidates 200 (got ${list.status} ${JSON.stringify(list.json)})`);
+  const rowC = (list.json.items || []).find((i: any) => i.id === candC.id);
+  assert(rowC?.doctor?.fullName === "ZZ P9 Doctor C", "admin list shows the professional name");
+  assert(rowC?.decisionNote === "ZZ P9 internal note" && rowC?.source === "APPLIED", "admin list shows source and decisionNote");
+  assert("moreCandidatesRequestedAt" in (list.json || {}), "admin list carries moreCandidatesRequestedAt");
+  const filtered = await api(ctx.adminToken, "GET", `/admin/jobs/${ctx.job.id}/candidates?status=FORWARDED`);
+  assert((filtered.json.items || []).length > 0 && filtered.json.items.every((i: any) => i.status === "FORWARDED"), "status filter works");
+  return { doctorC };
+}
+
+export async function sectionAdminRecommend(ctx: Ctx) {
+  logStep("P9-T5: admin recommends professionals");
+  const doctorD = await makeTestDoctor(ctx, "D", 12);
+  const fwdNotifsBefore = await prisma.notification.count({ where: { userId: ctx.facilityUser.id, type: "CANDIDATES_FORWARDED" } });
+  const rec = await api(ctx.adminToken, "POST", `/admin/jobs/${ctx.job.id}/candidates/recommend`, { doctorIds: [doctorD.profile.id] });
+  assert(rec.status === 200 && rec.json?.created === 1, `recommend -> { created: 1 } (got ${rec.status} ${JSON.stringify(rec.json)})`);
+  const candD = await prisma.jobCandidate.findUniqueOrThrow({ where: { jobId_doctorId: { jobId: ctx.job.id, doctorId: doctorD.profile.id } } });
+  assert(candD.status === "FORWARDED" && candD.source === "RECOMMENDED", `recommended candidate FORWARDED + RECOMMENDED (got ${candD.status}/${candD.source})`);
+  assert(candD.recommendedById === ctx.admin.id && candD.forwardedById === ctx.admin.id && Boolean(candD.forwardedAt), "recommendedBy / forwardedBy set");
+  assert(candD.anonymousJobTitle === "ZZ P9 Consultant" && candD.anonymousSpecialtyId === ctx.specialty.id && candD.anonymousYearsOfExperience === 7, "anonymous snapshot from the profile");
+  const fwdNotifsAfter = await prisma.notification.count({ where: { userId: ctx.facilityUser.id, type: "CANDIDATES_FORWARDED" } });
+  assert(fwdNotifsAfter - fwdNotifsBefore === 1, "recommend sends one CANDIDATES_FORWARDED notification");
+  const lastNotif = await prisma.notification.findFirst({ where: { userId: ctx.facilityUser.id, type: "CANDIDATES_FORWARDED" }, orderBy: { createdAt: "desc" } });
+  assert(!/recommend/i.test(JSON.stringify(lastNotif?.data)), "hospital notification does not reveal the source");
+  const dashD = await api(doctorD.token, "GET", "/doctor/dashboard");
+  assert(!(dashD.json.applications || []).some((a: any) => a.jobId === ctx.job.id), "recommended doctor's dashboard does not list it");
+  const recAudit = await prisma.auditLog.count({ where: { entityType: "JobCandidate", entityId: candD.id, action: "CANDIDATE_RECOMMENDED" } });
+  assert(recAudit === 1, `recommend wrote one AuditLog row (got ${recAudit})`);
+
+  // Fallbacks for an incomplete profile
+  const doctorF = await makeTestDoctor(ctx, "F", 13, { yearsOfExperience: null });
+  await prisma.doctorProfile.update({ where: { id: doctorF.profile.id }, data: { jobTitle: null } });
+  const recF = await api(ctx.adminToken, "POST", `/admin/jobs/${ctx.job.id}/candidates/recommend`, { doctorIds: [doctorF.profile.id] });
+  assert(recF.status === 200, `recommend incomplete profile 200 (got ${recF.status} ${JSON.stringify(recF.json)})`);
+  const candF = await prisma.jobCandidate.findUniqueOrThrow({ where: { jobId_doctorId: { jobId: ctx.job.id, doctorId: doctorF.profile.id } } });
+  assert(candF.anonymousJobTitle === ctx.job.title && candF.anonymousYearsOfExperience === 0, "missing jobTitle/experience fall back to job title / 0");
+
+  const doctorE = await makeTestDoctor(ctx, "E", 14, { status: "PENDING_REVIEW" });
+  const recE = await api(ctx.adminToken, "POST", `/admin/jobs/${ctx.job.id}/candidates/recommend`, { doctorIds: [doctorE.profile.id] });
+  assert(recE.status === 409 && recE.json?.code === "NOT_ELIGIBLE", `unapproved professional -> 409 NOT_ELIGIBLE (got ${recE.status} ${recE.json?.code})`);
+  const doctorU = await makeTestDoctor(ctx, "U", 15, { isAvailable: false });
+  const recU = await api(ctx.adminToken, "POST", `/admin/jobs/${ctx.job.id}/candidates/recommend`, { doctorIds: [doctorU.profile.id] });
+  assert(recU.status === 409 && recU.json?.code === "NOT_ELIGIBLE", `unavailable professional -> 409 NOT_ELIGIBLE (got ${recU.status} ${recU.json?.code})`);
+
+  const draftJob = await prisma.job.create({
+    data: {
+      facilityId: ctx.facility.id,
+      title: "ZZ P9 Draft Job",
+      description: "ZZ P9 draft",
+      specialtyId: ctx.specialty.id,
+      cityId: ctx.city.id,
+      countryId: ctx.country.id,
+      employmentTypeId: ctx.employmentType.id,
+      status: "DRAFT",
+    },
+  });
+  const recDraft = await api(ctx.adminToken, "POST", `/admin/jobs/${draftJob.id}/candidates/recommend`, { doctorIds: [doctorD.profile.id] });
+  assert(recDraft.status === 409 && recDraft.json?.code === "NOT_ELIGIBLE", `recommend to DRAFT job -> 409 NOT_ELIGIBLE (got ${recDraft.status} ${recDraft.json?.code})`);
+
+  const recDup = await api(ctx.adminToken, "POST", `/admin/jobs/${ctx.job.id}/candidates/recommend`, { doctorIds: [ctx.doctorA.profile.id] });
+  assert(recDup.status === 409 && recDup.json?.code === "ALREADY_CANDIDATE", `recommend existing candidate -> 409 ALREADY_CANDIDATE (got ${recDup.status} ${recDup.json?.code})`);
+  const recMixed = await api(ctx.adminToken, "POST", `/admin/jobs/${ctx.job.id}/candidates/recommend`, { doctorIds: [doctorU.profile.id, ctx.doctorA.profile.id] });
+  assert(recMixed.status === 409, "mixed batch with an ineligible id fails as a whole");
+}
+
+export async function sectionAdminSuggestions(ctx: Ctx) {
+  logStep("P9-T5: suggestions ranking");
+  const others = await prisma.specialty.findMany({ where: { isActive: true, id: { not: ctx.specialty.id } }, take: 1 });
+  assert(others.length === 1, "a second active specialty exists");
+  const s2 = others[0];
+  const job2 = await prisma.job.create({
+    data: {
+      facilityId: ctx.facility.id,
+      title: "ZZ P9 Suggestions Job",
+      description: "ZZ P9 suggestions",
+      specialtyId: s2.id,
+      cityId: ctx.city.id,
+      countryId: ctx.country.id,
+      employmentTypeId: ctx.employmentType.id,
+      status: "PUBLISHED",
+      publishedAt: new Date(),
+      minYearsExperience: 3,
+    },
+  });
+  const primary = await makeTestDoctor(ctx, "SP", 21, { primarySpecialtyId: s2.id });
+  const additional = await makeTestDoctor(ctx, "SA", 22, { additionalSpecialtyIds: [s2.id] });
+  const noMatch = await makeTestDoctor(ctx, "SN", 23);
+
+  async function allSuggestions() {
+    const out: any[] = [];
+    for (let page = 1; page < 200; page++) {
+      const r = await api(ctx.adminToken, "GET", `/admin/jobs/${job2.id}/candidate-suggestions?page=${page}`);
+      assert(r.status === 200 || page > 1, `suggestions 200 (got ${r.status} ${JSON.stringify(r.json)})`);
+      assert((r.json.items || []).length <= 20, "at most 20 per page");
+      out.push(...(r.json.items || []));
+      if (!r.json.hasMore) break;
+    }
+    return out;
+  }
+  const all = await allSuggestions();
+  const iP = all.findIndex((s) => s.doctorId === primary.profile.id);
+  const iA = all.findIndex((s) => s.doctorId === additional.profile.id);
+  assert(iP >= 0 && iA >= 0, `both matching professionals suggested (primary ${iP}, additional ${iA})`);
+  assert(iP < iA, "primary-specialty match ranks above additional-specialty match");
+  assert(all[iP].matchedOn.includes("primary") && all[iA].matchedOn.includes("additional"), "matchedOn reports primary / additional");
+  assert(all[iP].matchedOn.includes("experience"), "matchedOn reports experience when years >= minimum");
+  assert(!all.some((s) => s.doctorId === noMatch.profile.id), "professional with no specialty match is absent");
+
+  const rec = await api(ctx.adminToken, "POST", `/admin/jobs/${job2.id}/candidates/recommend`, { doctorIds: [primary.profile.id] });
+  assert(rec.status === 200, `recommend from suggestions 200 (got ${rec.status})`);
+  const after = await allSuggestions();
+  assert(!after.some((s) => s.doctorId === primary.profile.id), "existing candidate no longer suggested");
+}
+
 async function main() {
   console.log("Candidate pipeline (P9) verification\n");
   const ctx = await setup();
   await sectionProfessionalApply(ctx);
   await sectionProfessionalConsent(ctx);
+  await sectionAdminScreening(ctx);
+  await sectionAdminRecommend(ctx);
+  await sectionAdminSuggestions(ctx);
   console.log("\nALL CANDIDATE PIPELINE CHECKS PASSED");
 }
 
