@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { AdminHireRequestDetail } from "../types";
-import { approveIdentityRelease, completePlacement, getAdminHireRequestDetail, rejectIdentityRelease, revokeIdentityRelease } from "../api";
+import { approveIdentityRelease, completePlacementForItem, getAdminHireRequestDetail, rejectIdentityRelease, revokeIdentityRelease } from "../api";
 import { useRouter } from "../router";
 import { ConfirmDialog, ErrorState, LoadingState, StatusBadge } from "../components/ui";
 import { ConversationModal } from "../components/ConversationModal";
@@ -55,7 +55,7 @@ export function HireRequestDetailPage({ requestId, onActionComplete }: { request
         await revokeIdentityRelease(release.id, reason.trim());
         onActionComplete?.("Identity release revoked. The chat is now read only.");
       } else if (dialog.kind === "complete") {
-        await completePlacement(dialog.item.application.id, reason.trim() || undefined);
+        await completePlacementForItem(dialog.item.id, reason.trim() || undefined);
         onActionComplete?.("Placement completed.");
       }
       setDialog(null);
@@ -165,7 +165,7 @@ export function HireRequestDetailPage({ requestId, onActionComplete }: { request
               {next.kind === "complete" && <button type="button" className="btnApproveAction" onClick={() => ask("complete", it)}>Complete placement</button>}
               {r?.status === "APPROVED" && it.status !== "HIRED" && <button type="button" className="btnRejectAction" onClick={() => ask("revoke", it)}>Revoke release</button>}
               {r?.conversation && <button type="button" className="secondaryButton" onClick={() => setChatId(r.conversation!.id)}>{r.conversation.status === "READ_ONLY" ? "View chat history" : "Open chat"}</button>}
-              <button type="button" className="secondaryButton" onClick={() => navigate(`/applications/${it.application.id}`)}>Open application</button>
+              {it.application.id && <button type="button" className="secondaryButton" onClick={() => navigate(`/applications/${it.application.id}`)}>Open application</button>}
             </div>
           </article>
         );

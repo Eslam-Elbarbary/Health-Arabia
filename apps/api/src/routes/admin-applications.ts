@@ -3,7 +3,7 @@ import type { CandidateStatus, Prisma } from "../generated/prisma/client";
 import { prisma } from "../lib/prisma";
 import { requirePlatformAdmin } from "./admin-accounts";
 import { recordAdminIdentityRead } from "../lib/admin-audit";
-import { syncCandidateFromItem } from "../lib/candidates";
+import { completePlacementForItem, PLACEMENT_NOT_READY_MESSAGE, placementSuccessMessage } from "../lib/placement";
 
 export const adminApplicationsRouter = Router();
 
@@ -364,14 +364,9 @@ adminApplicationsRouter.get("/:id", async (req: Request, res: Response) => {
 
 // ---------------------------------------------------------------------------
 // POST /api/admin/applications/:id/complete-placement   body: { note?: string }
-// Marks the placement completed once the doctor and facility have been connected. Requires the latest
-// hire request item AGREED, the identity release APPROVED with consent GRANTED, and the group chat created.
-// item -> HIRED (closed), application -> HIRED, hire request -> COMPLETED once all of its items are final.
-// The conversation and its history are kept unchanged.
+// Kept for older clients: resolves the application's latest hire request item and delegates to
+// completePlacementForItem (same logic as POST /admin/hire-requests/items/:itemId/complete-placement).
 // ---------------------------------------------------------------------------
-class PlacementConflict extends Error {}
-const FINAL_ITEM_STATUSES = ["HIRED", "REJECTED", "WITHDRAWN", "CANCELLED"] as const;
-
 adminApplicationsRouter.post("/:id/complete-placement", async (req: Request, res: Response) => {
   try {
     const adminUser = (req as any).adminUser;
@@ -380,111 +375,24 @@ adminApplicationsRouter.post("/:id/complete-placement", async (req: Request, res
 
     const application = await prisma.application.findUnique({
       where: { id: String(req.params.id) },
-      include: {
-        doctor: { select: { userId: true } },
-        job: { select: { title: true, facility: { select: { id: true, userId: true } } } },
-        candidate: {
-          select: {
-            id: true,
-            hireRequestItems: {
-              orderBy: { createdAt: "desc" },
-              take: 1,
-              include: { identityRelease: { include: { conversation: { select: { id: true } } } } },
-            },
-          },
-        },
-      },
+      select: { candidate: { select: { hireRequestItems: { orderBy: { createdAt: "desc" }, take: 1, select: { id: true } } } } },
     });
     if (!application) {
       res.status(404).json({ status: "error", message: "Application not found.", code: "NOT_FOUND" });
       return;
     }
-    const item = application.candidate?.hireRequestItems[0];
-    const release = item?.identityRelease;
-    const conversationId = release?.conversation?.id;
-    if (!item || item.status !== "AGREED" || release?.status !== "APPROVED" || release.doctorConsentStatus !== "GRANTED" || !conversationId) {
-      res.status(409).json({
-        status: "error",
-        code: "PLACEMENT_NOT_READY",
-        message:
-          "A placement can be completed only after the hire request is agreed, the identity release is approved with the doctor's consent, and the group chat exists.",
-      });
+    const itemId = application.candidate?.hireRequestItems[0]?.id;
+    if (!itemId) {
+      res.status(409).json({ status: "error", code: "PLACEMENT_NOT_READY", message: PLACEMENT_NOT_READY_MESSAGE });
       return;
     }
-
-    const now = new Date();
-    const result = await prisma.$transaction(async (tx) => {
-      const claimed = await tx.hireRequestItem.updateMany({
-        where: { id: item.id, status: "AGREED" },
-        data: { status: "HIRED", decidedAt: now, closedAt: now },
-      });
-      if (claimed.count === 0) throw new PlacementConflict("This placement was already updated by another administrator.");
-
-      await syncCandidateFromItem(tx, item.id);
-
-      const openItems = await tx.hireRequestItem.count({
-        where: { hireRequestId: item.hireRequestId, status: { notIn: [...FINAL_ITEM_STATUSES] } },
-      });
-      const requestCompleted = openItems === 0;
-      if (requestCompleted) {
-        await tx.hireRequest.update({ where: { id: item.hireRequestId }, data: { status: "COMPLETED", closedAt: now } });
-      }
-
-      await tx.auditLog.create({
-        data: {
-          actorId: adminUser.id,
-          action: "PLACEMENT_COMPLETED",
-          entityType: "HireRequestItem",
-          entityId: item.id,
-          metadata: {
-            applicationId: application.id,
-            candidateId: item.jobCandidateId,
-            hireRequestId: item.hireRequestId,
-            identityReleaseId: release.id,
-            conversationId,
-            hireRequestCompleted: requestCompleted,
-            note,
-          },
-        },
-      });
-
-      await tx.notification.createMany({
-        data: [
-          {
-            userId: application.doctor.userId,
-            type: "HIRE_REQUEST_UPDATE",
-            data: {
-              title: "Placement completed",
-              body: `Your placement for ${application.job.title} has been marked completed by the platform.`,
-              applicationId: application.id,
-            },
-          },
-          {
-            userId: application.job.facility.userId,
-            type: "HIRE_REQUEST_UPDATE",
-            data: {
-              title: "Placement completed",
-              body: `Candidate ${application.candidateCode} placement for ${application.job.title} has been marked completed.`,
-              applicationId: application.id,
-            },
-          },
-        ],
-      });
-      return { requestCompleted };
-    });
-
-    res.json({
-      status: "success",
-      message: result.requestCompleted
-        ? "Placement completed. Every candidate on this hire request is now final, so the hire request is completed."
-        : "Placement completed.",
-      hireRequestCompleted: result.requestCompleted,
-    });
+    const result = await completePlacementForItem(itemId, adminUser.id, note);
+    if (!result.ok) {
+      res.status(result.httpStatus).json({ status: "error", code: result.code, message: result.message });
+      return;
+    }
+    res.json({ status: "success", message: placementSuccessMessage(result.hireRequestCompleted), hireRequestCompleted: result.hireRequestCompleted });
   } catch (error) {
-    if (error instanceof PlacementConflict) {
-      res.status(409).json({ status: "error", code: "PLACEMENT_CONFLICT", message: error.message });
-      return;
-    }
     console.error("Admin complete placement error:", error);
     res.status(500).json({ status: "error", message: "Failed to complete placement." });
   }

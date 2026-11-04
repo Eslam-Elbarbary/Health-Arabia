@@ -524,7 +524,8 @@ export interface AdminHireRequestDetail {
     createdAt: string | null;
     closedAt: string | null;
     application: {
-      id: string;
+      /** null for recommended candidates (no application). */
+      id: string | null;
       candidateCode: string;
       anonymousJobTitle: string;
       specialty: string;

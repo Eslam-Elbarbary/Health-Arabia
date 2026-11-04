@@ -373,6 +373,11 @@ export async function completePlacement(id: string, note?: string): Promise<{ me
   return request(`/admin/applications/${id}/complete-placement`, { method: "POST", body: JSON.stringify({ note }) });
 }
 
+/** Works for applied and recommended candidates (recommended ones have no application). */
+export async function completePlacementForItem(itemId: string, note?: string): Promise<{ message: string; hireRequestCompleted: boolean }> {
+  return request(`/admin/hire-requests/items/${itemId}/complete-placement`, { method: "POST", body: JSON.stringify({ note }) });
+}
+
 // ---------------------------------------------------------------------------
 // Candidate pipeline: platform screening, recommendations, close job
 // ---------------------------------------------------------------------------

@@ -3,6 +3,7 @@ import { prisma } from "../lib/prisma";
 import { recordAdminIdentityRead } from "../lib/admin-audit";
 import { getAuthenticatedUser } from "./auth";
 import { syncCandidateFromItem } from "../lib/candidates";
+import { completePlacementForItem, placementSuccessMessage } from "../lib/placement";
 
 export const adminHireRequestsRouter = Router();
 
@@ -27,6 +28,34 @@ export async function requireAdmin(req: Request, res: Response, next: NextFuncti
 }
 
 adminHireRequestsRouter.use(requireAdmin);
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+// ---------------------------------------------------------------------------
+// POST /api/admin/hire-requests/items/:itemId/complete-placement   body: { note?: string }
+// Works for every candidate (applied or recommended); see completePlacementForItem.
+// ---------------------------------------------------------------------------
+adminHireRequestsRouter.post("/items/:itemId/complete-placement", async (req: Request, res: Response) => {
+  try {
+    const adminUser = (req as any).adminUser;
+    const itemId = String(req.params.itemId);
+    if (!UUID_RE.test(itemId)) {
+      res.status(404).json({ status: "error", code: "NOT_FOUND", message: "Hire request item not found." });
+      return;
+    }
+    const rawNote = req.body?.note;
+    const note = typeof rawNote === "string" && rawNote.trim() ? rawNote.trim().slice(0, 1000) : null;
+    const result = await completePlacementForItem(itemId, adminUser.id, note);
+    if (!result.ok) {
+      res.status(result.httpStatus).json({ status: "error", code: result.code, message: result.message });
+      return;
+    }
+    res.json({ status: "success", message: placementSuccessMessage(result.hireRequestCompleted), hireRequestCompleted: result.hireRequestCompleted });
+  } catch (error) {
+    console.error("Admin complete placement (item) error:", error);
+    res.status(500).json({ status: "error", message: "Failed to complete placement." });
+  }
+});
 
 // ---------------------------------------------------------------------------
 // GET /api/admin/hire-requests
