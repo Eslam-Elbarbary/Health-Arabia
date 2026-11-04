@@ -285,6 +285,8 @@ doctorRouter.get("/dashboard", async (req: Request, res: Response) => {
               requestedAt: item.createdAt,
               conversationId: item.identityRelease?.conversation?.id || null,
               conversationStatus: item.identityRelease?.conversation?.status || null,
+              isOpen: consentIsOpen(item),
+              itemClosed: item.closedAt !== null,
             }))
           )
         : [],
@@ -766,6 +768,9 @@ doctorRouter.get("/consent-requests", async (req: Request, res: Response) => {
         facilityNote: item.hireRequest.facilityNote,
         conversationId: release?.conversation?.id || null,
         conversationStatus: release?.conversation?.status || null,
+        // Grant/Decline are allowed only while this is true (same guard as the POST routes).
+        isOpen: consentIsOpen(item),
+        itemClosed: item.closedAt !== null,
       };
     });
 
@@ -778,6 +783,16 @@ doctorRouter.get("/consent-requests", async (req: Request, res: Response) => {
     res.status(500).json({ status: "error", message: "Failed to retrieve consent requests." });
   }
 });
+
+// Grant/decline are one-shot: the release and consent must both still be PENDING and the item open.
+// Checked with a conditional update inside the transaction so double submits and races write nothing.
+class ConsentNotPending extends Error {}
+const CONSENT_NOT_PENDING_MESSAGE = "This request is no longer waiting for your answer.";
+const CONSENT_PENDING_WHERE = {
+  status: "PENDING",
+  doctorConsentStatus: "PENDING",
+  hireRequestItem: { is: { closedAt: null } },
+} satisfies Prisma.IdentityReleaseWhereInput;
 
 // ---------------------------------------------------------------------------
 // POST /api/doctor/consent/:id/grant
@@ -825,13 +840,14 @@ doctorRouter.post("/consent/:id/grant", async (req: Request, res: Response) => {
 
     const now = new Date();
     await prisma.$transaction(async (tx) => {
-      await tx.identityRelease.update({
-        where: { id: release.id },
+      const claimed = await tx.identityRelease.updateMany({
+        where: { id: release.id, ...CONSENT_PENDING_WHERE },
         data: {
           doctorConsentStatus: "GRANTED",
           doctorConsentAt: now,
         },
       });
+      if (claimed.count === 0) throw new ConsentNotPending();
 
       await tx.hireRequestItem.update({
         where: { id: release.hireRequestItemId },
@@ -872,6 +888,10 @@ doctorRouter.post("/consent/:id/grant", async (req: Request, res: Response) => {
       message: "Consent granted successfully. Platform administrators have been notified to review the release.",
     });
   } catch (error) {
+    if (error instanceof ConsentNotPending) {
+      res.status(409).json({ status: "error", code: "CONSENT_NOT_PENDING", message: CONSENT_NOT_PENDING_MESSAGE });
+      return;
+    }
     console.error("Grant consent error:", error);
     res.status(500).json({ status: "error", message: "Failed to grant consent." });
   }
@@ -914,8 +934,8 @@ doctorRouter.post("/consent/:id/decline", async (req: Request, res: Response) =>
 
     const now = new Date();
     await prisma.$transaction(async (tx) => {
-      await tx.identityRelease.update({
-        where: { id: release.id },
+      const claimed = await tx.identityRelease.updateMany({
+        where: { id: release.id, ...CONSENT_PENDING_WHERE },
         data: {
           doctorConsentStatus: "DECLINED",
           doctorConsentAt: now,
@@ -924,6 +944,7 @@ doctorRouter.post("/consent/:id/decline", async (req: Request, res: Response) =>
           decisionNote: "Doctor declined identity release consent.",
         },
       });
+      if (claimed.count === 0) throw new ConsentNotPending();
 
       await tx.hireRequestItem.update({
         where: { id: release.hireRequestItemId },
@@ -955,6 +976,10 @@ doctorRouter.post("/consent/:id/decline", async (req: Request, res: Response) =>
       message: "Consent declined. The hire request has been closed.",
     });
   } catch (error) {
+    if (error instanceof ConsentNotPending) {
+      res.status(409).json({ status: "error", code: "CONSENT_NOT_PENDING", message: CONSENT_NOT_PENDING_MESSAGE });
+      return;
+    }
     console.error("Decline consent error:", error);
     res.status(500).json({ status: "error", message: "Failed to decline consent." });
   }

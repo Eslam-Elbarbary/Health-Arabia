@@ -207,8 +207,21 @@ export async function sectionProfessionalConsent(ctx: Ctx) {
   assert(req?.job?.title === ctx.job.title, "consent request carries job.title");
   assert(Boolean(req?.job?.facilityName && req?.job?.country && req?.job?.city), "consent request carries job facilityName/country/city");
 
+  assert(req?.isOpen === true, "consent request isOpen while pending");
   const decline = await api(ctx.doctorB.token, "POST", `/doctor/consent/${release.id}/decline`);
   assert(decline.status === 200, `decline 200 (got ${decline.status} ${JSON.stringify(decline.json)})`);
+  // Fix wave (finding 3): answers are one-shot.
+  const declineAgain = await api(ctx.doctorB.token, "POST", `/doctor/consent/${release.id}/decline`);
+  assert(declineAgain.status === 409 && declineAgain.json?.code === "CONSENT_NOT_PENDING", `decline twice -> 409 CONSENT_NOT_PENDING (got ${declineAgain.status} ${declineAgain.json?.code})`);
+  const grantAfterDecline = await api(ctx.doctorB.token, "POST", `/doctor/consent/${release.id}/grant`);
+  assert(grantAfterDecline.status === 409 && grantAfterDecline.json?.code === "CONSENT_NOT_PENDING", `grant after decline -> 409 CONSENT_NOT_PENDING (got ${grantAfterDecline.status} ${grantAfterDecline.json?.code})`);
+  const consentAudits = await prisma.auditLog.count({ where: { entityType: "IdentityRelease", entityId: release.id, action: { in: ["DOCTOR_CONSENT_DECLINED", "DOCTOR_CONSENT_GRANTED"] } } });
+  assert(consentAudits === 1, `exactly one consent audit row after decline + retries (got ${consentAudits})`);
+  const releaseAfter = await prisma.identityRelease.findUniqueOrThrow({ where: { id: release.id } });
+  assert(releaseAfter.doctorConsentStatus === "DECLINED" && releaseAfter.status === "REJECTED", "release unchanged by the rejected retries");
+  const listAfter = await api(ctx.doctorB.token, "GET", "/doctor/consent-requests");
+  const reqAfter = (listAfter.json.consentRequests || []).find((r: any) => r.hireRequestItemId === item.id);
+  assert(reqAfter?.isOpen === false && reqAfter?.itemClosed === true, "consent request isOpen false / itemClosed true after decline");
   const after = await prisma.jobCandidate.findUniqueOrThrow({ where: { id: candidate.id } });
   assert(after.status === "NOT_SELECTED", `decline moves candidate to NOT_SELECTED (got ${after.status})`);
 
@@ -695,6 +708,117 @@ export async function sectionCloseJob(ctx: Ctx) {
   assert(hrBadCand.status === 404 && hrBadCand.json?.code === "CANDIDATE_NOT_FOUND", `hire-request non-UUID candidate -> 404 CANDIDATE_NOT_FOUND (got ${hrBadCand.status} ${hrBadCand.json?.code})`);
 }
 
+// ---------------------------------------------------------------------------
+// Fix wave: recommendation followed by an application (finding 5)
+// ---------------------------------------------------------------------------
+export async function sectionFixApplyAfterRecommend(ctx: Ctx) {
+  logStep("Fix wave: recommended professional applies");
+  const doc = await makeTestDoctor(ctx, "RA", 41);
+  const rec = await api(ctx.adminToken, "POST", `/admin/jobs/${ctx.job.id}/candidates/recommend`, { doctorIds: [doc.profile.id] });
+  assert(rec.status === 200, `recommend 200 (got ${rec.status})`);
+  const before = await prisma.jobCandidate.findUniqueOrThrow({ where: { jobId_doctorId: { jobId: ctx.job.id, doctorId: doc.profile.id } } });
+  const hospRow = async () => {
+    const d = await api(ctx.facilityToken, "GET", "/facility/dashboard");
+    return JSON.stringify((d.json.availableApplicants || []).find((a: any) => a.candidateId === before.id));
+  };
+  const hospBefore = await hospRow();
+  assert(Boolean(hospBefore), "hospital sees the recommended candidate");
+
+  const apply = await api(doc.token, "POST", `/doctor/jobs/${ctx.job.id}/apply`, { currentJobTitle: "ZZ P9 Other Title", yearsOfExperience: 9 });
+  assert(apply.status === 201, `apply after recommendation -> 201 (got ${apply.status} ${JSON.stringify(apply.json)})`);
+  const after = await prisma.jobCandidate.findUniqueOrThrow({ where: { id: before.id } });
+  assert(after.source === "APPLIED", `candidate source APPLIED (got ${after.source})`);
+  assert(after.status === before.status, `candidate status unchanged (${before.status} -> ${after.status})`);
+  assert(after.candidateCode === before.candidateCode && apply.json?.candidateCode === before.candidateCode, "candidate code kept and returned");
+  assert(after.applicationId === apply.json?.applicationId, "candidate linked to the new application");
+  assert(after.anonymousJobTitle === before.anonymousJobTitle && after.anonymousYearsOfExperience === before.anonymousYearsOfExperience, "anonymous snapshot unchanged");
+  const sub = await prisma.applicationSubmission.findUnique({ where: { applicationId: apply.json.applicationId } });
+  assert(Boolean(sub), "application submission created");
+  const dash = await api(doc.token, "GET", "/doctor/dashboard");
+  const entry = (dash.json.applications || []).find((a: any) => a.jobId === ctx.job.id);
+  assert(entry?.displayStatus === "UNDER_REVIEW", `doctor dashboard shows UNDER_REVIEW (got ${entry?.displayStatus})`);
+  assert((await hospRow()) === hospBefore, "hospital sees no change");
+  const audit = await prisma.auditLog.count({ where: { entityType: "JobCandidate", entityId: before.id, action: "RECOMMENDATION_FOLLOWED_BY_APPLICATION" } });
+  assert(audit === 1, `one RECOMMENDATION_FOLLOWED_BY_APPLICATION audit row (got ${audit})`);
+  const again = await api(doc.token, "POST", `/doctor/jobs/${ctx.job.id}/apply`, { currentJobTitle: "x", yearsOfExperience: 9 });
+  assert(again.status === 409 && again.json?.code === "ALREADY_APPLIED", `second apply -> 409 ALREADY_APPLIED (got ${again.status} ${again.json?.code})`);
+}
+
+// ---------------------------------------------------------------------------
+// Fix wave: placement for recommended + applied candidates (finding 1), consent guards (finding 3)
+// ---------------------------------------------------------------------------
+async function hireFlow(ctx: Ctx, candidateId: string) {
+  const hr = await api(ctx.facilityToken, "POST", "/facility/hire-requests", { jobId: ctx.job.id, candidateIds: [candidateId] });
+  assert(hr.status === 201, `hire request 201 (got ${hr.status} ${JSON.stringify(hr.json)})`);
+  const item = await prisma.hireRequestItem.findFirstOrThrow({ where: { jobCandidateId: candidateId, closedAt: null }, include: { identityRelease: true } });
+  return { item, releaseId: item.identityRelease!.id };
+}
+
+export async function sectionFixPlacementAndConsent(ctx: Ctx) {
+  logStep("Fix wave: recommended candidate reaches HIRED via item complete-placement");
+  const doc = await makeTestDoctor(ctx, "RP", 42);
+  assert((await api(ctx.adminToken, "POST", `/admin/jobs/${ctx.job.id}/candidates/recommend`, { doctorIds: [doc.profile.id] })).status === 200, "recommend 200");
+  const cand = await prisma.jobCandidate.findUniqueOrThrow({ where: { jobId_doctorId: { jobId: ctx.job.id, doctorId: doc.profile.id } } });
+  const { item, releaseId } = await hireFlow(ctx, cand.id);
+  assert((await prisma.jobCandidate.findUniqueOrThrow({ where: { id: cand.id } })).status === "SELECTED", "candidate SELECTED");
+  const notReady = await api(ctx.adminToken, "POST", `/admin/hire-requests/items/${item.id}/complete-placement`, {});
+  assert(notReady.status === 409 && notReady.json?.code === "PLACEMENT_NOT_READY", `complete before consent -> 409 PLACEMENT_NOT_READY (got ${notReady.status} ${notReady.json?.code})`);
+  const [g1, g2] = await Promise.all([
+    api(doc.token, "POST", `/doctor/consent/${releaseId}/grant`),
+    api(doc.token, "POST", `/doctor/consent/${releaseId}/grant`),
+  ]);
+  const gs = [g1.status, g2.status].sort();
+  assert(gs[0] === 200 && gs[1] === 409, `double grant: one 200, one 409 (got ${g1.status} / ${g2.status})`);
+  const grantAudits = await prisma.auditLog.count({ where: { entityType: "IdentityRelease", entityId: releaseId, action: "DOCTOR_CONSENT_GRANTED" } });
+  assert(grantAudits === 1, `exactly one DOCTOR_CONSENT_GRANTED audit row (got ${grantAudits})`);
+  const appr = await api(ctx.adminToken, "POST", `/admin/hire-requests/releases/${releaseId}/approve`, { decisionNote: "ZZ P9 fix wave" });
+  assert(appr.status === 200, `release approved (got ${appr.status} ${JSON.stringify(appr.json)})`);
+  const declineLive = await api(doc.token, "POST", `/doctor/consent/${releaseId}/decline`);
+  assert(declineLive.status === 409 && declineLive.json?.code === "CONSENT_NOT_PENDING", `decline after GRANTED+APPROVED -> 409 (got ${declineLive.status} ${declineLive.json?.code})`);
+  assert((await prisma.identityRelease.findUniqueOrThrow({ where: { id: releaseId } })).status === "APPROVED", "live release untouched by the decline");
+  const bad = await api(ctx.adminToken, "POST", "/admin/hire-requests/items/not-a-uuid/complete-placement", {});
+  assert(bad.status === 404, `complete-placement non-UUID item -> 404 (got ${bad.status})`);
+  const done = await api(ctx.adminToken, "POST", `/admin/hire-requests/items/${item.id}/complete-placement`, { note: "ZZ P9 placement" });
+  assert(done.status === 200 && done.json?.status === "success", `item complete-placement 200 (got ${done.status} ${JSON.stringify(done.json)})`);
+  const candAfter = await prisma.jobCandidate.findUniqueOrThrow({ where: { id: cand.id } });
+  assert(candAfter.status === "HIRED" && Boolean(candAfter.closedAt), `recommended candidate HIRED (got ${candAfter.status})`);
+  assert((await prisma.hireRequestItem.findUniqueOrThrow({ where: { id: item.id } })).status === "HIRED", "item HIRED");
+  const twice = await api(ctx.adminToken, "POST", `/admin/hire-requests/items/${item.id}/complete-placement`, {});
+  assert(twice.status === 409, `complete twice -> 409 (got ${twice.status})`);
+  const docDash = await api(doc.token, "GET", "/doctor/dashboard");
+  assert((docDash.json.applications || []).find((a: any) => a.jobId === ctx.job.id)?.displayStatus === "HIRED", "doctor sees HIRED");
+
+  logStep("Fix wave: old application route still completes a placement (delegates)");
+  const docQ = await makeTestDoctor(ctx, "RQ", 43);
+  const applyQ = await api(docQ.token, "POST", `/doctor/jobs/${ctx.job.id}/apply`, { currentJobTitle: "ZZ P9 Consultant", yearsOfExperience: 7 });
+  assert(applyQ.status === 201, "doctor Q applies");
+  const candQ = await prisma.jobCandidate.findUniqueOrThrow({ where: { applicationId: applyQ.json.applicationId } });
+  assert((await api(ctx.adminToken, "POST", "/admin/candidates/forward", { candidateIds: [candQ.id] })).status === 200, "forward Q");
+  const q = await hireFlow(ctx, candQ.id);
+  assert((await api(docQ.token, "POST", `/doctor/consent/${q.releaseId}/grant`)).status === 200, "Q grants");
+  assert((await api(ctx.adminToken, "POST", `/admin/hire-requests/releases/${q.releaseId}/approve`, {})).status === 200, "Q release approved");
+  const oldRoute = await api(ctx.adminToken, "POST", `/admin/applications/${applyQ.json.applicationId}/complete-placement`, {});
+  assert(oldRoute.status === 200, `old route complete-placement 200 (got ${oldRoute.status} ${JSON.stringify(oldRoute.json)})`);
+  assert((await prisma.jobCandidate.findUniqueOrThrow({ where: { id: candQ.id } })).status === "HIRED", "applied candidate HIRED via old route");
+  const facNotif = await prisma.notification.findFirst({ where: { userId: ctx.facilityUser.id, type: "HIRE_REQUEST_UPDATE" }, orderBy: { createdAt: "desc" } });
+  assert(!JSON.stringify(facNotif?.data).includes("applicationId"), "hospital placement notification carries no applicationId");
+
+  logStep("Fix wave: grant after the platform rejects the release -> 409");
+  const docS = await makeTestDoctor(ctx, "RS", 44);
+  assert((await api(ctx.adminToken, "POST", `/admin/jobs/${ctx.job.id}/candidates/recommend`, { doctorIds: [docS.profile.id] })).status === 200, "recommend S");
+  const candS = await prisma.jobCandidate.findUniqueOrThrow({ where: { jobId_doctorId: { jobId: ctx.job.id, doctorId: docS.profile.id } } });
+  const s = await hireFlow(ctx, candS.id);
+  const rej = await api(ctx.adminToken, "POST", `/admin/hire-requests/releases/${s.releaseId}/reject`, { decisionNote: "ZZ P9 reject" });
+  assert(rej.status === 200, `admin rejects release (got ${rej.status})`);
+  const grantLate = await api(docS.token, "POST", `/doctor/consent/${s.releaseId}/grant`);
+  assert(grantLate.status === 409 && grantLate.json?.code === "CONSENT_NOT_PENDING", `grant after admin reject -> 409 CONSENT_NOT_PENDING (got ${grantLate.status} ${grantLate.json?.code})`);
+  const auditsS = await prisma.auditLog.count({ where: { entityType: "IdentityRelease", entityId: s.releaseId, action: { in: ["DOCTOR_CONSENT_GRANTED", "DOCTOR_CONSENT_DECLINED"] } } });
+  assert(auditsS === 0, `no consent audit row for the rejected grant (got ${auditsS})`);
+  const dashS = await api(docS.token, "GET", "/doctor/dashboard");
+  const cardS = (dashS.json.consentRequests || []).find((r: any) => r.id === s.releaseId);
+  assert(cardS?.isOpen === false && cardS?.itemClosed === true, `dashboard consent card closed (isOpen ${cardS?.isOpen}, itemClosed ${cardS?.itemClosed})`);
+}
+
 async function main() {
   console.log("Candidate pipeline (P9) verification\n");
   const ctx = await setup();
@@ -704,6 +828,8 @@ async function main() {
   await sectionAdminRecommend(ctx);
   await sectionAdminSuggestions(ctx);
   await sectionHospital(ctx);
+  await sectionFixApplyAfterRecommend(ctx);
+  await sectionFixPlacementAndConsent(ctx);
   await sectionCloseJob(ctx);
   console.log("\nALL CANDIDATE PIPELINE CHECKS PASSED");
 }

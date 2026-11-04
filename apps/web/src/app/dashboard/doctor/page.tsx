@@ -76,6 +76,9 @@ interface DoctorDashboardData {
     requestedAt: string;
     conversationId: string | null;
     conversationStatus: string | null;
+    /** Grant/Decline allowed (item open, release and consent PENDING). */
+    isOpen?: boolean;
+    itemClosed?: boolean;
   }>;
   recommendedOpportunities: Array<{
     id: string;
@@ -320,18 +323,24 @@ export default function DoctorDashboardPage() {
                     </div>
                     <div className={styles.consentSection} data-reveal-stagger>
                       {data.consentRequests.map((req) => {
-                        const isPending = req.doctorConsentStatus === "PENDING";
+                        // Grant/Decline only while the server says the request is open.
+                        const isPending = req.isOpen ?? req.doctorConsentStatus === "PENDING";
                         const isGranted = req.doctorConsentStatus === "GRANTED";
                         const isRevoked = req.doctorConsentStatus === "REVOKED";
                         const isDeclined = req.doctorConsentStatus === "DECLINED";
                         const isApproved = req.identityReleaseStatus === "APPROVED";
+                        const itemClosed = req.itemClosed === true;
+                        const isAwaitingReview = isGranted && req.identityReleaseStatus === "PENDING" && !itemClosed;
+                        const isActive = isApproved && !isRevoked && !itemClosed;
+                        // Anything else that is not declined/revoked is closed (e.g. release rejected, cancelled, hired).
+                        const isClosed = !isPending && !isAwaitingReview && !isActive && !isRevoked && !isDeclined;
                         const isBusy = processingConsentId === req.id;
 
                         return (
                           <article
                             key={req.id}
                             data-testid="consent-card"
-                            className={`${styles.consentCard} ${isPending || (isApproved && !isRevoked) ? styles.consentCardActive : ""}`}
+                            className={`${styles.consentCard} ${isPending || isActive ? styles.consentCardActive : ""}`}
                           >
                             <div className={styles.consentHead}>
                               <div>
@@ -347,28 +356,29 @@ export default function DoctorDashboardPage() {
                               </div>
                               <div>
                                 {isPending && <span className={`${styles.badge} ${styles.badgeWarning}`}>Consent decision required</span>}
-                                {isGranted && !isApproved && (
+                                {isAwaitingReview && (
                                   <span className={`${styles.badge} ${styles.badgeInfo}`}>Consent granted • Awaiting platform review</span>
                                 )}
-                                {isApproved && !isRevoked && (
+                                {isActive && (
                                   <span className={`${styles.badge} ${styles.badgeSuccess}`}>Identity released • Coordination active</span>
                                 )}
                                 {isRevoked && <span className={`${styles.badge} ${styles.badgeDanger}`}>Consent revoked (read-only)</span>}
                                 {isDeclined && <span className={`${styles.badge} ${styles.badgeNeutral}`}>Consent declined</span>}
+                                {isClosed && <span className={`${styles.badge} ${styles.badgeNeutral}`} data-testid="consent-closed">Closed</span>}
                               </div>
                             </div>
 
                             <p className={styles.consentBody}>
                               {isPending
                                 ? "A verified healthcare facility has reviewed your anonymous qualifications and requested to connect with you. Granting consent allows platform administrators to reveal your name, verified profile, and CV to the facility for direct coordination."
-                                : isApproved
+                                : isActive
                                 ? "Your identity and credentials have been securely released to the requesting healthcare facility. You may coordinate directly in the confidential 3-party group chat."
-                                : isGranted
+                                : isAwaitingReview
                                 ? "You have granted consent for this opportunity. Our platform coordination team is conducting institutional verification before revealing your credentials."
                                 : "This hiring inquiry is currently closed."}
                             </p>
 
-                            {(isPending || (isApproved && req.conversationId) || (isApproved && !isRevoked)) && (
+                            {(isPending || (isApproved && req.conversationId) || isActive) && (
                               <div className={styles.consentActions}>
                                 {isPending && (
                                   <>
@@ -400,7 +410,7 @@ export default function DoctorDashboardPage() {
                                     <span>{isRevoked ? "View Archived Chat" : "Open 3-Party Chat"}</span>
                                   </button>
                                 )}
-                                {isApproved && !isRevoked && (
+                                {isActive && (
                                   <button
                                     type="button"
                                     disabled={isBusy}
