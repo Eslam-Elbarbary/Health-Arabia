@@ -1,6 +1,37 @@
+import { randomInt } from "node:crypto";
 import type { CandidateSource, CandidateStatus, Prisma } from "../generated/prisma/client";
 
 type Tx = Prisma.TransactionClient;
+
+const CODE_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+export const CANDIDATE_CODE_RE = /^CAND-[A-Z0-9]{6}$/;
+
+/** The one candidate code format for every source (apply and recommend), so the code never hints at the source. */
+export function generateCandidateCode(): string {
+  let out = "CAND-";
+  for (let i = 0; i < 6; i++) out += CODE_ALPHABET[randomInt(CODE_ALPHABET.length)];
+  return out;
+}
+
+/** True for a unique violation on a candidateCode column (Application or JobCandidate). */
+export function isCandidateCodeConflict(err: unknown): boolean {
+  const e = err as { code?: string; meta?: unknown };
+  return e?.code === "P2002" && JSON.stringify(e.meta ?? {}).includes("candidateCode");
+}
+
+/**
+ * Runs `run` (which must generate fresh codes on each call, usually a whole $transaction) and retries
+ * when it fails only because a generated candidate code collided. Other errors are rethrown.
+ */
+export async function withCandidateCodeRetry<T>(run: () => Promise<T>, attempts = 5): Promise<T> {
+  for (let i = 1; ; i++) {
+    try {
+      return await run();
+    } catch (err) {
+      if (i >= attempts || !isCandidateCodeConflict(err)) throw err;
+    }
+  }
+}
 
 function invalidTransition(message = "Invalid candidate status transition") {
   return Object.assign(new Error(message), { statusCode: 409, code: "INVALID_TRANSITION" });
@@ -39,6 +70,15 @@ export async function transitionCandidates(
   });
   if (count !== unique.length) throw invalidTransition();
   return count;
+}
+
+/**
+ * Inside a transaction: true when the job is PUBLISHED, holding a share lock on the job row until commit,
+ * so a concurrent close (which updates the row) runs strictly before or after this transaction.
+ */
+export async function lockPublishedJob(tx: Tx, jobId: string): Promise<boolean> {
+  const rows = await tx.$queryRaw<Array<{ status: string }>>`SELECT status::text AS status FROM "Job" WHERE id = ${jobId}::uuid FOR SHARE`;
+  return rows[0]?.status === "PUBLISHED";
 }
 
 /** Mirror a hire-request item outcome onto its candidate. Non-terminal item statuses change nothing. */

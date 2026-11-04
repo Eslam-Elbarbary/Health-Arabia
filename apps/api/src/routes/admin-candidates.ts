@@ -3,7 +3,7 @@ import type { CandidateStatus, Prisma } from "../generated/prisma/client";
 import { prisma } from "../lib/prisma";
 import { requirePlatformAdmin } from "./admin-accounts";
 import { recordAdminIdentityRead } from "../lib/admin-audit";
-import { transitionCandidates } from "../lib/candidates";
+import { generateCandidateCode, lockPublishedJob, transitionCandidates, withCandidateCodeRetry } from "../lib/candidates";
 import { getCandidateSuggestions } from "../lib/candidate-suggestions";
 
 // Platform screening of job candidates (spec "Flow" 2-3):
@@ -159,8 +159,9 @@ adminJobCandidatesRouter.get("/candidate-suggestions", async (req: Request, res:
 
 // ---------------------------------------------------------------------------
 // POST /api/admin/jobs/:jobId/candidates/recommend   body: { doctorIds: string[] }
-// All or nothing: the job must be PUBLISHED; every professional APPROVED, available, and not yet a candidate.
-// Rows are created directly in FORWARDED with source RECOMMENDED.
+// All or nothing: the job must be PUBLISHED; every professional APPROVED, available, with known years of
+// experience, and not yet a candidate. Rows are created directly in FORWARDED with source RECOMMENDED.
+// The anonymous title falls back to the profile's specialty name (never the job title, which would hint at the source).
 // ---------------------------------------------------------------------------
 adminJobCandidatesRouter.post("/candidates/recommend", async (req: Request, res: Response) => {
   try {
@@ -181,18 +182,23 @@ adminJobCandidatesRouter.post("/candidates/recommend", async (req: Request, res:
         id: true,
         jobTitle: true,
         primarySpecialtyId: true,
+        primarySpecialty: { select: { nameEn: true } },
         yearsOfExperience: true,
         isAvailable: true,
         user: { select: { status: true } },
       },
     });
-    const eligible = profiles.filter((p) => p.isAvailable && p.user.status === "APPROVED");
+    const eligible = profiles.filter((p) => p.isAvailable && p.user.status === "APPROVED" && p.yearsOfExperience !== null);
     if (eligible.length !== doctorIds.length) {
-      throw httpError(409, "NOT_ELIGIBLE", "Only approved, available professionals can be recommended.");
+      throw httpError(409, "NOT_ELIGIBLE", "Only approved, available professionals with known years of experience can be recommended.");
     }
+    const jobSpecialty = eligible.some((p) => !p.primarySpecialtyId)
+      ? await prisma.specialty.findUnique({ where: { id: job.specialtyId }, select: { nameEn: true } })
+      : null;
 
     const now = new Date();
-    const created = await prisma.$transaction(async (tx) => {
+    const created = await withCandidateCodeRetry(() => prisma.$transaction(async (tx) => {
+      if (!(await lockPublishedJob(tx, jobId))) throw httpError(409, "NOT_ELIGIBLE", "Professionals can be recommended only for published jobs.");
       const existing = await tx.jobCandidate.count({ where: { jobId, doctorId: { in: doctorIds } } });
       if (existing > 0) throw httpError(409, "ALREADY_CANDIDATE", "One or more professionals are already candidates on this job.");
 
@@ -205,7 +211,8 @@ adminJobCandidatesRouter.post("/candidates/recommend", async (req: Request, res:
             doctorId: p.id,
             source: "RECOMMENDED",
             status: "FORWARDED",
-            anonymousJobTitle: p.jobTitle?.trim() || job.title,
+            candidateCode: generateCandidateCode(),
+            anonymousJobTitle: p.jobTitle?.trim() || p.primarySpecialty?.nameEn || jobSpecialty?.nameEn || "Healthcare professional",
             anonymousSpecialtyId: p.primarySpecialtyId ?? job.specialtyId,
             anonymousYearsOfExperience: p.yearsOfExperience ?? 0,
             recommendedById: adminUser.id,
@@ -228,7 +235,7 @@ adminJobCandidatesRouter.post("/candidates/recommend", async (req: Request, res:
       });
       await notifyFacilities(tx, rows.map(() => ({ facilityUserId: job.facility.userId, jobId, jobTitle: job.title })));
       return rows.length;
-    });
+    }));
 
     res.json({ status: "success", created });
   } catch (error) {
@@ -247,6 +254,11 @@ adminCandidatesRouter.post("/forward", async (req: Request, res: Response) => {
     const now = new Date();
 
     const forwarded = await prisma.$transaction(async (tx) => {
+      // Forwarding to a job that was closed meanwhile is not allowed (the close sweep owns those rows).
+      const jobIds = [...new Set((await tx.jobCandidate.findMany({ where: { id: { in: candidateIds } }, select: { jobId: true } })).map((c) => c.jobId))].sort();
+      for (const jobId of jobIds) {
+        if (!(await lockPublishedJob(tx, jobId))) throw httpError(409, "INVALID_TRANSITION", "Candidates can be forwarded only for published jobs.");
+      }
       const count = await transitionCandidates(tx, candidateIds, ["PLATFORM_REVIEW"], "FORWARDED", {
         forwardedAt: now,
         forwardedById: adminUser.id,

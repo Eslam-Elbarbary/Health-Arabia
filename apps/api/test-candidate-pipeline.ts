@@ -358,13 +358,19 @@ export async function sectionAdminRecommend(ctx: Ctx) {
   const recAudit = await prisma.auditLog.count({ where: { entityType: "JobCandidate", entityId: candD.id, action: "CANDIDATE_RECOMMENDED" } });
   assert(recAudit === 1, `recommend wrote one AuditLog row (got ${recAudit})`);
 
-  // Fallbacks for an incomplete profile
+  // Fix wave (finding 2): unknown experience is not eligible; a missing title falls back to the specialty name.
   const doctorF = await makeTestDoctor(ctx, "F", 13, { yearsOfExperience: null });
-  await prisma.doctorProfile.update({ where: { id: doctorF.profile.id }, data: { jobTitle: null } });
   const recF = await api(ctx.adminToken, "POST", `/admin/jobs/${ctx.job.id}/candidates/recommend`, { doctorIds: [doctorF.profile.id] });
-  assert(recF.status === 200, `recommend incomplete profile 200 (got ${recF.status} ${JSON.stringify(recF.json)})`);
-  const candF = await prisma.jobCandidate.findUniqueOrThrow({ where: { jobId_doctorId: { jobId: ctx.job.id, doctorId: doctorF.profile.id } } });
-  assert(candF.anonymousJobTitle === ctx.job.title && candF.anonymousYearsOfExperience === 0, "missing jobTitle/experience fall back to job title / 0");
+  assert(recF.status === 409 && recF.json?.code === "NOT_ELIGIBLE", `recommend with unknown experience -> 409 NOT_ELIGIBLE (got ${recF.status} ${recF.json?.code})`);
+  const doctorT = await makeTestDoctor(ctx, "T", 16);
+  await prisma.doctorProfile.update({ where: { id: doctorT.profile.id }, data: { jobTitle: null } });
+  const recT = await api(ctx.adminToken, "POST", `/admin/jobs/${ctx.job.id}/candidates/recommend`, { doctorIds: [doctorT.profile.id] });
+  assert(recT.status === 200, `recommend without job title 200 (got ${recT.status} ${JSON.stringify(recT.json)})`);
+  const candT = await prisma.jobCandidate.findUniqueOrThrow({ where: { jobId_doctorId: { jobId: ctx.job.id, doctorId: doctorT.profile.id } } });
+  assert(candT.anonymousJobTitle === ctx.specialty.nameEn && candT.anonymousJobTitle !== ctx.job.title, `missing jobTitle falls back to the specialty name (got ${candT.anonymousJobTitle})`);
+  const candA = await prisma.jobCandidate.findUniqueOrThrow({ where: { jobId_doctorId: { jobId: ctx.job.id, doctorId: ctx.doctorA.profile.id } } });
+  const CODE_RE = /^CAND-[A-Z0-9]{6}$/;
+  assert(CODE_RE.test(candD.candidateCode) && CODE_RE.test(candA.candidateCode), `applied and recommended codes share one format (${candA.candidateCode} / ${candD.candidateCode})`);
 
   const doctorE = await makeTestDoctor(ctx, "E", 14, { status: "PENDING_REVIEW" });
   const recE = await api(ctx.adminToken, "POST", `/admin/jobs/${ctx.job.id}/candidates/recommend`, { doctorIds: [doctorE.profile.id] });

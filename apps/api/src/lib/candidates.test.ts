@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { canTransition, doctorFacingStatus, facilityCandidateView } from "./candidates";
+import { CANDIDATE_CODE_RE, canTransition, doctorFacingStatus, facilityCandidateView, generateCandidateCode, withCandidateCodeRetry } from "./candidates";
 
 test("canTransition", () => {
   assert.equal(canTransition("PLATFORM_REVIEW", "FORWARDED"), true);
@@ -36,4 +36,33 @@ test("facilityCandidateView exposes only the anonymous keys", () => {
   const view = facilityCandidateView(row);
   assert.deepEqual(Object.keys(view), ["candidateId", "candidateCode", "title", "specialty", "yearsOfExperience", "status"]);
   assert.equal(view.specialty, "ICU");
+});
+
+test("generateCandidateCode uses the shared CAND-XXXXXX format", () => {
+  const codes = new Set<string>();
+  for (let i = 0; i < 200; i++) {
+    const c = generateCandidateCode();
+    assert.match(c, CANDIDATE_CODE_RE);
+    codes.add(c);
+  }
+  assert.ok(codes.size > 190, "codes are random");
+});
+
+test("withCandidateCodeRetry retries only candidateCode collisions", async () => {
+  const codeErr = Object.assign(new Error("dup"), { code: "P2002", meta: { driverAdapterError: { cause: { constraint: { index: "JobCandidate_candidateCode_key" } } } } });
+  const otherErr = Object.assign(new Error("dup"), { code: "P2002", meta: { driverAdapterError: { cause: { constraint: { index: "JobCandidate_jobId_doctorId_key" } } } } });
+  let calls = 0;
+  const out = await withCandidateCodeRetry(async () => {
+    calls++;
+    if (calls < 3) throw codeErr;
+    return "ok";
+  });
+  assert.equal(out, "ok");
+  assert.equal(calls, 3);
+  calls = 0;
+  await assert.rejects(withCandidateCodeRetry(async () => { calls++; throw otherErr; }));
+  assert.equal(calls, 1);
+  calls = 0;
+  await assert.rejects(withCandidateCodeRetry(async () => { calls++; throw codeErr; }, 4));
+  assert.equal(calls, 4);
 });
