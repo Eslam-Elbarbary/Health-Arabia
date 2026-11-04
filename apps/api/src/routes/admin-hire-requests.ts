@@ -228,6 +228,7 @@ adminHireRequestsRouter.get("/:id", async (req: Request, res: Response) => {
                     primarySpecialty: true,
                     nationality: true,
                     residenceCountry: true,
+                    nationalityCountry: true,
                   },
                 },
                 submission: true,
@@ -345,7 +346,7 @@ adminHireRequestsRouter.get("/:id", async (req: Request, res: Response) => {
                 email: doctor.user.email,
                 phone: doctor.user.mobileE164,
                 status: doctor.user.status,
-                nationality: doctor.nationality?.nameEn,
+                nationality: doctor.nationalityCountry?.nameEn ?? doctor.nationality?.nameEn,
               },
             },
             identityRelease: release

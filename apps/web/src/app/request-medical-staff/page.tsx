@@ -6,7 +6,9 @@ import { useRouter } from "next/navigation";
 import { TickCircle, ArrowLeft, InfoCircle, Briefcase } from "iconsax-react";
 import { SiteHeader } from "@/components/site/SiteHeader";
 import { SimpleAuthFooter } from "@/components/site/SimpleAuthFooter";
-import { defaultHeaderContent } from "@/lib/home-content";
+import { portalHeaderContent } from "@/lib/home-content";
+import { ChangePlanDialog } from "@/components/plans/ChangePlanDialog";
+import planStyles from "@/components/plans/plans.module.css";
 import styles from "@/components/portal/portal.module.css";
 
 export const dynamic = "force-dynamic";
@@ -49,6 +51,9 @@ export default function RequestMedicalStaffPage() {
   const [submitting, setSubmitting] = useState(false);
   const [submittedJob, setSubmittedJob] = useState<SubmittedJobData | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  // The API refuses a new job when the hospital has no active plan or reached its plan's open-job limit
+  const [planError, setPlanError] = useState<string | null>(null);
+  const [planDialogOpen, setPlanDialogOpen] = useState(false);
   const [facilityName, setFacilityName] = useState<string>("");
   const [officerName, setOfficerName] = useState<string>("");
 
@@ -187,6 +192,11 @@ export default function RequestMedicalStaffPage() {
 
       const resData = await res.json();
       if (!res.ok) {
+        if (resData.code === "PLAN_REQUIRED" || resData.code === "PLAN_LIMIT_REACHED") {
+          setPlanError(resData.message || "Your plan does not allow a new job right now.");
+          window.scrollTo({ top: 0, behavior: "smooth" });
+          return;
+        }
         throw new Error(resData.message || "Failed to submit job requisition.");
       }
 
@@ -198,20 +208,10 @@ export default function RequestMedicalStaffPage() {
     }
   };
 
-  const headerContent = {
-    ...defaultHeaderContent,
-    userMenu: {
-      initials: "HF",
-      name: facilityName || "Healthcare Facility",
-      role: "FACILITY" as const,
-      status: "APPROVED" as const,
-      avatarUrl: null,
-    },
-  };
 
   return (
     <div className={styles.portalContainer}>
-      <SiteHeader content={headerContent as any} activeHref="/dashboard/facility" />
+      <SiteHeader content={portalHeaderContent} activeHref="/dashboard/facility" />
 
       <main className={styles.portalMain} style={{ backgroundColor: "#f8fafc", padding: "40px 16px 64px 16px" }}>
         <div style={{ maxWidth: "780px", margin: "0 auto" }}>
@@ -391,6 +391,21 @@ export default function RequestMedicalStaffPage() {
                 </div>
                 <span style={{ fontSize: "12px", color: "#64748b" }}>* Required</span>
               </div>
+
+              {planError && (
+                <div className={planStyles.jobAlert} role="alert">
+                  <p className={planStyles.jobAlertText}>{planError}</p>
+                  <button type="button" className={planStyles.btn} onClick={() => setPlanDialogOpen(true)}>
+                    Change plan
+                  </button>
+                </div>
+              )}
+              {planDialogOpen && (
+                <ChangePlanDialog
+                  onClose={() => setPlanDialogOpen(false)}
+                  onChanged={() => setPlanError(null)}
+                />
+              )}
 
               {errorMessage && (
                 <div

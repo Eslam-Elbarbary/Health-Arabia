@@ -73,6 +73,12 @@ adminAccountsRouter.get("/", async (req: Request, res: Response) => {
       where.status = "PENDING_REVIEW";
     }
 
+    // Healthcare Type filter (healthcare registrations queue only)
+    const typeParam = typeof req.query.healthcareType === "string" ? req.query.healthcareType.trim().toLowerCase() : "";
+    if (typeParam && typeParam !== "all") {
+      where.doctorProfile = { healthcareType: { slug: typeParam } };
+    }
+
     if (search) {
       where.OR = [
         { email: { contains: search, mode: "insensitive" } },
@@ -133,7 +139,10 @@ adminAccountsRouter.get("/", async (req: Request, res: Response) => {
               jobTitle: true,
               yearsOfExperience: true,
               primarySpecialty: { select: { id: true, nameEn: true, nameAr: true } },
+              healthcareType: { select: { slug: true, nameEn: true } },
+              dataflowStatus: true,
               residenceCountry: { select: { id: true, nameEn: true, nameAr: true } },
+              residenceWorldCountry: { select: { nameEn: true } },
               cvId: true,
               photoId: true,
             },
@@ -200,7 +209,7 @@ adminAccountsRouter.get("/", async (req: Request, res: Response) => {
 
         const location =
           acc.role === "DOCTOR"
-            ? (acc.doctorProfile?.residenceCountry?.nameEn ?? "Not specified")
+            ? (acc.doctorProfile?.residenceWorldCountry?.nameEn ?? acc.doctorProfile?.residenceCountry?.nameEn ?? "Not specified")
             : (acc.facility?.city?.nameEn
                 ? `${acc.facility.city.nameEn}, ${acc.facility.country?.nameEn ?? ""}`
                 : acc.facility?.country?.nameEn ?? "Not specified");
@@ -224,6 +233,9 @@ adminAccountsRouter.get("/", async (req: Request, res: Response) => {
             acc.role === "DOCTOR"
               ? {
                   jobTitle: acc.doctorProfile?.jobTitle,
+                  healthcareType: acc.doctorProfile?.healthcareType?.nameEn ?? null,
+                  healthcareTypeSlug: acc.doctorProfile?.healthcareType?.slug ?? null,
+                  dataflowStatus: acc.doctorProfile?.dataflowStatus ?? null,
                   specialty: acc.doctorProfile?.primarySpecialty?.nameEn,
                   yearsOfExperience: acc.doctorProfile?.yearsOfExperience,
                 }
@@ -275,8 +287,17 @@ adminAccountsRouter.get("/:id", async (req: Request, res: Response) => {
         doctorProfile: {
           include: {
             primarySpecialty: true,
+            healthcareType: { select: { slug: true, nameEn: true, nameAr: true } },
+            additionalSpecialties: { select: { id: true, nameEn: true } },
+            preferredCountries: { select: { id: true, nameEn: true } },
+            documents: {
+              orderBy: [{ type: "asc" }, { createdAt: "asc" }],
+              include: { file: { select: { id: true, originalName: true, mimeType: true, sizeBytes: true } } },
+            },
             residenceCountry: true,
             nationality: true,
+            residenceWorldCountry: true,
+            nationalityCountry: true,
             educations: { orderBy: { graduationYear: "desc" } },
             licenses: true,
             experiences: { orderBy: { startDate: "desc" } },
@@ -344,6 +365,28 @@ adminAccountsRouter.get("/:id", async (req: Request, res: Response) => {
       },
     });
 
+    // Hospital plan history (current plan, pending request, earlier plans)
+    const subscriptions = account.facility
+      ? (
+          await prisma.facilitySubscription.findMany({
+            where: { facilityId: account.facility.id },
+            orderBy: { requestedAt: "desc" },
+            take: 10,
+            include: { plan: { select: { slug: true, nameEn: true, maxActiveJobs: true } } },
+          })
+        ).map((s) => ({
+          id: s.id,
+          status: s.status,
+          plan: { slug: s.plan.slug, name: s.plan.nameEn, maxActiveJobs: s.plan.maxActiveJobs },
+          price: { amount: Number(s.priceAmount), currency: s.currencyCode, period: s.billingPeriod },
+          requestedAt: s.requestedAt,
+          activatedAt: s.activatedAt,
+          endsAt: s.endsAt,
+          paymentReference: s.paymentReference,
+          note: s.note,
+        }))
+      : [];
+
     if (account.role === "DOCTOR") {
       await recordAdminIdentityRead({
         actorId: (req as any).adminUser.id,
@@ -379,8 +422,28 @@ adminAccountsRouter.get("/:id", async (req: Request, res: Response) => {
               yearsOfExperience: account.doctorProfile.yearsOfExperience,
               currentPosition: account.doctorProfile.currentPosition,
               specialty: account.doctorProfile.primarySpecialty?.nameEn,
-              residenceCountry: account.doctorProfile.residenceCountry?.nameEn,
-              nationality: account.doctorProfile.nationality?.nameEn,
+              healthcareType: account.doctorProfile.healthcareType
+                ? { slug: account.doctorProfile.healthcareType.slug, name: account.doctorProfile.healthcareType.nameEn }
+                : null,
+              additionalSpecialties: account.doctorProfile.additionalSpecialties.map((sp) => sp.nameEn),
+              preferredCountries: account.doctorProfile.preferredCountries.map((c) => c.nameEn),
+              dataflowStatus: account.doctorProfile.dataflowStatus,
+              documents: account.doctorProfile.documents.map((doc) => ({
+                id: doc.id,
+                type: doc.type,
+                title: doc.title,
+                issuer: doc.issuer,
+                issueDate: doc.issueDate,
+                expiryDate: doc.expiryDate,
+                file: {
+                  id: doc.file.id,
+                  name: doc.file.originalName,
+                  mimeType: doc.file.mimeType,
+                  sizeBytes: doc.file.sizeBytes,
+                },
+              })),
+              residenceCountry: account.doctorProfile.residenceWorldCountry?.nameEn ?? account.doctorProfile.residenceCountry?.nameEn,
+              nationality: account.doctorProfile.nationalityCountry?.nameEn ?? account.doctorProfile.nationality?.nameEn,
               educations: account.doctorProfile.educations,
               licenses: account.doctorProfile.licenses,
               experiences: account.doctorProfile.experiences,
@@ -441,6 +504,7 @@ adminAccountsRouter.get("/:id", async (req: Request, res: Response) => {
                 : null,
             }
           : null,
+        subscriptions,
         auditLogs: auditLogs.map((log) => ({
           id: log.id,
           action: log.action,

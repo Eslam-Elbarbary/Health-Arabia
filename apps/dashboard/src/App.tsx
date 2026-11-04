@@ -23,6 +23,12 @@ import { DirectoryPage, AuditPage } from "./pages/PlatformPages";
 import { ContactDetailPage, ContactSubmissionsPage } from "./pages/ContactPages";
 import { HireRequestDetailPage } from "./pages/HireRequestDetailPage";
 import { ContentPage } from "./pages/ContentPage";
+import { HealthcareDatabasePage } from "./pages/HealthcareDatabasePage";
+import { HealthcareProfilePage } from "./pages/HealthcareProfilePage";
+import { SpecialtiesPage } from "./pages/SpecialtiesPage";
+import { PlansPage } from "./pages/PlansPage";
+import { SubscriptionsPage } from "./pages/SubscriptionsPage";
+import { HealthcareListsPage, HealthcareListDetailPage } from "./pages/HealthcareListsPage";
 import "./dashboard.css";
 
 function DashboardContent() {
@@ -31,6 +37,9 @@ function DashboardContent() {
   const [currentUser, setCurrentUser] = useState<AdminUser | null>(null);
   const [authChecking, setAuthChecking] = useState(true);
   const [pendingCount, setPendingCount] = useState<number>(0);
+  const [pendingHealthcareCount, setPendingHealthcareCount] = useState<number>(0);
+  const [pendingHospitalsCount, setPendingHospitalsCount] = useState<number>(0);
+  const [pendingSubscriptionsCount, setPendingSubscriptionsCount] = useState<number>(0);
   const [pendingChangesCount, setPendingChangesCount] = useState<number>(0);
   const [pendingDoctorChangesCount, setPendingDoctorChangesCount] = useState<number>(0);
   const [pendingJobsCount, setPendingJobsCount] = useState<number>(0);
@@ -68,6 +77,9 @@ function DashboardContent() {
       // Count-only endpoint: no personal data is read and no audit entries are written
       const c = await getBadgeCounts();
       setPendingCount(c.pendingAccounts);
+      setPendingHealthcareCount(c.pendingHealthcare ?? 0);
+      setPendingHospitalsCount(c.pendingHospitals ?? 0);
+      setPendingSubscriptionsCount(c.pendingSubscriptions ?? 0);
       setPendingChangesCount(c.facilityChanges);
       setPendingDoctorChangesCount(c.doctorChanges);
       setPendingJobsCount(c.jobsPending);
@@ -136,6 +148,9 @@ function DashboardContent() {
     <AdminShell
       user={currentUser}
       pendingCount={pendingCount}
+      pendingHealthcareCount={pendingHealthcareCount}
+      pendingHospitalsCount={pendingHospitalsCount}
+      pendingSubscriptionsCount={pendingSubscriptionsCount}
       pendingChangesCount={pendingChangesCount}
       pendingDoctorChangesCount={pendingDoctorChangesCount}
       pendingJobsCount={pendingJobsCount}
@@ -145,11 +160,23 @@ function DashboardContent() {
       deletionOpenCount={deletionOpenCount}
       onLogout={handleLogout}
     >
-      {path === "/accounts/:id" && params.id ? (
+      {(path === "/accounts/:id" || path === "/healthcare-registrations/:id") && params.id ? (
         <AccountDetailPage
           accountId={params.id}
           onActionComplete={handleActionComplete}
         />
+      ) : path === "/healthcare-database/:id" && params.id ? (
+        <HealthcareProfilePage profileId={params.id} />
+      ) : path === "/healthcare-database" ? (
+        <HealthcareDatabasePage />
+      ) : path === "/healthcare-lists/:id" && params.id ? (
+        <HealthcareListDetailPage listId={params.id} />
+      ) : path === "/healthcare-lists" ? (
+        <HealthcareListsPage />
+      ) : path === "/specialties" ? (
+        <SpecialtiesPage />
+      ) : path === "/healthcare-registrations" ? (
+        <ReviewQueuePage scope="healthcare" />
       ) : path === "/facility-changes/:id" && params.id ? (
         <FacilityChangeDetailPage
           requestId={params.id}
@@ -201,10 +228,14 @@ function DashboardContent() {
         <ContactDetailPage submissionId={params.id} onActionComplete={handleActionComplete} />
       ) : path === "/contact-submissions" ? (
         <ContactSubmissionsPage />
+      ) : path === "/plans" ? (
+        <PlansPage onActionComplete={handleActionComplete} />
+      ) : path === "/subscriptions" ? (
+        <SubscriptionsPage onActionComplete={handleActionComplete} />
       ) : path === "/audit" ? (
         <AuditPage />
       ) : (
-        <ReviewQueuePage />
+        <ReviewQueuePage scope="hospitals" />
       )}
 
       {/* Floating Success Notification Toast */}

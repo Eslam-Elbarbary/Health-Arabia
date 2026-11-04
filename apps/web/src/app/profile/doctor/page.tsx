@@ -15,7 +15,9 @@ import {
   Warning2,
 } from "iconsax-react";
 import { SiteHeader } from "@/components/site/SiteHeader";
-import { SimpleAuthFooter } from "@/components/site/SimpleAuthFooter";
+import { PortalError, PortalLoading } from "@/components/portal/PortalStates";
+import { defaultFooterContent, portalHeaderContent } from "@/lib/home-content";
+import { SiteFooter } from "@/components/site/SiteFooter";
 import { DoctorProfileEditModal } from "@/components/pages/DoctorProfileEditModal";
 import styles from "@/components/portal/portal.module.css";
 
@@ -66,7 +68,7 @@ interface DoctorProfileData {
 export default function DoctorProfilePage() {
   const router = useRouter();
   const [profile, setProfile] = useState<DoctorProfileData | null>(null);
-  const [options, setOptions] = useState<{ countries: any[]; specialties: any[] }>({
+  const [options, setOptions] = useState<{ countries: any[]; specialties: any[]; worldCountries?: { isoCode: string; name: string }[] }>({
     countries: [],
     specialties: [],
   });
@@ -121,90 +123,40 @@ export default function DoctorProfilePage() {
     return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
   };
 
-  const headerContent = {
-    nav: [
-      { label: "Home", href: "/" },
-      { label: "About", href: "/about" },
-      { label: "Countries", href: "/countries", hasMenu: true },
-      { label: "Hospitals", href: "/hospitals" },
-      { label: "FAQ’s", href: "/faqs" },
-      { label: "Contact Us", href: "/contact" },
-    ],
-    jobsLink: { label: "Available Jobs", href: "/jobs" },
-    secondaryLink: null,
-    joinMenu: {
-      label: "Join Us",
-      items: [
-        { label: "Join as Healthcare Professional", href: "/login/doctor", icon: "doctor" as const },
-        { label: "Join as Hospital / Clinic", href: "/login/facility", icon: "facility" as const },
-      ],
-    },
-  };
 
   return (
     <div className={styles.portalContainer}>
-      <SiteHeader content={headerContent} activeHref="/profile/doctor" />
+      <SiteHeader content={portalHeaderContent} activeHref="/profile/doctor" />
 
       {loading ? (
-        <div className={styles.loadingStateWrap} style={{ margin: "60px auto", maxWidth: "600px" }}>
-          <div className={styles.spinner} />
-          <p style={{ color: "#5b6e84", fontSize: "15px" }}>Loading your candidate profile...</p>
+        <div className={styles.portalStateWrap}>
+          <PortalLoading label="Loading your candidate profile..." />
         </div>
       ) : error ? (
-        <div className={styles.errorStateWrap} style={{ margin: "60px auto", maxWidth: "600px" }}>
-          <h2 style={{ color: "#0a2647", fontSize: "20px" }}>Unable to load profile</h2>
-          <p style={{ color: "#5b6e84", fontSize: "14px" }}>{error}</p>
-          <button onClick={() => window.location.reload()} className={styles.btnSolidTeal} style={{ marginTop: "12px" }}>
-            Try Again
-          </button>
+        <div className={styles.portalStateWrap}>
+          <PortalError title="Unable to load profile" message={error} />
         </div>
       ) : profile ? (
         <>
+          {(toastMessage || activeChangeRequest?.status === "PENDING" || activeChangeRequest?.status === "REJECTED") && (
+          <div className={`container ${styles.profileNotices}`}>
           {/* Toast Notification */}
           {toastMessage && (
-            <div
-              style={{
-                background: "#f0fdf4",
-                border: "1px solid #bbf7d0",
-                color: "#166534",
-                padding: "14px 20px",
-                borderRadius: "10px",
-                maxWidth: "1200px",
-                margin: "16px auto 0",
-                display: "flex",
-                alignItems: "center",
-                gap: "10px",
-                fontSize: "14px",
-                fontWeight: 500,
-              }}
-            >
-              <TickCircle size={20} color="#16a34a" variant="Bold" />
-              <span>{toastMessage}</span>
+            <div className={`${styles.notice} ${styles.noticeSuccess}`} role="status">
+              <TickCircle size={20} color="currentColor" variant="Bold" />
+              <p className={`${styles.noticeBody} ${styles.noticeText}`}>{toastMessage}</p>
             </div>
           )}
 
           {/* Pending / Rejected Profile Change Status Banners */}
           {activeChangeRequest?.status === "PENDING" && (
-            <div
-              style={{
-                background: "#eff6ff",
-                border: "1px solid #bfdbfe",
-                color: "#1e40af",
-                padding: "16px 20px",
-                borderRadius: "12px",
-                maxWidth: "1200px",
-                margin: "16px auto 0",
-                display: "flex",
-                alignItems: "flex-start",
-                gap: "12px",
-              }}
-            >
-              <InfoCircle size={24} color="#2563eb" variant="Bold" style={{ flexShrink: 0, marginTop: "2px" }} />
-              <div>
-                <strong style={{ fontSize: "15px", display: "block", marginBottom: "4px" }}>
+            <div className={`${styles.notice} ${styles.noticeInfo}`} role="status">
+              <InfoCircle size={24} color="currentColor" variant="Bold" />
+              <div className={styles.noticeBody}>
+                <strong className={styles.noticeTitle}>
                   Profile Changes Under Platform Review
                 </strong>
-                <p style={{ margin: 0, fontSize: "14px", lineHeight: 1.5, color: "#1e3a8a" }}>
+                <p className={styles.noticeText}>
                   You submitted updates to your profile on{" "}
                   {new Date(activeChangeRequest.createdAt).toLocaleDateString("en-US", {
                     month: "short",
@@ -219,45 +171,23 @@ export default function DoctorProfilePage() {
           )}
 
           {activeChangeRequest?.status === "REJECTED" && (
-            <div
-              style={{
-                background: "#fef2f2",
-                border: "1px solid #fecaca",
-                color: "#991b1b",
-                padding: "16px 20px",
-                borderRadius: "12px",
-                maxWidth: "1200px",
-                margin: "16px auto 0",
-                display: "flex",
-                alignItems: "flex-start",
-                gap: "12px",
-              }}
-            >
-              <Warning2 size={24} color="#dc2626" variant="Bold" style={{ flexShrink: 0, marginTop: "2px" }} />
-              <div>
-                <strong style={{ fontSize: "15px", display: "block", marginBottom: "4px" }}>
+            <div className={`${styles.notice} ${styles.noticeDanger}`} role="status">
+              <Warning2 size={24} color="currentColor" variant="Bold" />
+              <div className={styles.noticeBody}>
+                <strong className={styles.noticeTitle}>
                   Recent Profile Change Request Declined
                 </strong>
-                <p style={{ margin: "0 0 6px", fontSize: "14px", lineHeight: 1.5 }}>
+                <p className={styles.noticeText}>
                   Your recent profile changes were reviewed and declined by the platform administration:
                 </p>
-                <div
-                  style={{
-                    background: "#fee2e2",
-                    padding: "8px 12px",
-                    borderRadius: "6px",
-                    fontSize: "13px",
-                    fontWeight: 600,
-                    color: "#7f1d1d",
-                  }}
-                >
-                  &ldquo;{activeChangeRequest.rejectionReason}&rdquo;
-                </div>
-                <p style={{ margin: "6px 0 0", fontSize: "13px", color: "#b91c1c" }}>
+                <div className={styles.noticeQuote}>&ldquo;{activeChangeRequest.rejectionReason}&rdquo;</div>
+                <p className={styles.noticeText}>
                   Your live profile remained completely unchanged. You can click &ldquo;Edit Profile&rdquo; to review your credentials and submit an updated request.
                 </p>
               </div>
             </div>
+          )}
+          </div>
           )}
 
           {/* Top Navy Hero Section matching Figma 430:2811 */}
@@ -266,11 +196,7 @@ export default function DoctorProfilePage() {
               <div className={styles.profileHeroIdentity}>
                 <div className={styles.doctorAvatarWrap}>
                   {profile.photoUrl ? (
-                    <img
-                      src={profile.photoUrl}
-                      alt={profile.fullName}
-                      style={{ width: "100%", height: "100%", objectFit: "cover" }}
-                    />
+                    <img src={profile.photoUrl} alt={profile.fullName} className={styles.avatarImage} />
                   ) : (
                     <span>{getInitials(profile.fullName)}</span>
                   )}
@@ -288,13 +214,13 @@ export default function DoctorProfilePage() {
                   </p>
                   <div className={styles.profileHeroMeta}>
                     {profile.location && (
-                      <div style={{ display: "flex", alignContent: "center", gap: "4px" }}>
+                      <div className={styles.profileHeroMetaItem}>
                         <Location size={16} color="currentColor" variant="Outline" />
                         <span>{profile.location}</span>
                       </div>
                     )}
                     {profile.primarySpecialtyName && (
-                      <div style={{ display: "flex", alignContent: "center", gap: "4px" }}>
+                      <div className={styles.profileHeroMetaItem}>
                         <Teacher size={16} color="currentColor" variant="Outline" />
                         <span>{profile.primarySpecialtyName}</span>
                       </div>
@@ -327,17 +253,17 @@ export default function DoctorProfilePage() {
           </section>
 
           {/* Main 2-Column Profile Content matching Figma 430:2811 */}
-          <main className={styles.portalMain} style={{ paddingTop: "36px" }}>
+          <main className={`${styles.portalMain} ${styles.profileMain}`}>
             <div className={styles.profileSectionsGrid}>
               {/* Left Column */}
-              <div style={{ display: "flex", flexDirection: "column", gap: "24px" }}>
+              <div className={styles.profileColumn} data-reveal-stagger>
                 {/* ABOUT ME Card */}
                 <div className={styles.profileCard}>
                   <h2 className={styles.profileCardHeading}>About Me</h2>
                   {profile.about ? (
                     <p className={styles.profileBodyText}>{profile.about}</p>
                   ) : (
-                    <p style={{ color: "#8e9baa", fontSize: "14px" }}>No professional summary added.</p>
+                    <p className={styles.mutedText}>No professional summary added.</p>
                   )}
                 </div>
 
@@ -345,7 +271,7 @@ export default function DoctorProfilePage() {
                 <div className={styles.profileCard}>
                   <h2 className={styles.profileCardHeading}>Professional Experience</h2>
                   {profile.experiences.length === 0 ? (
-                    <p style={{ color: "#8e9baa", fontSize: "14px" }}>No experience records added.</p>
+                    <p className={styles.mutedText}>No experience records added.</p>
                   ) : (
                     profile.experiences.map((exp) => (
                       <div key={exp.id} className={styles.experienceItem}>
@@ -364,7 +290,7 @@ export default function DoctorProfilePage() {
                 <div className={styles.profileCard}>
                   <h2 className={styles.profileCardHeading}>Education</h2>
                   {profile.educations.length === 0 ? (
-                    <p style={{ color: "#8e9baa", fontSize: "14px" }}>No education credentials listed.</p>
+                    <p className={styles.mutedText}>No education credentials listed.</p>
                   ) : (
                     profile.educations.map((edu) => (
                       <div key={edu.id} className={styles.experienceItem}>
@@ -379,13 +305,13 @@ export default function DoctorProfilePage() {
               </div>
 
               {/* Right Column */}
-              <div style={{ display: "flex", flexDirection: "column", gap: "20px" }}>
+              <div className={styles.profileColumn} data-reveal-stagger>
                 {/* MEDICAL SPECIALTIES Card */}
                 <div className={styles.profileCard}>
                   <h2 className={styles.profileCardHeading}>Medical Specialties</h2>
                   <div className={styles.tagsCloud}>
                     {profile.specialties.length === 0 ? (
-                      <p style={{ color: "#8e9baa", fontSize: "14px" }}>No specialties listed.</p>
+                      <p className={styles.mutedText}>No specialties listed.</p>
                     ) : (
                       profile.specialties.map((spec, idx) => (
                         <span key={idx} className={styles.specialtyPill}>
@@ -400,9 +326,9 @@ export default function DoctorProfilePage() {
                 <div className={styles.profileCard}>
                   <h2 className={styles.profileCardHeading}>Current Position</h2>
                   {profile.currentPosition ? (
-                    <p style={{ fontSize: "16px", fontWeight: 700, color: "#0a2647" }}>{profile.currentPosition}</p>
+                    <p className={styles.currentPositionText}>{profile.currentPosition}</p>
                   ) : (
-                    <p style={{ color: "#8e9baa", fontSize: "14px" }}>No current position added.</p>
+                    <p className={styles.mutedText}>No current position added.</p>
                   )}
                 </div>
 
@@ -410,7 +336,7 @@ export default function DoctorProfilePage() {
                 <div className={styles.profileCard}>
                   <h2 className={styles.profileCardHeading}>Licenses &amp; Certifications</h2>
                   {profile.licenses.length === 0 ? (
-                    <p style={{ color: "#8e9baa", fontSize: "14px" }}>No licenses registered.</p>
+                    <p className={styles.mutedText}>No licenses registered.</p>
                   ) : (
                     profile.licenses.map((lic) => (
                       <div key={lic.id} className={styles.licenseItem}>
@@ -428,7 +354,7 @@ export default function DoctorProfilePage() {
                 <div className={styles.profileCard}>
                   <h2 className={styles.profileCardHeading}>Languages</h2>
                   {profile.languages.length === 0 ? (
-                    <p style={{ color: "#8e9baa", fontSize: "14px" }}>Arabic, English</p>
+                    <p className={styles.mutedText}>Arabic, English</p>
                   ) : (
                     profile.languages.map((lang, idx) => (
                       <div key={idx} className={styles.languageRow}>
@@ -462,7 +388,7 @@ export default function DoctorProfilePage() {
                       </a>
                     </div>
                   ) : (
-                    <p style={{ color: "#8e9baa", fontSize: "14px" }}>No CV currently attached.</p>
+                    <p className={styles.mutedText}>No CV currently attached.</p>
                   )}
                 </div>
               </div>
@@ -485,7 +411,7 @@ export default function DoctorProfilePage() {
         </>
       ) : null}
 
-      <SimpleAuthFooter />
+      <SiteFooter content={defaultFooterContent} />
     </div>
   );
 }

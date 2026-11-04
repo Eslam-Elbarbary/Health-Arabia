@@ -1,5 +1,6 @@
 import { Router } from "express";
 import { prisma } from "../lib/prisma";
+import { publicImageUrl } from "../lib/public-images";
 
 type LocaleCode = "EN" | "AR";
 
@@ -16,8 +17,10 @@ publicCountriesRouter.get("/", async (req, res) => {
 
   const [countries, settings, blocks] = await Promise.all([
     prisma.country.findMany({
-      where: { isActive: true, isGcc: true },
-      orderBy: { sortOrder: "asc" },
+      // The Countries page lists what Admins chose to show; job filters keep their own rules
+      where: { showInDirectory: true },
+      // Equal positions fall back to the English name so the order is always the same
+      orderBy: [{ sortOrder: "asc" }, { nameEn: "asc" }],
       select: {
         id: true,
         slug: true,
@@ -27,7 +30,9 @@ publicCountriesRouter.get("/", async (req, res) => {
         summaryEn: true,
         summaryAr: true,
         isGuidePublished: true,
-        heroImage: { select: { storageKey: true } },
+        heroImage: { select: { id: true, storageKey: true } },
+        _count: { select: { galleryImages: { where: { isPublished: true } } } },
+        galleryImages: { where: { isPublished: true }, orderBy: { sortOrder: "asc" }, take: 3, select: { image: { select: { id: true, storageKey: true } } } },
       },
     }),
     prisma.siteSetting.findMany({ where: { key: { in: ["header", "footer"] } } }),
@@ -52,8 +57,11 @@ publicCountriesRouter.get("/", async (req, res) => {
       isoCode: c.isoCode,
       name: locale === "AR" ? c.nameAr : c.nameEn,
       summary: locale === "AR" ? (c.summaryAr ?? c.summaryEn) : c.summaryEn,
-      heroImageUrl: c.heroImage?.storageKey ?? null,
+      heroImageUrl: publicImageUrl(c.heroImage),
       isGuidePublished: c.isGuidePublished,
+      // Photo gallery summary for the card: how many photos, and the first few for a preview
+      galleryCount: c._count.galleryImages,
+      galleryPreview: c.galleryImages.map((g) => publicImageUrl(g.image)).filter(Boolean),
     })),
   });
 });
@@ -63,9 +71,10 @@ publicCountriesRouter.get("/:slug", async (req, res) => {
   const { slug } = req.params;
 
   const [country, settings] = await Promise.all([
-    // Hidden countries and unpublished guides are not reachable by their address
+    // Countries not listed on the Countries page are not reachable by their address. A listed country
+    // without a published guide shows its overview and a "guide in preparation" message.
     prisma.country.findFirst({
-      where: { slug, isActive: true, isGuidePublished: true },
+      where: { slug, showInDirectory: true },
       select: {
         id: true,
         slug: true,
@@ -75,16 +84,25 @@ publicCountriesRouter.get("/:slug", async (req, res) => {
         summaryEn: true,
         summaryAr: true,
         isGuidePublished: true,
-        heroImage: { select: { storageKey: true } },
+        populationEn: true,
+        populationAr: true,
+        currencyEn: true,
+        currencyAr: true,
+        heroImage: { select: { id: true, storageKey: true } },
         cities: {
           where: { isActive: true },
           orderBy: { sortOrder: "asc" },
           select: { id: true, nameEn: true, nameAr: true },
         },
         guideSections: {
-          where: { locale },
+          where: { locale, isPublished: true },
           orderBy: { sortOrder: "asc" },
           select: { id: true, title: true, body: true, sortOrder: true },
+        },
+        galleryImages: {
+          where: { isPublished: true },
+          orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
+          select: { id: true, captionEn: true, captionAr: true, credit: true, licence: true, sourceUrl: true, width: true, height: true, image: { select: { id: true, storageKey: true } } },
         },
       },
     }),
@@ -109,13 +127,31 @@ publicCountriesRouter.get("/:slug", async (req, res) => {
       isoCode: country.isoCode,
       name: locale === "AR" ? country.nameAr : country.nameEn,
       summary: locale === "AR" ? (country.summaryAr ?? country.summaryEn) : country.summaryEn,
-      heroImageUrl: country.heroImage?.storageKey ?? null,
+      heroImageUrl: publicImageUrl(country.heroImage),
       isGuidePublished: country.isGuidePublished,
+      // Optional facts: only real values entered by an Admin; Arabic falls back to English
+      population: (locale === "AR" ? (country.populationAr ?? country.populationEn) : country.populationEn) ?? null,
+      currency: (locale === "AR" ? (country.currencyAr ?? country.currencyEn) : country.currencyEn) ?? null,
       cities: country.cities.map((city) => ({
         id: city.id,
         name: locale === "AR" ? city.nameAr : city.nameEn,
       })),
-      guideSections: country.guideSections,
+      guideSections: country.isGuidePublished ? country.guideSections : [],
+      // Published gallery photos in the Admin's order, with attribution where a photo is licensed
+      gallery: country.galleryImages.map((g) => {
+        const caption = locale === "AR" ? (g.captionAr ?? g.captionEn) : g.captionEn;
+        return {
+          id: g.id,
+          url: publicImageUrl(g.image),
+          caption,
+          alt: caption ?? (locale === "AR" ? country.nameAr : country.nameEn),
+          credit: g.credit,
+          licence: g.licence,
+          sourceUrl: g.sourceUrl,
+          width: g.width,
+          height: g.height,
+        };
+      }),
     },
   });
 });

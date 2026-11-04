@@ -1,6 +1,18 @@
 import { Router, type Request, type Response } from "express";
 import { prisma } from "../lib/prisma";
 import { generateSessionToken, hashPassword, hashSessionToken, verifyPassword } from "../lib/security";
+import {
+  DATAFLOW_STATUSES,
+  MAX_CERTIFICATES,
+  MAX_DATAFLOW_DOCUMENTS,
+  MAX_LIST_ENTRIES,
+  RegistrationInputError,
+  claimUploadedFile,
+  cleanText,
+  parseDateInput,
+  type DataflowStatusInput,
+} from "../lib/healthcare-registration";
+import { findWorldCountry, legacyCountryIdForIso } from "../lib/world-countries";
 import { loginRateLimiter, registrationRateLimiter, resetLoginRateLimit } from "../lib/rate-limit";
 
 export const authRouter = Router();
@@ -504,7 +516,7 @@ authRouter.post("/logout", async (req: Request, res: Response) => {
 
 // ---------------------------------------------------------------------------
 // POST /api/auth/register/doctor
-// Multi-step doctor registration wizard handler
+// Multi-step healthcare professional registration (all eight Healthcare Types; the account role stays DOCTOR)
 // - mobileE164 is required and unique login identifier
 // - email is optional (if provided, must be unique)
 // - password hashed with Argon2id
@@ -513,16 +525,21 @@ authRouter.post("/logout", async (req: Request, res: Response) => {
 // ---------------------------------------------------------------------------
 authRouter.post("/register/doctor", registrationRateLimiter, async (req: Request, res: Response) => {
   try {
+    const body = req.body ?? {};
     const {
       fullName,
       mobileE164,
       email,
       password,
       dateOfBirth,
+      gender,
+      nationality,
       residenceCountry,
       photoAssetId,
+      healthcareType,
       jobTitle,
       primarySpecialty,
+      additionalSpecialties,
       about,
       yearsOfExperience,
       currentPosition,
@@ -530,46 +547,89 @@ authRouter.post("/register/doctor", registrationRateLimiter, async (req: Request
       educations,
       licenses,
       experiences,
+      certificates,
+      dataflowStatus,
+      dataflowDocuments,
       cvAssetId,
-    } = req.body ?? {};
+    } = body;
 
-    // 1. Validate required fields
+    const fail = (message: string, code: string, field?: string) => {
+      res.status(400).json({ status: "error", message, code, ...(field ? { field } : {}) });
+    };
+
+    // 1. Required fields
     if (!fullName || typeof fullName !== "string" || !fullName.trim()) {
-      res.status(400).json({
-        status: "error",
-        message: "Full name is required as shown in passport.",
-        code: "MISSING_FULL_NAME",
-      });
-      return;
+      return fail("Full name is required as shown in passport.", "MISSING_FULL_NAME", "fullName");
     }
-
     if (!mobileE164 || typeof mobileE164 !== "string" || !mobileE164.trim()) {
-      res.status(400).json({
-        status: "error",
-        message: "Mobile phone number is required as your primary login identifier.",
-        code: "MISSING_PHONE_NUMBER",
-      });
-      return;
+      return fail("Mobile phone number is required as your primary login identifier.", "MISSING_PHONE_NUMBER", "mobileE164");
+    }
+    if (!password || typeof password !== "string" || password.length < 8) {
+      return fail("Password is required and must be at least 8 characters.", "INVALID_PASSWORD", "password");
+    }
+    if (!healthcareType || typeof healthcareType !== "string") {
+      return fail("Please choose your Healthcare Type.", "MISSING_HEALTHCARE_TYPE", "healthcareType");
+    }
+    const typeRecord = await prisma.healthcareType.findFirst({ where: { slug: healthcareType.trim().toLowerCase(), isActive: true } });
+    if (!typeRecord) {
+      return fail("This Healthcare Type is not available.", "INVALID_HEALTHCARE_TYPE", "healthcareType");
     }
 
-    if (!password || typeof password !== "string" || password.length < 8) {
-      res.status(400).json({
-        status: "error",
-        message: "Password is required and must be at least 8 characters.",
-        code: "INVALID_PASSWORD",
+    const validEducations = (Array.isArray(educations) ? educations : []).filter(
+      (e: any) => e && typeof e.degree === "string" && e.degree.trim() && typeof e.institution === "string" && e.institution.trim(),
+    );
+    if (validEducations.length === 0) {
+      return fail("Add at least one qualification (degree and institution).", "MISSING_QUALIFICATION", "educations");
+    }
+
+    // 2. Specialty (separate from Healthcare Type). Required for Doctors, as in the original doctor flow; optional otherwise.
+    const specialtyLookup = async (name: unknown) => {
+      if (typeof name !== "string" || !name.trim()) return null;
+      // Only specialties offered to the chosen Healthcare Type are accepted
+      return prisma.specialty.findFirst({
+        where: {
+          isActive: true,
+          healthcareTypes: { some: { id: typeRecord.id } },
+          OR: [{ slug: name.trim().toLowerCase() }, { nameEn: { equals: name.trim(), mode: "insensitive" } }],
+        },
       });
-      return;
+    };
+    const primarySpecialtyRecord = await specialtyLookup(primarySpecialty);
+    if (typeof primarySpecialty === "string" && primarySpecialty.trim() && !primarySpecialtyRecord) {
+      return fail("This specialty is not available for the selected Healthcare Type.", "INVALID_SPECIALTY", "primarySpecialty");
+    }
+    if (typeRecord.slug === "doctors" && !primarySpecialtyRecord) {
+      return fail("Please choose your medical specialty.", "MISSING_SPECIALTY", "primarySpecialty");
+    }
+    const additionalSpecialtyIds: string[] = [];
+    if (Array.isArray(additionalSpecialties)) {
+      for (const name of additionalSpecialties.slice(0, MAX_LIST_ENTRIES)) {
+        const record = await specialtyLookup(name);
+        if (!record) return fail("One of the additional specialties is not available for the selected Healthcare Type.", "INVALID_SPECIALTY", "additionalSpecialties");
+        if (record.id !== primarySpecialtyRecord?.id && !additionalSpecialtyIds.includes(record.id)) additionalSpecialtyIds.push(record.id);
+      }
+    }
+
+    // 3. DataFlow status
+    const dataflow = dataflowStatus === undefined || dataflowStatus === null || dataflowStatus === "" ? "NOT_STARTED" : dataflowStatus;
+    if (!DATAFLOW_STATUSES.includes(dataflow as DataflowStatusInput)) {
+      return fail("DataFlow status is not valid.", "INVALID_DATAFLOW_STATUS", "dataflowStatus");
+    }
+    const certificateList: any[] = Array.isArray(certificates) ? certificates : [];
+    const dataflowDocumentList: any[] = Array.isArray(dataflowDocuments) ? dataflowDocuments : [];
+    if (certificateList.length > MAX_CERTIFICATES || dataflowDocumentList.length > MAX_DATAFLOW_DOCUMENTS) {
+      return fail("Too many documents attached.", "TOO_MANY_DOCUMENTS", "certificates");
+    }
+    if (gender !== undefined && gender !== null && gender !== "" && gender !== "MALE" && gender !== "FEMALE") {
+      return fail("Gender is not valid.", "INVALID_GENDER", "gender");
     }
 
     // Clean and normalize
     const cleanPhone = mobileE164.trim().replace(/\s+/g, "");
     const cleanEmail = email && typeof email === "string" && email.trim() ? email.trim().toLowerCase() : null;
 
-    // 2. Validate uniqueness of phone
-    const existingUserPhone = await prisma.user.findFirst({
-      where: { mobileE164: cleanPhone },
-    });
-    if (existingUserPhone) {
+    // 4. Uniqueness of the login identifiers
+    if (await prisma.user.findFirst({ where: { mobileE164: cleanPhone } })) {
       res.status(409).json({
         status: "error",
         message: "This mobile phone number is already registered. Please sign in instead.",
@@ -577,94 +637,57 @@ authRouter.post("/register/doctor", registrationRateLimiter, async (req: Request
       });
       return;
     }
-
-    // 3. Validate uniqueness of email if provided
-    if (cleanEmail) {
-      const existingUserEmail = await prisma.user.findFirst({
-        where: { email: cleanEmail },
+    if (cleanEmail && (await prisma.user.findFirst({ where: { email: cleanEmail } }))) {
+      res.status(409).json({
+        status: "error",
+        message: "This email address is already registered. Please sign in instead.",
+        code: "EMAIL_EXISTS",
       });
-      if (existingUserEmail) {
-        res.status(409).json({
-          status: "error",
-          message: "This email address is already registered. Please sign in instead.",
-          code: "EMAIL_EXISTS",
-        });
-        return;
+      return;
+    }
+
+    // 5. Country lookups (residence, nationality, preferred destinations)
+    const countryLookup = async (name: unknown) => {
+      if (typeof name !== "string" || !name.trim()) return null;
+      return prisma.country.findFirst({
+        where: {
+          OR: [
+            { slug: name.toLowerCase().trim().replace(/\s+/g, "-") },
+            { nameEn: { equals: name.trim(), mode: "insensitive" } },
+            { isoCode: name.trim().toUpperCase() },
+          ],
+        },
+      });
+    };
+    // Residence and nationality accept any country (WorldCountry); an unknown value is rejected, never dropped
+    const residenceWorld = await findWorldCountry(residenceCountry);
+    if (typeof residenceCountry === "string" && residenceCountry.trim() && !residenceWorld) {
+      return fail("Country of residence is not valid.", "INVALID_COUNTRY", "residenceCountry");
+    }
+    const nationalityWorld = await findWorldCountry(nationality);
+    if (typeof nationality === "string" && nationality.trim() && !nationalityWorld) {
+      return fail("Nationality is not valid.", "INVALID_COUNTRY", "nationality");
+    }
+    const residenceCountryId = await legacyCountryIdForIso(residenceWorld?.isoCode);
+    const nationalityId = await legacyCountryIdForIso(nationalityWorld?.isoCode);
+    const preferredCountryIds: string[] = [];
+    if (Array.isArray(preferredCountries)) {
+      for (const name of preferredCountries.slice(0, MAX_LIST_ENTRIES)) {
+        const match = await countryLookup(name);
+        if (match && !preferredCountryIds.includes(match.id)) preferredCountryIds.push(match.id);
       }
     }
 
-    // 4. Hash password with Argon2id
+    // 6. Dates (strict: a value that is not a real date is rejected, not dropped)
+    const parsedDob = parseDateInput(dateOfBirth, "Date of birth");
+    if (parsedDob && (parsedDob.getTime() > Date.now() || parsedDob.getUTCFullYear() < 1900)) {
+      return fail("Date of birth is not valid.", "INVALID_DATE", "dateOfBirth");
+    }
+
     const passwordHash = await hashPassword(password);
 
-    // 5. Lookup reference Country for residence if provided
-    let residenceCountryId: string | null = null;
-    if (residenceCountry && typeof residenceCountry === "string") {
-      const countryRecord = await prisma.country.findFirst({
-        where: {
-          OR: [
-            { slug: residenceCountry.toLowerCase().replace(/\s+/g, "-") },
-            { nameEn: { equals: residenceCountry.trim(), mode: "insensitive" } },
-            { isoCode: residenceCountry.trim().toUpperCase() },
-          ],
-        },
-      });
-      if (countryRecord) {
-        residenceCountryId = countryRecord.id;
-      }
-    }
-
-    // 6. Lookup primary Specialty if provided
-    let primarySpecialtyId: string | null = null;
-    if (primarySpecialty && typeof primarySpecialty === "string") {
-      const specRecord = await prisma.specialty.findFirst({
-        where: {
-          OR: [
-            { slug: primarySpecialty.toLowerCase().replace(/\s+/g, "-") },
-            { nameEn: { equals: primarySpecialty.trim(), mode: "insensitive" } },
-          ],
-        },
-      });
-      if (specRecord) {
-        primarySpecialtyId = specRecord.id;
-      }
-    }
-
-    // 7. Parse Date of Birth if provided
-    let parsedDob: Date | null = null;
-    if (dateOfBirth && typeof dateOfBirth === "string") {
-      const dParts = dateOfBirth.split(/[\/\-]/);
-      if (dParts.length === 3) {
-        if (dParts[0].length === 4) {
-          parsedDob = new Date(`${dParts[0]}-${dParts[1]}-${dParts[2]}`);
-        } else {
-          parsedDob = new Date(`${dParts[2]}-${dParts[1]}-${dParts[0]}`);
-        }
-      }
-    }
-
-    // 8. Lookup preferred countries (many-to-many)
-    const preferredCountryIds: string[] = [];
-    if (Array.isArray(preferredCountries) && preferredCountries.length > 0) {
-      for (const cName of preferredCountries) {
-        if (typeof cName === "string") {
-          const match = await prisma.country.findFirst({
-            where: {
-              OR: [
-                { slug: cName.toLowerCase().replace(/\s+/g, "-") },
-                { nameEn: { equals: cName.trim(), mode: "insensitive" } },
-              ],
-            },
-          });
-          if (match && !preferredCountryIds.includes(match.id)) {
-            preferredCountryIds.push(match.id);
-          }
-        }
-      }
-    }
-
-    // 9. Create User and DoctorProfile within transaction
+    // 7. Create the account and profile in one transaction; it starts in PENDING_REVIEW
     const result = await prisma.$transaction(async (tx) => {
-      // Create User with PENDING_REVIEW
       const newUser = await tx.user.create({
         data: {
           mobileE164: cleanPhone,
@@ -677,134 +700,149 @@ authRouter.post("/register/doctor", registrationRateLimiter, async (req: Request
         },
       });
 
-      // Link uploaded photo if provided
-      if (photoAssetId && typeof photoAssetId === "string") {
-        await tx.fileAsset.update({
-          where: { id: photoAssetId },
-          data: { ownerId: newUser.id },
-        }).catch(() => {});
-      }
+      let photoId: string | null = null;
+      if (photoAssetId) photoId = (await claimUploadedFile(tx, photoAssetId, ["PROFILE_PHOTO"], newUser.id, "profile photo")).id;
+      let cvId: string | null = null;
+      if (cvAssetId) cvId = (await claimUploadedFile(tx, cvAssetId, ["CV"], newUser.id, "CV")).id;
 
-      // Link uploaded CV if provided
-      if (cvAssetId && typeof cvAssetId === "string") {
-        await tx.fileAsset.update({
-          where: { id: cvAssetId },
-          data: { ownerId: newUser.id },
-        }).catch(() => {});
-      }
+      const years =
+        typeof yearsOfExperience === "number"
+          ? yearsOfExperience
+          : yearsOfExperience
+            ? parseInt(String(yearsOfExperience), 10) || null
+            : null;
 
-      // Create DoctorProfile
       const newProfile = await tx.doctorProfile.create({
         data: {
           userId: newUser.id,
           fullName: fullName.trim(),
-          dateOfBirth: parsedDob && !isNaN(parsedDob.getTime()) ? parsedDob : null,
+          dateOfBirth: parsedDob,
+          gender: gender === "MALE" || gender === "FEMALE" ? gender : null,
+          nationalityId,
           residenceCountryId,
-          primarySpecialtyId,
-          jobTitle: jobTitle && typeof jobTitle === "string" ? jobTitle.trim() : null,
-          about: about && typeof about === "string" ? about.trim() : null,
-          yearsOfExperience: typeof yearsOfExperience === "number" ? yearsOfExperience : (yearsOfExperience ? parseInt(String(yearsOfExperience), 10) || null : null),
-          currentPosition: currentPosition && typeof currentPosition === "string" ? currentPosition.trim() : null,
-          photoId: photoAssetId || null,
-          cvId: cvAssetId || null,
-          preferredCountries: preferredCountryIds.length > 0
-            ? { connect: preferredCountryIds.map((id) => ({ id })) }
-            : undefined,
+          nationalityIso: nationalityWorld?.isoCode ?? null,
+          residenceIso: residenceWorld?.isoCode ?? null,
+          healthcareTypeId: typeRecord.id,
+          primarySpecialtyId: primarySpecialtyRecord?.id ?? null,
+          jobTitle: cleanText(jobTitle, 200),
+          about: cleanText(about, 4000),
+          yearsOfExperience: years !== null && years >= 0 && years <= 70 ? years : null,
+          currentPosition: cleanText(currentPosition, 200),
+          dataflowStatus: dataflow as DataflowStatusInput,
+          photoId,
+          cvId,
+          preferredCountries: preferredCountryIds.length ? { connect: preferredCountryIds.map((id) => ({ id })) } : undefined,
+          additionalSpecialties: additionalSpecialtyIds.length ? { connect: additionalSpecialtyIds.map((id) => ({ id })) } : undefined,
         },
       });
 
-      // Create Educations
-      if (Array.isArray(educations) && educations.length > 0) {
-        for (let i = 0; i < educations.length; i++) {
-          const edu = educations[i];
-          if (edu && edu.degree && edu.institution) {
-            await tx.doctorEducation.create({
-              data: {
-                doctorId: newProfile.id,
-                degree: String(edu.degree).trim(),
-                institution: String(edu.institution).trim(),
-                graduationYear: edu.graduationYear ? parseInt(String(edu.graduationYear), 10) || null : null,
-                isPrimary: Boolean(edu.isPrimary || i === 0),
-                sortOrder: i,
-              },
-            });
-          }
+      for (let i = 0; i < validEducations.length && i < MAX_LIST_ENTRIES; i++) {
+        const edu = validEducations[i];
+        const graduationYear = edu.graduationYear ? parseInt(String(edu.graduationYear), 10) : NaN;
+        await tx.doctorEducation.create({
+          data: {
+            doctorId: newProfile.id,
+            degree: String(edu.degree).trim().slice(0, 200),
+            institution: String(edu.institution).trim().slice(0, 200),
+            graduationYear: Number.isFinite(graduationYear) ? graduationYear : null,
+            isPrimary: Boolean(edu.isPrimary || i === 0),
+            sortOrder: i,
+          },
+        });
+      }
+
+      const licenseList: any[] = Array.isArray(licenses) ? licenses : [];
+      for (const lic of licenseList.slice(0, MAX_LIST_ENTRIES)) {
+        if (lic && lic.licenseType && lic.registrationNumber && lic.issuingAuthority) {
+          await tx.doctorLicense.create({
+            data: {
+              doctorId: newProfile.id,
+              licenseType: String(lic.licenseType).trim().slice(0, 200),
+              registrationNumber: String(lic.registrationNumber).trim().slice(0, 100),
+              issuingAuthority: String(lic.issuingAuthority).trim().slice(0, 200),
+              expiryDate: parseDateInput(lic.expiryDate, "License expiry date"),
+            },
+          });
         }
       }
 
-      // Create Licenses
-      if (Array.isArray(licenses) && licenses.length > 0) {
-        for (let i = 0; i < licenses.length; i++) {
-          const lic = licenses[i];
-          if (lic && lic.licenseType && lic.registrationNumber && lic.issuingAuthority) {
-            let licExp: Date | null = null;
-            if (lic.expiryDate && typeof lic.expiryDate === "string") {
-              const parts = lic.expiryDate.split(/[\/\-]/);
-              if (parts.length === 3) {
-                licExp = parts[0].length === 4
-                  ? new Date(`${parts[0]}-${parts[1]}-${parts[2]}`)
-                  : new Date(`${parts[2]}-${parts[1]}-${parts[0]}`);
-              }
-            }
-            await tx.doctorLicense.create({
-              data: {
-                doctorId: newProfile.id,
-                licenseType: String(lic.licenseType).trim(),
-                registrationNumber: String(lic.registrationNumber).trim(),
-                issuingAuthority: String(lic.issuingAuthority).trim(),
-                expiryDate: licExp && !isNaN(licExp.getTime()) ? licExp : null,
-              },
-            });
+      const experienceList: any[] = Array.isArray(experiences) ? experiences : [];
+      for (let i = 0; i < experienceList.length && i < MAX_LIST_ENTRIES; i++) {
+        const exp = experienceList[i];
+        if (exp && exp.organization && exp.position) {
+          const start = parseDateInput(exp.startDate, "Experience start date");
+          if (!start) throw new RegistrationInputError("Each work experience needs a start date.", "MISSING_DATE", "experiences");
+          const end = parseDateInput(exp.endDate, "Experience end date");
+          if (end && end.getTime() < start.getTime()) {
+            throw new RegistrationInputError("An experience end date cannot be before its start date.", "INVALID_DATE", "experiences");
           }
+          await tx.doctorExperience.create({
+            data: {
+              doctorId: newProfile.id,
+              organization: String(exp.organization).trim().slice(0, 200),
+              position: String(exp.position).trim().slice(0, 200),
+              startDate: start,
+              endDate: end,
+              responsibilities: cleanText(exp.responsibilities, 2000),
+              sortOrder: i,
+            },
+          });
         }
       }
 
-      // Create Experiences
-      if (Array.isArray(experiences) && experiences.length > 0) {
-        for (let i = 0; i < experiences.length; i++) {
-          const exp = experiences[i];
-          if (exp && exp.organization && exp.position) {
-            let expStart: Date = new Date();
-            if (exp.startDate && typeof exp.startDate === "string") {
-              const parts = exp.startDate.split(/[\/\-]/);
-              if (parts.length === 3) {
-                const parsed = parts[0].length === 4
-                  ? new Date(`${parts[0]}-${parts[1]}-${parts[2]}`)
-                  : new Date(`${parts[2]}-${parts[1]}-${parts[0]}`);
-                if (!isNaN(parsed.getTime())) expStart = parsed;
-              }
-            }
-            let expEnd: Date | null = null;
-            if (exp.endDate && typeof exp.endDate === "string") {
-              const parts = exp.endDate.split(/[\/\-]/);
-              if (parts.length === 3) {
-                const parsed = parts[0].length === 4
-                  ? new Date(`${parts[0]}-${parts[1]}-${parts[2]}`)
-                  : new Date(`${parts[2]}-${parts[1]}-${parts[0]}`);
-                if (!isNaN(parsed.getTime())) expEnd = parsed;
-              }
-            }
-            await tx.doctorExperience.create({
-              data: {
-                doctorId: newProfile.id,
-                organization: String(exp.organization).trim(),
-                position: String(exp.position).trim(),
-                startDate: expStart,
-                endDate: expEnd,
-                responsibilities: exp.responsibilities ? String(exp.responsibilities).trim() : null,
-                sortOrder: i,
-              },
-            });
-          }
-        }
+      // Private certificates and DataFlow documents (each file is claimed once; owner = the new account only)
+      for (const cert of certificateList) {
+        const title = cleanText(cert?.title, 200);
+        if (!title) throw new RegistrationInputError("Each certificate needs a title.", "MISSING_CERTIFICATE_TITLE", "certificates");
+        const file = await claimUploadedFile(tx, cert?.fileAssetId, ["CERTIFICATE"], newUser.id, "certificate");
+        await tx.doctorDocument.create({
+          data: {
+            doctorId: newProfile.id,
+            type: "CERTIFICATE",
+            title,
+            issuer: cleanText(cert?.issuer, 200),
+            issueDate: parseDateInput(cert?.issueDate, "Certificate issue date"),
+            expiryDate: parseDateInput(cert?.expiryDate, "Certificate expiry date"),
+            fileId: file.id,
+          },
+        });
       }
+      for (const doc of dataflowDocumentList) {
+        const file = await claimUploadedFile(tx, doc?.fileAssetId, ["SUPPORTING_DOCUMENT", "CERTIFICATE"], newUser.id, "DataFlow document");
+        await tx.doctorDocument.create({
+          data: {
+            doctorId: newProfile.id,
+            type: "DATAFLOW",
+            title: cleanText(doc?.title, 200) ?? file.originalName.slice(0, 200),
+            issuer: cleanText(doc?.issuer, 200),
+            issueDate: parseDateInput(doc?.issueDate, "DataFlow issue date"),
+            fileId: file.id,
+          },
+        });
+      }
+
+      await tx.auditLog.create({
+        data: {
+          actorId: newUser.id,
+          action: "PROFESSIONAL_REGISTRATION_SUBMITTED",
+          entityType: "User",
+          entityId: newUser.id,
+          metadata: {
+            healthcareType: typeRecord.slug,
+            dataflowStatus: dataflow,
+            certificates: certificateList.length,
+            dataflowDocuments: dataflowDocumentList.length,
+            hasCv: Boolean(cvId),
+          },
+        },
+      });
 
       return { user: newUser, profile: newProfile };
     });
 
     res.status(201).json({
       status: "success",
-      message: "Doctor profile registered successfully and is now pending review.",
+      message: "Healthcare profile registered successfully and is now pending review.",
       user: {
         id: result.user.id,
         mobileE164: result.user.mobileE164,
@@ -812,13 +850,22 @@ authRouter.post("/register/doctor", registrationRateLimiter, async (req: Request
         displayName: result.user.displayName,
         role: result.user.role,
         status: result.user.status,
+        healthcareType: typeRecord.slug,
       },
     });
-  } catch (error) {
+  } catch (error: any) {
+    if (error instanceof RegistrationInputError) {
+      res.status(400).json({ status: "error", message: error.message, code: error.code, ...(error.field ? { field: error.field } : {}) });
+      return;
+    }
+    if (error?.code === "P2002") {
+      res.status(409).json({ status: "error", message: "This mobile number or email is already registered. Please sign in instead.", code: "ACCOUNT_EXISTS" });
+      return;
+    }
     console.error("Doctor registration error:", error);
     res.status(500).json({
       status: "error",
-      message: "An unexpected error occurred during doctor registration. Please try again.",
+      message: "An unexpected error occurred during registration. Please try again.",
     });
   }
 });
@@ -830,6 +877,7 @@ authRouter.post("/register/doctor", registrationRateLimiter, async (req: Request
 authRouter.post("/register/facility", registrationRateLimiter, async (req: Request, res: Response) => {
   try {
     const {
+      planSlug,
       name,
       description,
       cityId,
@@ -966,7 +1014,8 @@ authRouter.post("/register/facility", registrationRateLimiter, async (req: Reque
       const cityRecord = await prisma.city.findFirst({
         where: {
           OR: [
-            { id: targetCityInput },
+            // The id column is a UUID: matching a city name against it made the whole request fail with a 500
+            ...(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(targetCityInput) ? [{ id: targetCityInput }] : []),
             { nameEn: { equals: targetCityInput, mode: "insensitive" } },
             { nameAr: { equals: targetCityInput, mode: "insensitive" } },
           ],
@@ -977,6 +1026,17 @@ authRouter.post("/register/facility", registrationRateLimiter, async (req: Reque
         validCityId = cityRecord.id;
         facilityCountryId = cityRecord.countryId;
       }
+    }
+
+    // Plan: the hospital picks a plan (defaults to the free one). Free plans are active at once; a paid plan waits for the
+    // platform team to confirm payment. The account itself is still reviewed before the hospital can do anything.
+    const chosenPlan =
+      typeof planSlug === "string" && planSlug.trim()
+        ? await prisma.subscriptionPlan.findFirst({ where: { slug: planSlug.trim(), isActive: true } })
+        : await prisma.subscriptionPlan.findFirst({ where: { isActive: true, priceAmount: 0 }, orderBy: { sortOrder: "asc" } });
+    if (!chosenPlan) {
+      res.status(400).json({ status: "error", code: "INVALID_PLAN", message: "Please choose one of the available plans.", field: "planSlug" });
+      return;
     }
 
     // 10. Execute transaction: User (role: FACILITY, status: PENDING_REVIEW) + Facility
@@ -1022,6 +1082,19 @@ authRouter.post("/register/facility", registrationRateLimiter, async (req: Reque
         },
       });
 
+      const isFreePlan = Number(chosenPlan.priceAmount) === 0;
+      await tx.facilitySubscription.create({
+        data: {
+          facilityId: newFacility.id,
+          planId: chosenPlan.id,
+          status: isFreePlan ? "ACTIVE" : "PENDING_ACTIVATION",
+          priceAmount: chosenPlan.priceAmount,
+          currencyCode: chosenPlan.currencyCode,
+          billingPeriod: chosenPlan.billingPeriod,
+          ...(isFreePlan ? { activatedAt: new Date(), startsAt: new Date() } : {}),
+        },
+      });
+
       return { user: newUser, facility: newFacility };
     });
 
@@ -1034,6 +1107,7 @@ authRouter.post("/register/facility", registrationRateLimiter, async (req: Reque
         officerName: result.facility.officerName,
         email: result.user.email,
         status: result.user.status,
+        plan: { slug: chosenPlan.slug, name: chosenPlan.nameEn, isFree: Number(chosenPlan.priceAmount) === 0 },
       },
     });
   } catch (error) {

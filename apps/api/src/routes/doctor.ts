@@ -1,6 +1,7 @@
 import { Router, type Request, type Response, type NextFunction } from "express";
 import { prisma } from "../lib/prisma";
 import { getAuthenticatedUser } from "./auth";
+import { legacyCountryIdForIso, worldCountryOptions } from "../lib/world-countries";
 
 export const doctorRouter = Router();
 
@@ -981,7 +982,14 @@ doctorRouter.get("/profile", async (req: Request, res: Response) => {
           cv: true,
           nationality: true,
           residenceCountry: true,
+          nationalityCountry: true,
+          residenceWorldCountry: true,
           primarySpecialty: true,
+          healthcareType: { select: { slug: true, nameEn: true } },
+          documents: {
+            orderBy: [{ type: "asc" }, { createdAt: "asc" }],
+            include: { file: { select: { id: true, originalName: true, sizeBytes: true } } },
+          },
           additionalSpecialties: true,
           preferredCountries: true,
           educations: { orderBy: { sortOrder: "asc" } },
@@ -998,7 +1006,7 @@ doctorRouter.get("/profile", async (req: Request, res: Response) => {
         },
       }),
       prisma.country.findMany({ where: { isActive: true }, orderBy: { sortOrder: "asc" } }),
-      prisma.specialty.findMany({ where: { isActive: true }, orderBy: { sortOrder: "asc" } }),
+      prisma.specialty.findMany({ where: { isActive: true }, orderBy: { sortOrder: "asc" }, include: { healthcareTypes: { select: { slug: true } } } }),
     ]);
 
     if (!profile) {
@@ -1019,12 +1027,14 @@ doctorRouter.get("/profile", async (req: Request, res: Response) => {
         dateOfBirth: profile.dateOfBirth ? profile.dateOfBirth.toISOString().split("T")[0] : null,
         gender: profile.gender,
         nationalityId: profile.nationalityId,
-        nationalityName: profile.nationality?.nameEn ?? null,
+        nationalityIso: profile.nationalityIso,
+        nationalityName: profile.nationalityCountry?.nameEn ?? profile.nationality?.nameEn ?? null,
         residenceCountryId: profile.residenceCountryId,
-        residenceCountryName: profile.residenceCountry?.nameEn ?? null,
+        residenceIso: profile.residenceIso,
+        residenceCountryName: profile.residenceWorldCountry?.nameEn ?? profile.residenceCountry?.nameEn ?? null,
         mobileE164: profile.user?.mobileE164 ?? "",
         email: profile.user?.email ?? "",
-        location: profile.residenceCountry?.nameEn ?? null,
+        location: profile.residenceWorldCountry?.nameEn ?? profile.residenceCountry?.nameEn ?? null,
         photoAssetId: profile.photoId,
         photoUrl: profile.photo ? `/api/files/${profile.photo.id}/download` : null,
         cv: profile.cv
@@ -1035,6 +1045,20 @@ doctorRouter.get("/profile", async (req: Request, res: Response) => {
               downloadUrl: `/api/files/${profile.cv.id}/download`,
             }
           : null,
+        // Healthcare Type is separate from the medical specialty. Documents are private: only this owner and Admins can open them.
+        healthcareType: profile.healthcareType ? { slug: profile.healthcareType.slug, name: profile.healthcareType.nameEn } : null,
+        dataflowStatus: profile.dataflowStatus,
+        documents: profile.documents.map((doc) => ({
+          id: doc.id,
+          type: doc.type,
+          title: doc.title,
+          issuer: doc.issuer,
+          issueDate: doc.issueDate ? doc.issueDate.toISOString().split("T")[0] : null,
+          expiryDate: doc.expiryDate ? doc.expiryDate.toISOString().split("T")[0] : null,
+          fileName: doc.file.originalName,
+          sizeBytes: doc.file.sizeBytes,
+          downloadUrl: `/api/files/${doc.file.id}/download`,
+        })),
         primarySpecialtyId: profile.primarySpecialtyId,
         primarySpecialtyName: profile.primarySpecialty?.nameEn ?? "",
         specialties: [
@@ -1081,6 +1105,8 @@ doctorRouter.get("/profile", async (req: Request, res: Response) => {
         })),
       },
       options: {
+        // Complete nationality / residence choices (not job destinations)
+        worldCountries: await worldCountryOptions(),
         countries: countries.map((c) => ({
           id: c.id,
           name: c.nameEn,
@@ -1092,6 +1118,8 @@ doctorRouter.get("/profile", async (req: Request, res: Response) => {
           name: s.nameEn,
           nameAr: s.nameAr,
           slug: s.slug,
+          // Healthcare Types the specialty is offered to (the edit form shows the professional's own type only)
+          healthcareTypes: s.healthcareTypes.map((t) => t.slug),
         })),
       },
       activeChangeRequest: latestChangeRequest
@@ -1181,6 +1209,8 @@ const submitDoctorChangeRequest = async (req: Request, res: Response) => {
         cv: true,
         nationality: true,
         residenceCountry: true,
+        nationalityCountry: true,
+        residenceWorldCountry: true,
         primarySpecialty: true,
         additionalSpecialties: true,
         preferredCountries: true,
@@ -1202,6 +1232,8 @@ const submitDoctorChangeRequest = async (req: Request, res: Response) => {
       gender,
       nationalityId,
       residenceCountryId,
+      nationalityIso,
+      residenceIso,
       mobileE164,
       email,
       photoAssetId,
@@ -1237,9 +1269,11 @@ const submitDoctorChangeRequest = async (req: Request, res: Response) => {
       dateOfBirth: doctorProfile.dateOfBirth ? doctorProfile.dateOfBirth.toISOString().split("T")[0] : null,
       gender: doctorProfile.gender,
       nationalityId: doctorProfile.nationalityId,
-      nationalityName: doctorProfile.nationality?.nameEn ?? "—",
+      nationalityIso: doctorProfile.nationalityIso,
+      nationalityName: doctorProfile.nationalityCountry?.nameEn ?? doctorProfile.nationality?.nameEn ?? "—",
       residenceCountryId: doctorProfile.residenceCountryId,
-      residenceCountryName: doctorProfile.residenceCountry?.nameEn ?? "—",
+      residenceIso: doctorProfile.residenceIso,
+      residenceCountryName: doctorProfile.residenceWorldCountry?.nameEn ?? doctorProfile.residenceCountry?.nameEn ?? "—",
       mobileE164: doctorProfile.user.mobileE164,
       email: doctorProfile.user.email,
       photoAssetId: doctorProfile.photoId,
@@ -1310,9 +1344,24 @@ const submitDoctorChangeRequest = async (req: Request, res: Response) => {
       return badRequest("Preferred countries and additional specialties must be lists.");
     }
 
-    const proposedNationalityId = nationalityId === undefined ? currentValues.nationalityId : nationalityId || null;
-    const proposedResidenceId =
-      residenceCountryId === undefined ? currentValues.residenceCountryId : residenceCountryId || null;
+    // Nationality and residence use the complete country list (ISO code). Older clients that still send a destination
+    // country id are mapped to its ISO code.
+    const isoFromLegacyId = async (legacyId: unknown) =>
+      typeof legacyId === "string" && legacyId ? (await prisma.country.findUnique({ where: { id: legacyId }, select: { isoCode: true } }))?.isoCode ?? "?" : null;
+    const proposedNationalityIso: string | null =
+      nationalityIso !== undefined
+        ? nationalityIso || null
+        : nationalityId !== undefined
+        ? await isoFromLegacyId(nationalityId)
+        : currentValues.nationalityIso ?? null;
+    const proposedResidenceIso: string | null =
+      residenceIso !== undefined
+        ? residenceIso || null
+        : residenceCountryId !== undefined
+        ? await isoFromLegacyId(residenceCountryId)
+        : currentValues.residenceIso ?? null;
+    const proposedNationalityId = await legacyCountryIdForIso(proposedNationalityIso);
+    const proposedResidenceId = await legacyCountryIdForIso(proposedResidenceIso);
     const proposedSpecialtyId =
       primarySpecialtyId === undefined ? currentValues.primarySpecialtyId : primarySpecialtyId || null;
     const proposedPhotoId = photoAssetId === undefined ? doctorProfile.photoId : photoAssetId || null;
@@ -1328,14 +1377,14 @@ const submitDoctorChangeRequest = async (req: Request, res: Response) => {
     // Lookup reference display names for proposed values (and confirm they exist)
     const [propNat, propRes, propSpec, propCountries, propSpecs, propPhoto, propCv, mobileOwner, emailOwner] =
       await Promise.all([
-        proposedNationalityId ? prisma.country.findUnique({ where: { id: proposedNationalityId } }) : null,
-        proposedResidenceId ? prisma.country.findUnique({ where: { id: proposedResidenceId } }) : null,
-        proposedSpecialtyId ? prisma.specialty.findUnique({ where: { id: proposedSpecialtyId } }) : null,
+        proposedNationalityIso ? prisma.worldCountry.findUnique({ where: { isoCode: proposedNationalityIso } }) : null,
+        proposedResidenceIso ? prisma.worldCountry.findUnique({ where: { isoCode: proposedResidenceIso } }) : null,
+        proposedSpecialtyId ? prisma.specialty.findUnique({ where: { id: proposedSpecialtyId }, include: { healthcareTypes: { select: { id: true } } } }) : null,
         proposedPreferredCountryIds.length > 0
           ? prisma.country.findMany({ where: { id: { in: proposedPreferredCountryIds } } })
           : [],
         proposedAdditionalSpecialtyIds.length > 0
-          ? prisma.specialty.findMany({ where: { id: { in: proposedAdditionalSpecialtyIds } } })
+          ? prisma.specialty.findMany({ where: { id: { in: proposedAdditionalSpecialtyIds } }, include: { healthcareTypes: { select: { id: true } } } })
           : [],
         proposedPhotoId ? prisma.fileAsset.findUnique({ where: { id: proposedPhotoId } }) : null,
         proposedCvId ? prisma.fileAsset.findUnique({ where: { id: proposedCvId } }) : null,
@@ -1345,7 +1394,7 @@ const submitDoctorChangeRequest = async (req: Request, res: Response) => {
           : null,
       ]);
 
-    if ((proposedNationalityId && !propNat) || (proposedResidenceId && !propRes)) {
+    if ((proposedNationalityIso && !propNat) || (proposedResidenceIso && !propRes)) {
       return badRequest("Selected nationality or country of residence was not found.");
     }
     if (proposedSpecialtyId && !propSpec) return badRequest("Selected primary specialty was not found.");
@@ -1354,6 +1403,15 @@ const submitDoctorChangeRequest = async (req: Request, res: Response) => {
     }
     if (propSpecs.length !== proposedAdditionalSpecialtyIds.length) {
       return badRequest("One or more additional specialties were not found.");
+    }
+    // A newly chosen specialty must be offered to the professional's Healthcare Type (unchanged values are not re-checked)
+    if (doctorProfile.healthcareTypeId) {
+      const typeId = doctorProfile.healthcareTypeId;
+      const primaryChanged = proposedSpecialtyId && proposedSpecialtyId !== currentValues.primarySpecialtyId;
+      const newAdditional = propSpecs.filter((s) => !(currentValues.additionalSpecialtyIds ?? []).includes(s.id));
+      if ((primaryChanged && propSpec && !propSpec.healthcareTypes.some((t) => t.id === typeId)) || newAdditional.some((s) => !s.healthcareTypes.some((t) => t.id === typeId))) {
+        return badRequest("One or more specialties are not offered to your Healthcare Type.", "INVALID_SPECIALTY");
+      }
     }
 
     // Files must be the doctor's own uploads of the right kind (or the currently approved file)
@@ -1436,8 +1494,10 @@ const submitDoctorChangeRequest = async (req: Request, res: Response) => {
       dateOfBirth: proposedDob,
       gender: proposedGender,
       nationalityId: proposedNationalityId,
+      nationalityIso: proposedNationalityIso,
       nationalityName: propNat?.nameEn ?? "—",
       residenceCountryId: proposedResidenceId,
+      residenceIso: proposedResidenceIso,
       residenceCountryName: propRes?.nameEn ?? "—",
       mobileE164: proposedMobile,
       email: proposedEmail,

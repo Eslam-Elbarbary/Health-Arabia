@@ -3099,3 +3099,224 @@ select.applyInput {
   transform: translateY(-2px) scale(0.985);
   transition-duration: 120ms;
 }
+
+/* Country key facts in the hero (Figma 358:1360): icon + label over the value, only when entered */
+.countryFacts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 24px 64px;
+  margin: 28px 0 0;
+}
+
+.countryFact {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.countryFact dt {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 20px;
+  line-height: 1.6;
+  color: var(--blue-100);
+}
+
+.countryFact dt svg {
+  color: var(--green-400);
+}
+
+.countryFact dd {
+  margin: 0;
+  font-size: 24px;
+  line-height: 1.4;
+  color: var(--white);
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 640px) {
+  .countryFacts {
+    gap: 18px;
+  }
+
+  .countryFact dt {
+    font-size: 16px;
+  }
+
+  .countryFact dd {
+    font-size: 18px;
+  }
+}
+
+/* Healthcare registration wizard additions (Phase 4): validation, buttons, lists */
+.stepperButton {
+  appearance: none;
+  background: none;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  min-height: 44px;
+  text-align: left;
+}
+
+.stepperButton:disabled {
+  cursor: default;
+}
+
+.stepperButton:focus-visible,
+.wizardTitle:focus-visible {
+  outline: 2px solid #1b8a8a;
+  outline-offset: 4px;
+  border-radius: 8px;
+}
+
+.wizardErrorBanner {
+  background-color: #fee2e2;
+  color: #991b1b;
+  padding: 12px 16px;
+  border-radius: 12px;
+  margin-bottom: 20px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.wizardFieldError {
+  margin-top: 6px;
+  color: #b91c1c;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.wizardInvalid {
+  border-color: #dc2626 !important;
+}
+
+.wizardHint {
+  color: #8e9baa;
+  font-weight: 400;
+}
+
+.wizardHelp {
+  margin: 6px 0 0;
+  color: #5b6e84;
+  font-size: 13px;
+}
+
+.wizardSectionTitle {
+  margin: 28px 0 4px;
+  font-size: 18px;
+  font-weight: 700;
+  color: #0a2647;
+}
+
+.wizardPasswordToggle {
+  position: absolute;
+  right: 6px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 44px;
+  height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: none;
+  border: none;
+  cursor: pointer;
+  color: #8e9baa;
+}
+
+.wizardRemoveBtn {
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0 12px;
+  color: #e02d3c;
+  background: none;
+  border: none;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.wizardFileButton {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 18px;
+  border: 1px dashed #1b8a8a;
+  border-radius: 12px;
+  background: #f7fbfb;
+  color: #1b8a8a;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.wizardFileButton:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.wizardNextBtn,
+.wizardBackBtn,
+.addLinkBtn,
+.countryPill {
+  min-height: 44px;
+}
+
+.wizardNextBtn:focus-visible,
+.wizardBackBtn:focus-visible,
+.addLinkBtn:focus-visible,
+.countryPill:focus-visible,
+.wizardFileButton:focus-visible,
+.wizardRemoveBtn:focus-visible,
+.wizardPasswordToggle:focus-visible {
+  outline: 2px solid #1b8a8a;
+  outline-offset: 2px;
+}
+
+.wizardLoadState {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 16px;
+  border-radius: 12px;
+  background: #f8fafc;
+  border: 1px solid #e7e9ed;
+  color: #5b6e84;
+  font-size: 14px;
+  margin-bottom: 20px;
+}
+
+@media (max-width: 640px) {
+  .wizardActionsRow {
+    flex-wrap: wrap;
+  }
+
+  .educationItemCard {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+}
+
+/* Countries listing: the arrow after "See Guide" nudges forward when the card is hovered or focused */
+.cardArrow {
+  display: inline-flex;
+  margin-left: 8px;
+  transition: transform var(--duration) var(--ease-out);
+}
+
+.countryCard:hover .cardArrow,
+.countryCard:focus-within .cardArrow {
+  transform: translateX(6px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .countryCard:hover .cardArrow,
+  .countryCard:focus-within .cardArrow {
+    transform: none;
+  }
+}

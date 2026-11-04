@@ -1,0 +1,904 @@
+/* Countries showcase: hero slideshow, gallery, lightbox, scroll-spy guide, listing cards.
+   Motion uses transform and opacity only and is switched off for prefers-reduced-motion. */
+
+/* ------------------------------------------------------------------ */
+/* Country hero slideshow                                              */
+/* ------------------------------------------------------------------ */
+.heroMedia {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+}
+
+.slide {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center;
+  opacity: 0;
+  transform: scale(1.02);
+  transition: opacity 1.6s ease;
+  will-change: opacity, transform;
+}
+
+.slideActive {
+  opacity: 1;
+  z-index: 1;
+  animation: kenburns 14s ease-out forwards;
+}
+
+.slidePrev {
+  opacity: 0;
+  z-index: 0;
+  transform: scale(1.1);
+}
+
+@keyframes kenburns {
+  from {
+    transform: scale(1.02) translate3d(0, 0, 0);
+  }
+  to {
+    transform: scale(1.13) translate3d(-1.2%, -0.8%, 0);
+  }
+}
+
+.heroDots {
+  position: absolute;
+  right: max(24px, calc((100% - 1248px) / 2));
+  bottom: 22px;
+  z-index: 3;
+  display: flex;
+  gap: 8px;
+  pointer-events: none;
+}
+
+.heroDot {
+  width: 28px;
+  height: 3px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.35);
+  overflow: hidden;
+}
+
+.heroDotFill {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: #fff;
+  transform: scaleX(0);
+  transform-origin: left;
+}
+
+.heroDotActive .heroDotFill {
+  animation: dot-fill var(--slide-ms, 7000ms) linear forwards;
+}
+
+.heroDotDone .heroDotFill {
+  transform: scaleX(1);
+}
+
+@keyframes dot-fill {
+  to {
+    transform: scaleX(1);
+  }
+}
+
+/* City chips in the hero */
+.cityChips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 28px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cityChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 18px;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  backdrop-filter: blur(6px);
+  color: #fff;
+  font-size: 15px;
+  font-weight: 700;
+  animation: chip-in 0.7s var(--ease-out) calc(var(--enter-delay, 0s) + 520ms + var(--i, 0) * 70ms) both;
+  transition:
+    transform var(--duration) var(--ease-out),
+    background-color var(--duration) ease;
+}
+
+.cityChip:hover {
+  transform: translateY(-3px);
+  background: rgba(255, 255, 255, 0.22);
+}
+
+@keyframes chip-in {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.94);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* Key facts: gentle pulse of the icon once the hero has entered */
+.factIcon {
+  animation: fact-pop 0.8s var(--ease-out) calc(var(--enter-delay, 0s) + 650ms) both;
+}
+
+@keyframes fact-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.5) rotate(-12deg);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Gallery                                                             */
+/* ------------------------------------------------------------------ */
+.gallerySection {
+  padding: 72px 0 8px;
+  background: var(--white);
+}
+
+.galleryHead {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 24px;
+  margin-bottom: 32px;
+}
+
+.galleryTitle {
+  font-size: 36px;
+  line-height: 44px;
+  font-weight: 400;
+  color: var(--blue-500);
+}
+
+.galleryLead {
+  margin-top: 8px;
+  max-width: 620px;
+  font-size: 16px;
+  line-height: 26px;
+  color: var(--blue-300);
+}
+
+.galleryCount {
+  flex-shrink: 0;
+  padding: 8px 16px;
+  border-radius: 999px;
+  background: var(--green-50);
+  color: var(--green-500);
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-auto-rows: 220px;
+  grid-auto-flow: dense;
+  gap: 16px;
+}
+
+.tile {
+  position: relative;
+  display: block;
+  padding: 0;
+  border: 0;
+  border-radius: 18px;
+  overflow: hidden;
+  background: var(--blue-50);
+  cursor: zoom-in;
+  text-align: left;
+  isolation: isolate;
+  box-shadow: 0 6px 18px rgba(10, 38, 71, 0.08);
+  transition:
+    transform var(--duration) var(--ease-out),
+    box-shadow var(--duration) var(--ease-out);
+}
+
+.tileWide {
+  grid-column: span 2;
+}
+
+.tileTall {
+  grid-row: span 2;
+}
+
+.tileFeature {
+  grid-column: span 2;
+  grid-row: span 2;
+}
+
+.tileImg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transition: transform 0.9s var(--ease-out);
+}
+
+.tileShade {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, rgba(10, 38, 71, 0) 45%, rgba(10, 38, 71, 0.78) 100%);
+  opacity: 0.55;
+  transition: opacity var(--duration) ease;
+}
+
+.tileCaption {
+  position: absolute;
+  inset: auto 0 0 0;
+  padding: 18px 18px 16px;
+  color: #fff;
+  transform: translateY(10px);
+  opacity: 0.0;
+  transition:
+    transform var(--duration) var(--ease-out),
+    opacity var(--duration) ease;
+}
+
+.tileCaptionText {
+  display: block;
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 22px;
+}
+
+.tileCredit {
+  display: block;
+  margin-top: 4px;
+  font-size: 12px;
+  line-height: 16px;
+  color: rgba(255, 255, 255, 0.82);
+}
+
+.tileZoom {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.9);
+  color: var(--blue-500);
+  opacity: 0;
+  transform: scale(0.7);
+  transition:
+    transform var(--duration) var(--ease-out),
+    opacity var(--duration) ease;
+}
+
+.tile:hover,
+.tile:focus-visible {
+  transform: translateY(-4px);
+  box-shadow: 0 20px 44px rgba(10, 38, 71, 0.2);
+}
+
+.tile:hover .tileImg,
+.tile:focus-visible .tileImg {
+  transform: scale(1.08);
+}
+
+.tile:hover .tileShade,
+.tile:focus-visible .tileShade {
+  opacity: 1;
+}
+
+.tile:hover .tileCaption,
+.tile:focus-visible .tileCaption {
+  transform: none;
+  opacity: 1;
+}
+
+.tile:hover .tileZoom,
+.tile:focus-visible .tileZoom {
+  opacity: 1;
+  transform: none;
+}
+
+.tile:focus-visible {
+  outline: 3px solid var(--green-500);
+  outline-offset: 3px;
+}
+
+/* Touch screens have no hover: captions stay visible */
+@media (hover: none) {
+  .tileCaption {
+    transform: none;
+    opacity: 1;
+  }
+
+  .tileShade {
+    opacity: 1;
+  }
+}
+
+.single {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 7;
+  min-height: 260px;
+}
+
+.credits {
+  margin-top: 20px;
+  font-size: 14px;
+  color: var(--blue-300);
+}
+
+.credits summary {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  cursor: pointer;
+  font-weight: 700;
+  color: var(--blue-400);
+}
+
+.credits ul {
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 6px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.credits a {
+  color: var(--green-500);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* ------------------------------------------------------------------ */
+/* Lightbox                                                            */
+/* ------------------------------------------------------------------ */
+.lb {
+  position: fixed;
+  inset: 0;
+  z-index: 3000;
+  display: flex;
+  flex-direction: column;
+  background: rgba(6, 18, 36, 0.94);
+  color: #fff;
+  animation: lb-in 0.26s var(--ease-out) both;
+  touch-action: pan-y;
+}
+
+.lbClosing {
+  animation: lb-out 0.2s ease forwards;
+}
+
+@keyframes lb-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes lb-out {
+  to {
+    opacity: 0;
+  }
+}
+
+.lbTop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 20px;
+}
+
+.lbCounter {
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: rgba(255, 255, 255, 0.8);
+}
+
+.lbBtn {
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.12);
+  color: #fff;
+  cursor: pointer;
+  transition:
+    background-color var(--duration-fast) ease,
+    transform var(--duration-fast) ease;
+}
+
+.lbBtn:hover {
+  background: rgba(255, 255, 255, 0.24);
+}
+
+.lbBtn:active {
+  transform: scale(0.94);
+}
+
+.lbBtn:focus-visible,
+.lbThumb:focus-visible,
+.lbLink:focus-visible {
+  outline: 3px solid #fff;
+  outline-offset: 2px;
+}
+
+.lbStage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  place-items: center;
+  padding: 0 72px;
+}
+
+.lbFigure {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  max-width: 100%;
+  max-height: 100%;
+  min-height: 0;
+}
+
+.lbImg {
+  max-width: 100%;
+  max-height: calc(100vh - 290px);
+  max-height: calc(100dvh - 290px);
+  width: auto;
+  height: auto;
+  border-radius: 10px;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.5);
+  animation: lb-slide-next 0.38s var(--ease-out) both;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+
+.lbPrevDir .lbImg {
+  animation-name: lb-slide-prev;
+}
+
+@keyframes lb-slide-next {
+  from {
+    opacity: 0;
+    transform: translateX(36px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes lb-slide-prev {
+  from {
+    opacity: 0;
+    transform: translateX(-36px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.lbCaption {
+  margin-top: 14px;
+  max-width: 760px;
+  text-align: center;
+}
+
+.lbCaptionText {
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 26px;
+}
+
+.lbAttribution {
+  margin-top: 4px;
+  font-size: 13px;
+  line-height: 20px;
+  color: rgba(255, 255, 255, 0.78);
+}
+
+.lbLink {
+  color: #fff;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.lbNav {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+}
+
+.lbPrev {
+  left: 14px;
+}
+
+.lbNext {
+  right: 14px;
+}
+
+.lbThumbs {
+  display: flex;
+  gap: 8px;
+  justify-content: center;
+  padding: 12px 16px 18px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.lbThumbs::-webkit-scrollbar {
+  display: none;
+}
+
+.lbThumb {
+  flex: 0 0 auto;
+  width: 76px;
+  height: 52px;
+  padding: 0;
+  border: 2px solid transparent;
+  border-radius: 8px;
+  overflow: hidden;
+  background: #0b2442;
+  opacity: 0.55;
+  cursor: pointer;
+  transition:
+    opacity var(--duration-fast) ease,
+    transform var(--duration-fast) ease,
+    border-color var(--duration-fast) ease;
+}
+
+.lbThumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.lbThumb:hover {
+  opacity: 0.9;
+}
+
+.lbThumbActive {
+  opacity: 1;
+  border-color: #fff;
+  transform: translateY(-2px);
+}
+
+/* ------------------------------------------------------------------ */
+/* Guide: scroll-spy navigation, progress line, card accents           */
+/* ------------------------------------------------------------------ */
+.progress {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 3px;
+  background: transparent;
+  overflow: hidden;
+}
+
+.progressFill {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: linear-gradient(90deg, var(--green-500), #49a1a1);
+  transform: scaleX(var(--guide-progress, 0));
+  transform-origin: left;
+}
+
+.navLinkActive {
+  border-color: var(--green-500) !important;
+  background: var(--green-500) !important;
+  color: #fff !important;
+  transform: translateY(-1px);
+}
+
+.guideCard {
+  position: relative;
+  overflow: hidden;
+}
+
+.guideCard::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 4px;
+  background: linear-gradient(180deg, var(--green-500), #49a1a1);
+  transform: scaleY(0);
+  transform-origin: top;
+  transition: transform 0.9s var(--ease-out) 0.15s;
+}
+
+.guideCard:global(.is-revealed)::before,
+:global(html:not([data-reveal-ready])) .guideCard::before {
+  transform: scaleY(1);
+}
+
+.mapFloat {
+  animation: map-float 7s ease-in-out infinite;
+}
+
+@keyframes map-float {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-8px);
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Listing: animated hero background and richer cards                  */
+/* ------------------------------------------------------------------ */
+.aurora {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.blob {
+  position: absolute;
+  width: 46vw;
+  max-width: 640px;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  filter: blur(70px);
+  opacity: 0.45;
+  will-change: transform;
+}
+
+.blobA {
+  top: -30%;
+  left: -8%;
+  background: radial-gradient(circle, rgba(27, 138, 138, 0.9), transparent 68%);
+  animation: drift-a 16s ease-in-out infinite alternate;
+}
+
+.blobB {
+  right: -10%;
+  bottom: -45%;
+  background: radial-gradient(circle, rgba(73, 161, 161, 0.8), transparent 68%);
+  animation: drift-b 20s ease-in-out infinite alternate;
+}
+
+@keyframes drift-a {
+  to {
+    transform: translate3d(18vw, 8%, 0) scale(1.15);
+  }
+}
+
+@keyframes drift-b {
+  to {
+    transform: translate3d(-16vw, -10%, 0) scale(1.2);
+  }
+}
+
+.media {
+  position: absolute;
+  inset: 0;
+  z-index: -2;
+  overflow: hidden;
+}
+
+.mediaImg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transition:
+    transform 1.1s var(--ease-out),
+    opacity 0.9s ease;
+}
+
+.mediaAlt {
+  opacity: 0;
+}
+
+.mediaAltOn {
+  opacity: 1;
+}
+
+.media[data-active="true"] .mediaImg {
+  transform: scale(1.08);
+}
+
+.sheen {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  background: linear-gradient(115deg, transparent 35%, rgba(255, 255, 255, 0.18) 50%, transparent 65%);
+  transform: translateX(-120%);
+  pointer-events: none;
+}
+
+.sheenOn {
+  animation: sheen 1.1s var(--ease-out) both;
+}
+
+@keyframes sheen {
+  to {
+    transform: translateX(120%);
+  }
+}
+
+.photoBadge {
+  position: absolute;
+  top: 18px;
+  left: 18px;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 0 12px;
+  border-radius: 999px;
+  background: rgba(10, 38, 71, 0.55);
+  backdrop-filter: blur(6px);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+/* ------------------------------------------------------------------ */
+/* Responsive                                                          */
+/* ------------------------------------------------------------------ */
+@media (max-width: 1100px) {
+  .grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-auto-rows: 200px;
+  }
+
+  .lbStage {
+    padding: 0 60px;
+  }
+}
+
+@media (max-width: 720px) {
+  .gallerySection {
+    padding-top: 48px;
+  }
+
+  .galleryHead {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 12px;
+  }
+
+  .galleryTitle {
+    font-size: 28px;
+    line-height: 36px;
+  }
+
+  .grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-auto-rows: 150px;
+    gap: 10px;
+  }
+
+  .tileFeature,
+  .tileWide {
+    grid-column: span 2;
+  }
+
+  .tileFeature {
+    grid-row: span 2;
+  }
+
+  .single {
+    aspect-ratio: 4 / 3;
+  }
+
+  .credits ul {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .lbStage {
+    padding: 0 8px;
+  }
+
+  .lbNav {
+    top: auto;
+    bottom: 8px;
+    transform: none;
+  }
+
+  .lbImg {
+    max-height: calc(100dvh - 330px);
+  }
+
+  .lbThumb {
+    width: 64px;
+    height: 44px;
+  }
+
+  .heroDots {
+    right: 16px;
+    bottom: 14px;
+  }
+
+  .cityChip {
+    font-size: 14px;
+    padding: 0 14px;
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Reduced motion: static layout, no zoom, slideshow, parallax, sheen  */
+/* ------------------------------------------------------------------ */
+@media (prefers-reduced-motion: reduce) {
+  .slide,
+  .slideActive,
+  .blob,
+  .mapFloat,
+  .cityChip,
+  .factIcon,
+  .lb,
+  .lbImg,
+  .sheenOn {
+    animation: none !important;
+  }
+
+  .slide {
+    transition: none;
+    transform: none;
+  }
+
+  .tile,
+  .tileImg,
+  .tileCaption,
+  .tileZoom,
+  .mediaImg,
+  .guideCard::before,
+  .heroDotFill {
+    transition: none !important;
+  }
+
+  .tile:hover,
+  .tile:hover .tileImg,
+  .media[data-active="true"] .mediaImg {
+    transform: none;
+  }
+
+  .guideCard::before {
+    transform: scaleY(1);
+  }
+
+  .heroDotFill {
+    animation: none !important;
+  }
+}

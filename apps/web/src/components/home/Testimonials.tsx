@@ -14,6 +14,10 @@ export function Testimonials({
   testimonials: Testimonial[];
 }) {
   const trackRef = useRef<HTMLUListElement>(null);
+  // Gentle autoplay: runs only while the carousel is on screen, never while hovered or focused, and stops for good
+  // as soon as the visitor uses it. Switched off entirely for reduced motion.
+  const paused = useRef(false);
+  const stopped = useRef(false);
   const [edges, setEdges] = useState({ atStart: true, atEnd: false });
 
   // Disable the arrow that has nowhere to go, so the controls reflect the carousel position
@@ -40,8 +44,37 @@ export function Testimonials({
     track.scrollBy({ left: direction * step, behavior: "smooth" });
   };
 
+  useEffect(() => {
+    const track = trackRef.current;
+    if (!track || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    let visible = false;
+    const io = new IntersectionObserver(([entry]) => {
+      visible = entry.isIntersecting;
+    }, { threshold: 0.4 });
+    io.observe(track);
+    const id = window.setInterval(() => {
+      if (!visible || paused.current || stopped.current || document.hidden) return;
+      const atEnd = track.scrollLeft + track.clientWidth >= track.scrollWidth - 2;
+      if (atEnd) track.scrollTo({ left: 0, behavior: "smooth" });
+      else scroll(1);
+    }, 6500);
+    return () => {
+      io.disconnect();
+      window.clearInterval(id);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   return (
-    <section className={styles.testimonials}>
+    <section
+      className={styles.testimonials}
+      onMouseEnter={() => (paused.current = true)}
+      onMouseLeave={() => (paused.current = false)}
+      onFocus={() => (paused.current = true)}
+      onBlur={() => (paused.current = false)}
+      onPointerDown={() => (stopped.current = true)}
+      onKeyDown={() => (stopped.current = true)}
+    >
       <div className="container">
         <SectionHeader
           intro={section.data}
@@ -57,7 +90,7 @@ export function Testimonials({
             </div>
           }
         />
-        <ul ref={trackRef} className={styles.testimonialTrack} data-reveal-stagger onScroll={updateEdges}>
+        <ul ref={trackRef} className={styles.testimonialTrack} data-reveal-stagger="left" onScroll={updateEdges}>
           {testimonials.map((item) => (
             <li key={item.id} className={styles.testimonialCard}>
               <blockquote className={styles.testimonialQuote}>&ldquo;{item.quote}&rdquo;</blockquote>

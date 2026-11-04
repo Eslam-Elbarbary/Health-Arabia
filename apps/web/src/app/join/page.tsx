@@ -40,14 +40,16 @@ export default async function JoinStartNowPage() {
         <div className={styles.startNowContainer}>
           {/* Header block: Title & Subtitle matching Figma 375:1460 */}
           <div className={styles.startNowHeaderBlock}>
-            <h1 className={styles.startNowTitle}>Join Health Arabia</h1>
+            <h1 className={styles.startNowTitle} data-split>
+              Join Health Arabia
+            </h1>
             <p className={styles.startNowSubtitle}>
               Select how you would like to proceed on the GCC region&apos;s premier specialist healthcare career &amp; recruitment platform.
             </p>
           </div>
 
           {/* Cards Grid matching Figma 375:1624 */}
-          <div className={styles.startNowCardsGrid}>
+          <div className={styles.startNowCardsGrid} data-reveal-stagger="scale">
             {/* Card 1: Healthcare Professional (Candidate Portal) */}
             <div className={styles.startNowCard}>
               <div className={styles.startNowCardTop}>

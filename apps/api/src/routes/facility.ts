@@ -1,5 +1,6 @@
 import { Router, type Request, type Response, type NextFunction } from "express";
 import { prisma } from "../lib/prisma";
+import { checkCanPostJob } from "../lib/plans";
 import { getAuthenticatedUser } from "./auth";
 
 export const facilityRouter = Router();
@@ -689,6 +690,8 @@ facilityRouter.get("/candidates/:applicationId/revealed-profile", async (req: Re
             user: { select: { email: true, mobileE164: true } },
             nationality: true,
             residenceCountry: true,
+            nationalityCountry: true,
+            residenceWorldCountry: true,
             primarySpecialty: true,
             additionalSpecialties: true,
             educations: { orderBy: { sortOrder: "asc" } },
@@ -776,8 +779,8 @@ facilityRouter.get("/candidates/:applicationId/revealed-profile", async (req: Re
         phone: doctor.user.mobileE164,
         dateOfBirth: doctor.dateOfBirth,
         gender: doctor.gender,
-        nationality: doctor.nationality?.nameEn || null,
-        currentLocation: doctor.residenceCountry?.nameEn || submission?.currentLocation || null,
+        nationality: doctor.nationalityCountry?.nameEn || doctor.nationality?.nameEn || null,
+        currentLocation: doctor.residenceWorldCountry?.nameEn || doctor.residenceCountry?.nameEn || submission?.currentLocation || null,
         currentJobTitle: doctor.jobTitle || application.anonymousJobTitle,
         yearsOfExperience: doctor.yearsOfExperience || application.anonymousYearsOfExperience,
         about: doctor.about,
@@ -935,6 +938,13 @@ facilityRouter.post("/jobs", async (req: Request, res: Response) => {
 
     if (!facility) {
       res.status(404).json({ status: "error", message: "Facility record not found." });
+      return;
+    }
+
+    // Plan: a hospital posts jobs under an active plan, within the plan's open-job limit
+    const planCheck = await checkCanPostJob(facility.id);
+    if (!planCheck.ok) {
+      res.status(403).json({ status: "error", code: planCheck.code, message: planCheck.message });
       return;
     }
 

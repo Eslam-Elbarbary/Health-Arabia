@@ -219,6 +219,21 @@ async function serveFileAsset(req: Request, res: Response) {
         });
         return;
       }
+
+      // Every platform-admin read of someone else's private document is audited (record references only)
+      if (user.role === "PLATFORM_ADMIN" && fileData.asset.ownerId !== user.id) {
+        await prisma.auditLog
+          .create({
+            data: {
+              actorId: user.id,
+              action: "ADMIN_VIEWED_PRIVATE_DOCUMENT",
+              entityType: "FileAsset",
+              entityId: fileData.asset.id,
+              metadata: { kind: fileData.asset.kind, ownerId: fileData.asset.ownerId },
+            },
+          })
+          .catch((error) => console.error("Failed to record admin document access:", error));
+      }
     }
 
     // Never let an unexpected stored type (e.g. text/html) execute from the API origin

@@ -261,7 +261,7 @@ export function ApplicationsQueuePage() {
                         <button type="button" className="btnReviewAction" onClick={() => navigate(`/applications/${a.id}`)}>
                           Details
                         </button>
-                        <button type="button" className="btnReviewAction" onClick={() => navigate(`/accounts/${a.doctor.accountId}`)}>
+                        <button type="button" className="btnReviewAction" onClick={() => navigate(`/healthcare-registrations/${a.doctor.accountId}`)}>
                           Doctor
                         </button>
                         <button type="button" className="btnReviewAction" onClick={() => navigate(`/jobs/${a.job.id}`)}>

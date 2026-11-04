@@ -79,9 +79,23 @@ export function ThreePartyChatModal({
     return () => clearInterval(interval);
   }, [conversationId]);
 
+  // Scroll to the newest message only when one arrives. Polling returns a new array every 4s, so
+  // keying on the array itself pulled readers back to the bottom while they read older messages.
+  const lastMessageKey = conversation?.messages.length
+    ? `${conversation.messages.length}:${conversation.messages[conversation.messages.length - 1].id}`
+    : "";
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [conversation?.messages]);
+    if (lastMessageKey) messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [lastMessageKey]);
+
+  // Escape closes the dialog
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") onClose();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [onClose]);
 
   const handleSendMessage = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -112,7 +126,9 @@ export function ThreePartyChatModal({
 
   const getRoleBadge = (role: string) => {
     switch (role) {
+      // Messages carry the sender's account role, so platform staff arrive as PLATFORM_ADMIN
       case "PLATFORM":
+      case "PLATFORM_ADMIN":
         return {
           bg: "#e8f3f3",
           color: "#1b8a8a",
@@ -153,11 +169,13 @@ export function ThreePartyChatModal({
       onClick={onClose}
     >
       <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="three-party-chat-title"
         style={{
           width: "100%",
           maxWidth: "760px",
-          height: "85vh",
-          maxHeight: "800px",
+          height: "min(85dvh, 800px)",
           backgroundColor: "#ffffff",
           borderRadius: "20px",
           boxShadow: "0 20px 40px rgba(0,0,0,0.2)",
@@ -195,7 +213,7 @@ export function ThreePartyChatModal({
                 <Messages1 size={20} color="#1b8a8a" variant="Bold" />
               </div>
               <div>
-                <h3 style={{ margin: 0, fontSize: "16px", fontWeight: 700, color: "#0a2647" }}>
+                <h3 id="three-party-chat-title" style={{ margin: 0, fontSize: "16px", fontWeight: 700, color: "#0a2647" }}>
                   {conversation?.job ? conversation.job.title : "Three-Party Coordination"}
                 </h3>
                 <span style={{ fontSize: "12px", color: "#5b6e84" }}>
@@ -237,6 +255,7 @@ export function ThreePartyChatModal({
             <button
               type="button"
               onClick={onClose}
+              aria-label="Close conversation"
               style={{
                 background: "none",
                 border: "none",

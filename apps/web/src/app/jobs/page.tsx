@@ -59,7 +59,9 @@ export default async function AvailableJobsPage(props: PageProps) {
           <img src={heroBg} alt="" className={styles.pageHeroBgImg} aria-hidden="true" />
           <div className={styles.pageHeroOverlay} />
           <div className={`container ${styles.pageHeroContent}`}>
-            <h1 className={styles.pageHeroTitle}>{content.hero?.title || "Find Your Career Opportunity"}</h1>
+            <h1 className={styles.pageHeroTitle} data-split>
+              {content.hero?.title || "Find Your Career Opportunity"}
+            </h1>
             <p className={styles.pageHeroBody}>
               {content.hero?.body ||
                 "HealthArabia partners directly with premium government, military, and private entities across Saudi Arabia and the GCC region to source high-caliber candidates."}
@@ -132,7 +134,7 @@ export default async function AvailableJobsPage(props: PageProps) {
                   </p>
                 </div>
               ) : (
-                <div className={styles.jobsFeed} data-reveal-stagger>
+                <div className={styles.jobsFeed} data-reveal-stagger="blur">
                   {content.jobs.map((job) => (
                     <PublicJobCard key={job.id} job={job} />
                   ))}

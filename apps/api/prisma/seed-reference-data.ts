@@ -537,3 +537,15 @@ export const cities = [
   { countrySlug: "united-arab-emirates", nameEn: "Abu Dhabi", nameAr: "أبو ظبي", sortOrder: 0 },
   { countrySlug: "united-arab-emirates", nameEn: "Dubai", nameAr: "دبي", sortOrder: 1 },
 ];
+
+// The eight Healthcare Types from the client brief. Arabic names are intentionally absent until approved by the client.
+export const healthcareTypes = [
+  { slug: "doctors", nameEn: "Doctors", sortOrder: 0 },
+  { slug: "nurses", nameEn: "Nurses", sortOrder: 1 },
+  { slug: "physiotherapy", nameEn: "Physiotherapy", sortOrder: 2 },
+  { slug: "dentistry", nameEn: "Dentistry", sortOrder: 3 },
+  { slug: "laboratories", nameEn: "Laboratories", sortOrder: 4 },
+  { slug: "radiology-technicians", nameEn: "Radiology Technicians", sortOrder: 5 },
+  { slug: "pharmacy-technicians", nameEn: "Pharmacy Technicians", sortOrder: 6 },
+  { slug: "pharmacists", nameEn: "Pharmacists", sortOrder: 7 },
+];

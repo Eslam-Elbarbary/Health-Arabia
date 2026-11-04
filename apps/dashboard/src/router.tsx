@@ -21,6 +21,24 @@ function matchRoute(currentPath: string): { path: string; params: Record<string,
     return { path: "/accounts/:id", params: { id: accountMatch[1] } };
   }
 
+  // Healthcare registrations: /healthcare-registrations and /healthcare-registrations/:id
+  const healthcareMatch = currentPath.match(/^\/healthcare-registrations\/([a-zA-Z0-9_-]+)\/?$/);
+  if (healthcareMatch) {
+    return { path: "/healthcare-registrations/:id", params: { id: healthcareMatch[1] } };
+  }
+  if (currentPath === "/healthcare-registrations" || currentPath === "/healthcare-registrations/") {
+    return { path: "/healthcare-registrations", params: {} };
+  }
+
+  // Healthcare database and lists
+  const hcProfileMatch = currentPath.match(/^\/healthcare-database\/([a-zA-Z0-9_-]+)\/?$/);
+  if (hcProfileMatch) return { path: "/healthcare-database/:id", params: { id: hcProfileMatch[1] } };
+  if (currentPath === "/healthcare-database" || currentPath === "/healthcare-database/") return { path: "/healthcare-database", params: {} };
+  if (currentPath === "/specialties" || currentPath === "/specialties/") return { path: "/specialties", params: {} };
+  const hcListMatch = currentPath.match(/^\/healthcare-lists\/([a-zA-Z0-9_-]+)\/?$/);
+  if (hcListMatch) return { path: "/healthcare-lists/:id", params: { id: hcListMatch[1] } };
+  if (currentPath === "/healthcare-lists" || currentPath === "/healthcare-lists/") return { path: "/healthcare-lists", params: {} };
+
   // Check /facility-changes/:id
   const changeMatch = currentPath.match(/^\/facility-changes\/([a-zA-Z0-9_-]+)\/?$/);
   if (changeMatch) {

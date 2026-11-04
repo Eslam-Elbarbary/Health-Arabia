@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { CountryContentRow, ListRow } from "../types";
-import { createCountry, getContentLists, getCountryContent } from "../api";
+import { createCountry, getContentLists, getCountryContent, getCountryGallery } from "../api";
+import { CountrySetupChecklist, setupItems, setupProgress } from "../components/CountrySetupChecklist";
 import { useRouter } from "../router";
 import { ContentProvider, Field, SaveBar, Toggle, WEB_URL, useContentCtx, useEditor } from "../components/contentUi";
 import { CountryEditor, ListSection } from "./ContentPage";
@@ -33,7 +34,7 @@ export function CountriesListPage() {
       <div className="pageHeaderSection" style={{ flexWrap: "wrap", gap: 12 }}>
         <div>
           <h1 className="pageHeaderTitle">Countries</h1>
-          <p className="pageHeaderSubtitle">The countries offered on the website and in registration and job forms. Countries are never deleted: hide one to take it off the website and turn it back on at any time.</p>
+          <p className="pageHeaderSubtitle">The countries on the public Countries page and in registration, job forms and job search. These are set separately. Countries are never deleted: hide one and turn it back on at any time.</p>
         </div>
         <button type="button" className="btnApproveAction" onClick={() => navigate("/countries/new")}>Add country</button>
       </div>
@@ -53,20 +54,27 @@ export function CountriesListPage() {
         ) : rows ? (
           <div className="tableResponsiveWrap">
             <table className="queueTable">
-              <thead><tr><th>Country</th><th>On the website</th><th>Cities</th><th>Guide sections</th><th>Used by</th><th /></tr></thead>
+              <thead><tr><th>Country</th><th>Countries page</th><th>Forms and job search</th><th>Cities</th><th>Guide sections</th><th>Setup</th><th>Used by</th><th /></tr></thead>
               <tbody>
                 {shown.map((c) => (
                   <tr key={c.id}>
                     <td><div className="facilityNameCell"><strong>{c.nameEn}</strong><span dir="rtl" style={{ fontSize: 13 }}>{c.nameAr}</span><span className="subRefId">{c.isoCode} · /{c.slug}</span></div></td>
                     <td>
                       <div style={{ display: "flex", flexDirection: "column", gap: 4, alignItems: "flex-start" }}>
+                        <span className={`statusPill ${c.showInDirectory ? "badgeApproved" : "badgeDraft"}`}>{c.showInDirectory ? "Listed" : "Not listed"}</span>
+                        {c.showInDirectory && <span className="subRefId">{c.isGuidePublished ? "Guide shown" : "Guide in preparation"}</span>}
+                        <span className="subRefId">{c.heroImage ? "Has image" : "No image (branded background)"}</span>
+                      </div>
+                    </td>
+                    <td>
+                      <div style={{ display: "flex", flexDirection: "column", gap: 4, alignItems: "flex-start" }}>
                         <span className={`statusPill ${c.isActive ? "badgeApproved" : "badgeDraft"}`}>{c.isActive ? "Available" : "Hidden"}</span>
-                        {c.isActive && <span className="subRefId">{c.isGcc ? "In the GCC destinations list" : "Forms only (not in the GCC list)"}</span>}
-                        {c.isActive && <span className="subRefId">{c.isGuidePublished ? "Guide shown" : "Guide not shown"}</span>}
+                        {c.isActive && <span className="subRefId">{c.isGcc ? "GCC destination (in job search)" : "Forms only (not in job search)"}</span>}
                       </div>
                     </td>
                     <td>{c.cities?.length ?? 0}</td>
                     <td>{c.sections.length}</td>
+                    <td>{(() => { const p = setupProgress(setupItems(c)); return <span className={`statusPill ${p.done === p.total ? "statusPill-approved" : "statusPill-pending"}`} title="Overview, image, key facts, guide sections, cities, guide published, listed">Setup {p.done}/{p.total}</span>; })()}</td>
                     <td><span style={{ fontSize: 13, color: "#5b6e84" }}>{c.usedBy ? `${c.usedBy.jobs} job${c.usedBy.jobs === 1 ? "" : "s"}, ${c.usedBy.hospitals} hospital${c.usedBy.hospitals === 1 ? "" : "s"}` : ""}</span></td>
                     <td><button type="button" className="btnReviewAction" onClick={() => navigate(`/countries/${c.id}`)}>Manage</button></td>
                   </tr>
@@ -107,7 +115,7 @@ function CreateForm({ onActionComplete }: { onActionComplete: (m: string) => voi
     },
   });
   useEffect(() => {
-    if (createdId && !ed.dirty) navigate(`/countries/${createdId}`);
+    if (createdId && !ed.dirty) navigate(`/countries/${createdId}?new=1`);
   }, [createdId, ed.dirty]);
 
   const d = ed.draft;
@@ -121,7 +129,7 @@ function CreateForm({ onActionComplete }: { onActionComplete: (m: string) => voi
   return (
     <div className="reviewQueuePage">
       <div className="detailTopNav"><button type="button" className="backToQueueLink" onClick={back}>← Back to countries</button></div>
-      <div className="pageHeaderSection"><div><h1 className="pageHeaderTitle">Add country</h1><p className="pageHeaderSubtitle">Fill in the details below. The new country starts hidden: it appears on the website only after you make it available and show its guide.</p></div></div>
+      <div className="pageHeaderSection"><div><h1 className="pageHeaderTitle">Add country</h1><p className="pageHeaderSubtitle">Fill in the details below. The new country starts hidden: after adding it, choose whether to list it on the Countries page, show its guide, and make it available in forms and job search.</p></div></div>
       <div className="contentCard">
         <div className="cmsForm">
           <section className="cmsGroup">
@@ -151,7 +159,7 @@ function CreateForm({ onActionComplete }: { onActionComplete: (m: string) => voi
           </section>
           <section className="cmsGroup">
             <h4 className="cmsGroupTitle">Where it is used</h4>
-            <Toggle checked={d.isGcc} onChange={(v) => set({ isGcc: v })} label="Include in the GCC destinations list" help="The public Countries page and the job search list GCC countries only. Other available countries still appear in registration and job forms." />
+            <Toggle checked={d.isGcc} onChange={(v) => set({ isGcc: v })} label="GCC destination" help="Available GCC destinations appear in job search and the Request Medical Staff form. Listing on the public Countries page is set separately after the country is added." />
           </section>
           <SaveBar dirty={ed.dirty} saving={ed.saving} error={ed.error} onSave={ed.submit} onDiscard={ed.discard} saveLabel="Add country" fieldNames={["nameEn", "nameAr", "isoCode", "slug", "summaryEn", "summaryAr"]} />
         </div>
@@ -172,10 +180,12 @@ export function CountryCreatePage({ onActionComplete }: { onActionComplete: (m: 
 // Country page: details, guide sections and its cities in one place
 // ---------------------------------------------------------------------------
 function DetailInner({ countryId }: { countryId: string }) {
-  const { navigate } = useRouter();
+  const { navigate, search } = useRouter();
+  const justAdded = new URLSearchParams(search).get("new") === "1";
   const { hasUnsaved, confirm } = useContentCtx();
   const [country, setCountry] = useState<CountryContentRow | null>(null);
   const [cities, setCities] = useState<ListRow[]>([]);
+  const [photos, setPhotos] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const load = () =>
@@ -188,6 +198,8 @@ function DetailInner({ countryId }: { countryId: string }) {
       })
       .catch((e) => setError(e.message));
   useEffect(() => { load(); }, [countryId]);
+  // Photo count for the setup checklist (the countries list payload does not carry it)
+  useEffect(() => { getCountryGallery(countryId).then((r) => setPhotos(r.data.length)).catch(() => setPhotos(null)); }, [countryId, country?.id]);
 
   const back = async () => {
     if (hasUnsaved() && !(await confirm({ title: "Leave without saving?", message: "You have unsaved changes. They will be lost if you leave now.", confirmLabel: "Leave without saving", danger: true }))) return;
@@ -196,7 +208,7 @@ function DetailInner({ countryId }: { countryId: string }) {
 
   if (error) return (<div className="reviewQueuePage"><div className="actionErrorBanner" role="alert">{error}</div><button type="button" className="secondaryButton" onClick={() => navigate("/countries")}>Back to countries</button></div>);
   if (!country) return <div className="reviewQueuePage"><Loading text="Loading country..." /></div>;
-  const live = country.isActive && country.isGuidePublished;
+  const listed = country.showInDirectory;
 
   return (
     <div className="reviewQueuePage">
@@ -204,12 +216,14 @@ function DetailInner({ countryId }: { countryId: string }) {
       <div className="pageHeaderSection" style={{ flexWrap: "wrap", gap: 12 }}>
         <div>
           <h1 className="pageHeaderTitle">{country.nameEn}</h1>
-          <p className="pageHeaderSubtitle">{country.isoCode} · {country.isActive ? "Available on the website" : "Hidden from the website"}{live ? "" : country.isActive ? " · Guide not shown" : ""}</p>
+          <p className="pageHeaderSubtitle">{country.isoCode} · {listed ? "Listed on the Countries page" : "Not listed on the Countries page"}{listed && !country.isGuidePublished ? " (guide in preparation)" : ""} · {country.isActive ? "Available in forms and job search" : "Hidden from forms and job search"}</p>
         </div>
-        {live && country.isGcc && <a className="btnReviewAction" href={`${WEB_URL}/countries/${country.slug}`} target="_blank" rel="noopener noreferrer">View on the website</a>}
+        {listed && <a className="btnReviewAction" href={`${WEB_URL}/countries/${country.slug}`} target="_blank" rel="noopener noreferrer">View on the website</a>}
       </div>
-      <CountryEditor c={country} onChanged={load} defaultOpen />
-      <ListSection list="cities" title={`Cities in ${country.nameEn}`} help="Cities offered in job and registration forms for this country. Add a city with its English and Arabic names." rows={cities} countries={[{ id: country.id, nameEn: country.nameEn }]} onCreated={load} />
+      {justAdded && <div className="noticeBanner" role="status">Country added. Add guide sections and cities so the country page is complete.</div>}
+      <CountrySetupChecklist country={{ ...country, cities: cities.map((c) => ({ id: c.id, nameEn: c.nameEn, nameAr: c.nameAr, isActive: c.isActive, sortOrder: c.sortOrder })) }} cities={cities.length} photos={photos} />
+      <CountryEditor c={country} onChanged={() => { load(); }} defaultOpen />
+      <div id="country-cities"><ListSection list="cities" title={`Cities in ${country.nameEn}`} help="Cities offered in job and registration forms for this country. Add a city with its English and Arabic names." rows={cities} countries={[{ id: country.id, nameEn: country.nameEn }]} onCreated={load} /></div>
     </div>
   );
 }

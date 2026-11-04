@@ -18,8 +18,12 @@ import {
   hospitalsBlocks,
   jobsBlocks,
   salaryPeriods,
+  healthcareTypes,
   specialties,
 } from "./seed-reference-data";
+import { worldCountries } from "./world-countries";
+import { specialtySeeds } from "./healthcare-specialties";
+import { seedCountryContent, seedCountryGallery } from "./seed-countries";
 
 const prisma = new PrismaClient({
   adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL ?? "" }),
@@ -392,8 +396,45 @@ async function main() {
     await prisma.specialty.upsert({
       where: { slug: sp.slug },
       update: { nameEn: sp.nameEn, nameAr: sp.nameAr, sortOrder: sp.sortOrder, isActive: true },
-      create: { slug: sp.slug, nameEn: sp.nameEn, nameAr: sp.nameAr, sortOrder: sp.sortOrder, isActive: true },
+      create: { slug: sp.slug, nameEn: sp.nameEn, nameAr: sp.nameAr, sortOrder: sp.sortOrder, isActive: true, healthcareTypes: { connectOrCreate: { where: { slug: "doctors" }, create: { slug: "doctors", nameEn: "Doctors", sortOrder: 0 } } } },
     });
+  }
+
+  // Nationality / residence countries (ISO 3166-1; create-only, separate from job-destination countries)
+  const worldResult = await prisma.worldCountry.createMany({ data: worldCountries, skipDuplicates: true });
+  void worldResult;
+
+  // Country guide content and photo gallery (create-only; never overwrites an Admin's edits)
+  const countryContentResult = await seedCountryContent(prisma);
+  const galleryResult = await seedCountryGallery(prisma);
+  void countryContentResult;
+  void galleryResult;
+
+  // Healthcare Types (create-only: never overwrites names an Admin has changed)
+  for (const ht of healthcareTypes) {
+    await prisma.healthcareType.upsert({
+      where: { slug: ht.slug },
+      update: {},
+      create: { slug: ht.slug, nameEn: ht.nameEn, sortOrder: ht.sortOrder, isActive: true },
+    });
+  }
+
+  // Specialties per Healthcare Type (create-only: a specialty that already exists is never changed or re-linked,
+  // so an Admin's edits and type assignments are kept)
+  for (const sp of specialtySeeds) {
+    const found = await prisma.specialty.findUnique({ where: { slug: sp.slug } });
+    if (!found) {
+      await prisma.specialty.create({
+        data: {
+          slug: sp.slug,
+          nameEn: sp.nameEn,
+          nameAr: sp.nameAr,
+          sortOrder: sp.sortOrder,
+          isActive: true,
+          healthcareTypes: { connect: sp.types.map((slug) => ({ slug })) },
+        },
+      });
+    }
   }
 
   // Cities (Dammam, Riyadh, Jeddah in KSA; Abu Dhabi, Dubai in UAE)

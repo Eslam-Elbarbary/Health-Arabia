@@ -5,6 +5,9 @@ import { useRouter } from "../router";
 interface AdminShellProps {
   user: AdminUser;
   pendingCount?: number;
+  pendingHealthcareCount?: number;
+  pendingHospitalsCount?: number;
+  pendingSubscriptionsCount?: number;
   pendingChangesCount?: number;
   pendingDoctorChangesCount?: number;
   pendingJobsCount?: number;
@@ -32,7 +35,13 @@ const NAV_GROUPS: NavGroup[] = [
   {
     title: "Accounts",
     items: [
-      { to: "/accounts", label: "Account approvals", icon: "M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM17 11l2 2 4-4", badge: true },
+      { to: "/healthcare-registrations", label: "Healthcare registrations", icon: "M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM17 11l2 2 4-4", badge: true },
+      { to: "/accounts", label: "Hospital registrations", icon: "M3 21h18M5 21V7l7-4 7 4v14M9 21v-6h6v6M9 9h.01M15 9h.01M9 13h.01M15 13h.01", badge: true },
+      { to: "/plans", label: "Plans", icon: "M12 1v22M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6" },
+      { to: "/subscriptions", label: "Plan requests", icon: "M9 11l3 3L22 4M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11", badge: true },
+      { to: "/healthcare-database", label: "Healthcare database", icon: "M21 21l-4.35-4.35M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16zM8 11h6M11 8v6" },
+      { to: "/healthcare-lists", label: "Healthcare lists", icon: "M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01" },
+      { to: "/specialties", label: "Specialties", icon: "M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82zM7 7h.01" },
       { to: "/doctor-changes", label: "Doctor profile edits", icon: "M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z", badge: true },
       { to: "/facility-changes", label: "Facility profile changes", icon: "M3 21h18M5 21V7l7-4 7 4v14M9 21v-6h6v6", badge: true },
       { to: "/deletion-requests", label: "Deletion requests", icon: "M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14M10 11v5M14 11v5", badge: true },
@@ -73,6 +82,9 @@ function resolveActiveNav(path: string, search: string): string | null {
 export function AdminShell({
   user,
   pendingCount = 0,
+  pendingHealthcareCount,
+  pendingHospitalsCount,
+  pendingSubscriptionsCount = 0,
   pendingChangesCount = 0,
   pendingDoctorChangesCount = 0,
   pendingJobsCount = 0,
@@ -87,6 +99,7 @@ export function AdminShell({
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const isAccountsActive = path === "/accounts" || path === "/accounts/:id";
+  const isHealthcareActive = path === "/healthcare-registrations" || path === "/healthcare-registrations/:id";
   const isChangesActive = path === "/facility-changes" || path === "/facility-changes/:id";
   const isDoctorChangesActive = path === "/doctor-changes" || path === "/doctor-changes/:id";
   const isJobsActive = path === "/jobs" || path === "/jobs/:id";
@@ -105,6 +118,13 @@ export function AdminShell({
     "/deletion-requests": "Deletion requests",
     "/deletion-requests/:id": "Deletion request",
     "/audit": "Activity history",
+    "/healthcare-database": "Healthcare database",
+    "/healthcare-database/:id": "Healthcare profile",
+    "/healthcare-lists": "Healthcare lists",
+    "/specialties": "Specialties",
+    "/plans": "Plans",
+    "/subscriptions": "Plan requests",
+    "/healthcare-lists/:id": "Healthcare list",
   };
   const activeNav = resolveActiveNav(path, search);
 
@@ -113,7 +133,9 @@ export function AdminShell({
     "/jobs": pendingJobsCount,
     "/applications": placementsReadyCount,
     "/hire-requests": pendingHiresCount,
-    "/accounts": pendingCount,
+    "/accounts": pendingHospitalsCount ?? pendingCount,
+    "/healthcare-registrations": pendingHealthcareCount ?? 0,
+    "/subscriptions": pendingSubscriptionsCount,
     "/doctor-changes": pendingDoctorChangesCount,
     "/facility-changes": pendingChangesCount,
     "/contact-submissions": newContactCount,
@@ -278,12 +300,28 @@ export function AdminShell({
                     className={`breadcrumbItem ${path === "/accounts" ? "breadcrumbActive" : "breadcrumbLink"}`}
                     onClick={() => handleNavClick("/accounts")}
                   >
-                    Account Verification
+                    Hospital registrations
                   </span>
                   {path === "/accounts/:id" && (
                     <>
                       <span className="breadcrumbSeparator">/</span>
                       <span className="breadcrumbItem breadcrumbActive">Account Inspection</span>
+                    </>
+                  )}
+                </>
+              )}
+              {isHealthcareActive && (
+                <>
+                  <span
+                    className={`breadcrumbItem ${path === "/healthcare-registrations" ? "breadcrumbActive" : "breadcrumbLink"}`}
+                    onClick={() => handleNavClick("/healthcare-registrations")}
+                  >
+                    Healthcare registrations
+                  </span>
+                  {path === "/healthcare-registrations/:id" && (
+                    <>
+                      <span className="breadcrumbSeparator">/</span>
+                      <span className="breadcrumbItem breadcrumbActive">Registration review</span>
                     </>
                   )}
                 </>

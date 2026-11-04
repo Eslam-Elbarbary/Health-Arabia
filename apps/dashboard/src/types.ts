@@ -42,7 +42,40 @@ export interface ReviewQueueAccount {
     type?: string | null;
     officerName?: string | null;
     hospitalEmail?: string | null;
+    healthcareType?: string | null;
+    healthcareTypeSlug?: string | null;
+    dataflowStatus?: DataflowStatus | null;
   };
+}
+
+export type DataflowStatus = "NOT_STARTED" | "IN_PROGRESS" | "COMPLETED";
+
+// The eight Healthcare Types (managed reference data on the API). Separate from medical Specialty.
+export const HEALTHCARE_TYPES: { slug: string; name: string }[] = [
+  { slug: "doctors", name: "Doctors" },
+  { slug: "nurses", name: "Nurses" },
+  { slug: "physiotherapy", name: "Physiotherapy" },
+  { slug: "dentistry", name: "Dentistry" },
+  { slug: "laboratories", name: "Laboratories" },
+  { slug: "radiology-technicians", name: "Radiology Technicians" },
+  { slug: "pharmacy-technicians", name: "Pharmacy Technicians" },
+  { slug: "pharmacists", name: "Pharmacists" },
+];
+
+export const DATAFLOW_LABELS: Record<DataflowStatus, string> = {
+  NOT_STARTED: "Not started",
+  IN_PROGRESS: "In progress",
+  COMPLETED: "Completed",
+};
+
+export interface ProfessionalDocument {
+  id: string;
+  type: "CERTIFICATE" | "DATAFLOW";
+  title: string;
+  issuer: string | null;
+  issueDate: string | null;
+  expiryDate: string | null;
+  file: { id: string; name: string; mimeType: string; sizeBytes: number };
 }
 
 export interface ReviewQueueMeta {
@@ -94,6 +127,11 @@ export interface DoctorDetailProfile {
   yearsOfExperience: number | null;
   currentPosition: string | null;
   specialty?: string | null;
+  healthcareType?: { slug: string; name: string } | null;
+  additionalSpecialties?: string[];
+  preferredCountries?: string[];
+  dataflowStatus?: DataflowStatus;
+  documents?: ProfessionalDocument[];
   residenceCountry?: string | null;
   nationality?: string | null;
   educations: DoctorEducation[];
@@ -172,6 +210,7 @@ export interface AccountDetail {
   doctorProfile: DoctorDetailProfile | null;
   facility: FacilityDetailProfile | null;
   auditLogs: EntityAuditLog[];
+  subscriptions?: AccountSubscription[];
 }
 
 export type ProfileChangeRequestStatus = "PENDING" | "APPROVED" | "REJECTED" | "CANCELLED";
@@ -669,7 +708,7 @@ export interface AuditLogsResponse {
   meta: { page: number; limit: number; total: number; totalPages: number };
 }
 
-export interface BadgeCounts { pendingAccounts: number; doctorChanges: number; facilityChanges: number; jobsPending: number; releasesToDecide: number; placementsReady: number; contactNew: number; deletionOpen: number }
+export interface BadgeCounts { pendingAccounts: number; pendingHealthcare?: number; pendingHospitals?: number; pendingSubscriptions?: number; doctorChanges: number; facilityChanges: number; jobsPending: number; releasesToDecide: number; placementsReady: number; contactNew: number; deletionOpen: number }
 
 export type DeletionAction = "review" | "reject" | "complete";
 export interface DeletionRequestRow {
@@ -687,9 +726,222 @@ export interface DeletionRequestDetail {
 }
 export interface ContentBlockRow { id: string; page: string; key: string; locale: string; title: string | null; body: string | null; data: unknown; sortOrder: number; isPublished: boolean; updatedAt: string }
 export interface FaqRow { id: string; locale: string; question: string; answer: string; sortOrder: number; isPublished: boolean }
-export interface CountryContentRow { id: string; slug: string; isoCode: string; isGcc: boolean; nameEn: string; nameAr: string; summaryEn: string | null; summaryAr: string | null; isActive: boolean; isGuidePublished: boolean; sortOrder: number; usedBy?: { jobs: number; hospitals: number }; cities?: Array<{ id: string; nameEn: string; nameAr: string; isActive: boolean; sortOrder: number }>; sections: Array<{ id: string; locale: string; title: string; body: string; sortOrder: number }> }
+export interface CountryContentRow { id: string; slug: string; isoCode: string; isGcc: boolean; nameEn: string; nameAr: string; summaryEn: string | null; summaryAr: string | null; isActive: boolean; isGuidePublished: boolean; showInDirectory: boolean; sortOrder: number; populationEn: string | null; populationAr: string | null; currencyEn: string | null; currencyAr: string | null; heroImage: { url: string | null; name: string } | null; usedBy?: { jobs: number; hospitals: number }; cities?: Array<{ id: string; nameEn: string; nameAr: string; isActive: boolean; sortOrder: number }>; sections: Array<{ id: string; locale: string; title: string; body: string; sortOrder: number; isPublished: boolean }> }
 
 export interface SiteGeneral { brandName: string; logoUrl: string; faviconUrl: string; social: { facebook: string; linkedin: string; x: string }; contact: { address: string; email: string; phone: string; hours: string }; tagline: string; copyrightCompany: string }
 export interface SeoValues { title?: string; description?: string; ogTitle?: string; ogDescription?: string; ogImage?: string; canonicalUrl?: string; noindex?: boolean }
 export interface SeoSettings { seo: Record<string, SeoValues>; builtIn: Record<string, { title: string; description: string }>; pages: string[] }
 export interface ListRow { id: string; code: string | null; nameEn: string; nameAr: string; isActive: boolean; sortOrder: number; symbol?: string | null; country?: string; countryId?: string }
+
+// ---------------------------------------------------------------------------
+// Healthcare Database (Admin-only search, saved searches and lists)
+// ---------------------------------------------------------------------------
+
+export interface HcFilterState {
+  q: string;
+  healthcareType: string[];
+  specialty: string[];
+  residence: string[];
+  nationality: string[];
+  destination: string[];
+  minYears: string;
+  maxYears: string;
+  qualification: string;
+  certification: string;
+  hasCertificates: "" | "true" | "false";
+  dataflow: string[];
+  status: string[];
+  available: "" | "true" | "false";
+}
+
+export interface HcOption { value: string; label: string; healthcareTypes?: string[] }
+
+export interface HcOptions {
+  healthcareTypes: HcOption[];
+  specialties: HcOption[];
+  worldCountries: HcOption[];
+  destinations: HcOption[];
+  dataflowStatuses: HcOption[];
+  registrationStatuses: HcOption[];
+}
+
+export interface HcRow {
+  id: string;
+  userId: string;
+  name: string;
+  email: string | null;
+  mobile: string | null;
+  registrationStatus: AccountStatus | "DEACTIVATED";
+  submittedAt: string;
+  healthcareType: { slug: string; name: string } | null;
+  specialty: string | null;
+  additionalSpecialties: string[];
+  jobTitle: string | null;
+  yearsOfExperience: number | null;
+  residence: string | null;
+  nationality: string | null;
+  destinations: string[];
+  dataflowStatus: "NOT_STARTED" | "IN_PROGRESS" | "COMPLETED";
+  isAvailable: boolean;
+  qualifications: number;
+  certificates: number;
+  dataflowDocuments: number;
+  hasCv: boolean;
+  lists: { id: string; name: string }[];
+}
+
+export interface HcMeta { page: number; limit: number; total: number; totalPages: number; sort: string }
+
+export interface HcSavedSearch {
+  id: string;
+  name: string;
+  filters: Record<string, unknown>;
+  sort: string | null;
+  lastRunAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface HcList {
+  id: string;
+  name: string;
+  description: string | null;
+  memberCount: number;
+  createdBy: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface HcFileRef { id: string; name: string; mimeType?: string; sizeBytes?: number }
+
+export interface HcProfile {
+  id: string;
+  userId: string;
+  name: string;
+  email: string | null;
+  mobile: string | null;
+  registrationStatus: AccountStatus | "DEACTIVATED";
+  submittedAt: string | null;
+  reviewedAt: string | null;
+  reviewNote: string | null;
+  reviewedBy: string | null;
+  healthcareType: { slug: string; name: string } | null;
+  specialty: string | null;
+  additionalSpecialties: string[];
+  jobTitle: string | null;
+  currentPosition: string | null;
+  about: string | null;
+  yearsOfExperience: number | null;
+  gender: string | null;
+  dateOfBirth: string | null;
+  residence: string | null;
+  nationality: string | null;
+  destinations: string[];
+  isAvailable: boolean;
+  dataflowStatus: "NOT_STARTED" | "IN_PROGRESS" | "COMPLETED";
+  educations: { id: string; degree: string; institution: string; graduationYear: number | null }[];
+  licenses: { id: string; licenseType: string; registrationNumber: string; issuingAuthority: string; expiryDate: string | null }[];
+  experiences: { id: string; organization: string; position: string; startDate: string; endDate: string | null }[];
+  languages: { language: string; proficiency: string }[];
+  documents: { id: string; type: "CERTIFICATE" | "DATAFLOW"; title: string; issuer: string | null; issueDate: string | null; expiryDate: string | null; file: HcFileRef }[];
+  cv: HcFileRef | null;
+  photo: { id: string; name: string } | null;
+  lists: { id: string; name: string; addedAt: string }[];
+}
+
+export interface HcAddResult { added: number; alreadyInList: number; notApproved: string[]; notFound: string[] }
+
+// Specialties by Healthcare Type (Admin)
+export interface SpecialtyRow {
+  id: string;
+  slug: string;
+  nameEn: string;
+  nameAr: string;
+  isActive: boolean;
+  sortOrder: number;
+  healthcareTypes: { slug: string; name: string }[];
+  usage: { professionals: number; jobs: number; byType: Record<string, number> };
+}
+export interface SpecialtiesResponse {
+  types: { slug: string; name: string; count: number }[];
+  totals: { all: number; unassigned: number };
+  data: SpecialtyRow[];
+}
+
+// Country photo gallery (Admin)
+export interface GalleryPhoto {
+  id: string;
+  url: string | null;
+  fileName: string;
+  captionEn: string | null;
+  captionAr: string | null;
+  credit: string | null;
+  licence: string | null;
+  sourceUrl: string | null;
+  width: number | null;
+  height: number | null;
+  sortOrder: number;
+  isPublished: boolean;
+}
+export interface GalleryResponse {
+  max: number;
+  data: GalleryPhoto[];
+}
+
+// ---------------------------------------------------------------------------
+// Hospital plans and subscriptions
+// ---------------------------------------------------------------------------
+
+export interface PlanFeatureRow { en: string; ar: string | null }
+export interface PlanRow {
+  id: string;
+  slug: string;
+  nameEn: string;
+  nameAr: string | null;
+  taglineEn: string | null;
+  taglineAr: string | null;
+  priceAmount: number;
+  currencyCode: string;
+  billingPeriod: "MONTHLY" | "YEARLY";
+  maxActiveJobs: number | null;
+  features: PlanFeatureRow[];
+  isActive: boolean;
+  isPublic: boolean;
+  isRecommended: boolean;
+  sortOrder: number;
+  isFree: boolean;
+  subscribers: number;
+}
+export interface PlansResponse { currencies: Array<{ code: string; nameEn: string; symbol: string | null }>; data: PlanRow[] }
+
+export type SubscriptionStatus = "PENDING_ACTIVATION" | "ACTIVE" | "EXPIRED" | "CANCELLED" | "REJECTED";
+export interface SubscriptionRow {
+  id: string;
+  status: SubscriptionStatus;
+  facility: { id: string; name: string; accountId: string; accountStatus: string };
+  plan: { slug: string; name: string; maxActiveJobs: number | null };
+  price: { amount: number; currency: string; period: "MONTHLY" | "YEARLY" };
+  requestedAt: string;
+  activatedAt: string | null;
+  activatedBy: string | null;
+  startsAt: string | null;
+  endsAt: string | null;
+  endedAt: string | null;
+  paymentReference: string | null;
+  note: string | null;
+}
+export interface SubscriptionsResponse {
+  data: SubscriptionRow[];
+  meta: { page: number; limit: number; total: number; totalPages: number; counts: Record<SubscriptionStatus, number> };
+}
+export interface AccountSubscription {
+  id: string;
+  status: SubscriptionStatus;
+  plan: { slug: string; name: string; maxActiveJobs: number | null };
+  price: { amount: number; currency: string; period: "MONTHLY" | "YEARLY" };
+  requestedAt: string;
+  activatedAt: string | null;
+  endsAt: string | null;
+  paymentReference: string | null;
+  note: string | null;
+}

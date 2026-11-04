@@ -35,7 +35,9 @@ export default async function FaqsPage() {
             </>
           ) : null}
           <div className={`container ${styles.pageHeroContent}`}>
-            <h1 className={styles.pageHeroTitle}>{hero?.title ?? "Frequently Asked Questions"}</h1>
+            <h1 className={styles.pageHeroTitle} data-split>
+              {hero?.title ?? "Frequently Asked Questions"}
+            </h1>
             <p className={styles.pageHeroBody}>
               {hero?.body ??
                 "HealthArabia partners directly with premium government, military, and private entities across Saudi Arabia and the GCC region to source high-caliber candidates."}

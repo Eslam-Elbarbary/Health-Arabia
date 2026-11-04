@@ -7,7 +7,7 @@ import styles from "./site.module.css";
 export function SiteFooter({ content }: { content: FooterContent }) {
   return (
     <footer className={styles.footer}>
-      <div className={`container ${styles.footerGrid}`}>
+      <div className={`container ${styles.footerGrid}`} data-reveal-stagger="blur">
         <div className={styles.footerBrand}>
           <Image
             src={content.brand?.logoUrl ?? "/brand/health-arabia-logo.png"}

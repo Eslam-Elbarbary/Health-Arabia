@@ -17,9 +17,11 @@ import {
   DocumentDownload,
 } from "iconsax-react";
 import { SiteHeader } from "@/components/site/SiteHeader";
+import { PortalError, PortalLoading } from "@/components/portal/PortalStates";
 import { SiteFooter } from "@/components/site/SiteFooter";
-import { defaultFooterContent } from "@/lib/home-content";
+import { defaultFooterContent, portalHeaderContent } from "@/lib/home-content";
 import { ThreePartyChatModal } from "@/components/chat/ThreePartyChatModal";
+import { FacilityPlanPanel } from "@/components/plans/FacilityPlanPanel";
 import styles from "@/components/portal/portal.module.css";
 
 interface FacilityDashboardData {
@@ -224,6 +226,16 @@ export default function FacilityDashboardPage() {
     }
   };
 
+  // Escape closes the revealed-candidate dialog
+  useEffect(() => {
+    if (!revealedCandidateModal) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setRevealedCandidateModal(null);
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [revealedCandidateModal]);
+
   const formatTimeAgo = (dateStr: string) => {
     const diffHours = Math.round((Date.now() - new Date(dateStr).getTime()) / (1000 * 60 * 60));
     if (diffHours < 1) return "Just now";
@@ -234,70 +246,28 @@ export default function FacilityDashboardPage() {
     return `${diffDays} days ago`;
   };
 
-  const headerContent = {
-    nav: [
-      { label: "Home", href: "/" },
-      { label: "About", href: "/about" },
-      { label: "Countries", href: "/countries", hasMenu: true },
-      { label: "Hospitals", href: "/hospitals" },
-      { label: "FAQ’s", href: "/faqs" },
-      { label: "Contact Us", href: "/contact" },
-    ],
-    jobsLink: { label: "Available Jobs", href: "/jobs" },
-    secondaryLink: null,
-    joinMenu: {
-      label: "Join Us",
-      items: [
-        { label: "Join as Healthcare Professional", href: "/login/doctor", icon: "doctor" as const },
-        { label: "Join as Hospital / Clinic", href: "/login/facility", icon: "facility" as const },
-      ],
-    },
-  };
 
   return (
     <div className={styles.portalContainer}>
-      <SiteHeader content={headerContent} activeHref="/dashboard/facility" />
+      <SiteHeader content={portalHeaderContent} activeHref="/dashboard/facility" />
 
       <main className={styles.portalMain}>
         {loading ? (
-          <div className={styles.loadingStateWrap}>
-            <div className={styles.spinner} />
-            <p style={{ color: "#5b6e84", fontSize: "15px" }}>Loading institutional dashboard...</p>
-          </div>
+          <PortalLoading label="Loading institutional dashboard..." />
         ) : error ? (
-          <div className={styles.errorStateWrap}>
-            <h2 style={{ color: "#0a2647", fontSize: "20px" }}>Unable to load dashboard</h2>
-            <p style={{ color: "#5b6e84", fontSize: "14px" }}>{error}</p>
-            <button onClick={() => window.location.reload()} className={styles.btnSolidTeal} style={{ marginTop: "12px" }}>
-              Try Again
-            </button>
-          </div>
+          <PortalError title="Unable to load dashboard" message={error} />
         ) : data ? (
           <>
             {/* Success Alert Banner for Hire Request */}
             {hireRequestSuccess && (
-              <div
-                style={{
-                  background: "#e8f3f3",
-                  border: "1px solid #1b8a8a",
-                  borderRadius: "12px",
-                  padding: "16px 20px",
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "space-between",
-                  color: "#0a2647",
-                  fontSize: "14px",
-                  fontWeight: 600,
-                }}
-              >
-                <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
-                  <TickCircle size={22} color="#1b8a8a" variant="Bold" />
-                  <span>{hireRequestSuccess}</span>
-                </div>
+              <div className={`${styles.notice} ${styles.noticeSuccess}`} role="status">
+                <TickCircle size={22} color="currentColor" variant="Bold" />
+                <p className={`${styles.noticeBody} ${styles.noticeText}`}>{hireRequestSuccess}</p>
                 <button
                   type="button"
                   onClick={() => setHireRequestSuccess(null)}
-                  style={{ background: "none", border: "none", cursor: "pointer", color: "#5b6e84" }}
+                  className={styles.noticeDismiss}
+                  aria-label="Dismiss message"
                 >
                   <CloseCircle size={20} color="currentColor" />
                 </button>
@@ -313,7 +283,7 @@ export default function FacilityDashboardPage() {
             </div>
 
             {/* 3 Stat Cards Across Top */}
-            <div className={styles.statCardsGrid}>
+            <div className={styles.statCardsGrid} data-reveal-stagger>
               <div className={styles.statCard}>
                 <div className={styles.statIconWrap}>
                   <Briefcase size={24} color="currentColor" variant="Outline" />
@@ -345,18 +315,21 @@ export default function FacilityDashboardPage() {
               </div>
             </div>
 
+            {/* Hospital plan: hospitals work under a plan (not in Figma; reuses the portal card styling) */}
+            <FacilityPlanPanel />
+
             {/* Main 2-Column Grid */}
             <div className={`${styles.dashboardGrid} ${styles.dashboardGridFacility}`}>
               {/* Left Column */}
               <div className={styles.mainColumn}>
                 {/* JOB APPLICATIONS OVERVIEW Card */}
-                <div className={styles.panelCard} style={{ padding: "28px" }}>
-                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: "12px", marginBottom: "8px" }}>
+                <div className={`${styles.panelCard} ${styles.chartPanel}`}>
+                  <div className={styles.chartPanelHead}>
                     <div>
-                      <h2 className={styles.panelTitle} style={{ fontSize: "16px" }}>
+                      <h2 className={styles.panelTitle}>
                         Job Applications Overview
                       </h2>
-                      <p style={{ fontSize: "14px", color: "#8e9baa" }}>
+                      <p className={styles.chartSubtitle}>
                         Applications received per month
                         {data.analytics.length > 0
                           ? ` (${data.analytics[0].label} ${data.analytics[0].year} – ${
@@ -381,12 +354,8 @@ export default function FacilityDashboardPage() {
                     const totalAdmitted = data.analytics.reduce((sum, m) => sum + m.admitted, 0);
                     if (totalAdmitted === 0) {
                       return (
-                        <div
-                          className={styles.barChartContainer}
-                          style={{ alignItems: "center", justifyContent: "center" }}
-                          role="status"
-                        >
-                          <p style={{ fontSize: "14px", color: "#8e9baa", textAlign: "center" }}>
+                        <div className={`${styles.barChartContainer} ${styles.barChartEmpty}`} role="status">
+                          <p className={styles.mutedText}>
                             {data.analytics.length === 0
                               ? "Application analytics are available once your facility account is approved."
                               : "No applications received in this period yet."}
@@ -435,106 +404,38 @@ export default function FacilityDashboardPage() {
                     </Link>
                   </div>
 
-                  <div className={styles.jobCardsList}>
+                  {data.lastAddedJobs.length === 0 ? (
+                    <p className={styles.emptyInline}>
+                      No jobs yet. <Link href="/request-medical-staff">Request medical staff</Link> to post your first job.
+                    </p>
+                  ) : (
+                  <div className={styles.jobCardsList} data-reveal-stagger>
                     {data.lastAddedJobs.map((job) => (
                       <div key={job.id} className={styles.jobCard}>
                         <div className={styles.jobCardTopRow}>
-                          <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+                          <div className={styles.jobStatusRow}>
                             <span className={styles.jobRef}>{job.ref}</span>
-                            {job.status === "PENDING_REVIEW" && (
-                              <span
-                                style={{
-                                  fontSize: "12px",
-                                  fontWeight: 700,
-                                  backgroundColor: "#fef3c7",
-                                  color: "#b45309",
-                                  border: "1px solid #fde68a",
-                                  borderRadius: "12px",
-                                  padding: "2px 10px",
-                                }}
-                              >
-                                ⏳ Pending Platform Review
-                              </span>
-                            )}
-                            {job.status === "PUBLISHED" && (
-                              <span
-                                style={{
-                                  fontSize: "12px",
-                                  fontWeight: 700,
-                                  backgroundColor: "#ecfdf5",
-                                  color: "#047857",
-                                  border: "1px solid #a7f3d0",
-                                  borderRadius: "12px",
-                                  padding: "2px 10px",
-                                }}
-                              >
-                                ✓ Published
-                              </span>
-                            )}
-                            {job.status === "CHANGES_REQUESTED" && (
-                              <span
-                                style={{
-                                  fontSize: "12px",
-                                  fontWeight: 700,
-                                  backgroundColor: "#fff7ed",
-                                  color: "#c2410c",
-                                  border: "1px solid #fed7aa",
-                                  borderRadius: "12px",
-                                  padding: "2px 10px",
-                                }}
-                              >
-                                ✎ Changes requested
-                              </span>
-                            )}
-                            {job.status === "REJECTED" && (
-                              <span
-                                style={{
-                                  fontSize: "12px",
-                                  fontWeight: 700,
-                                  backgroundColor: "#fef2f2",
-                                  color: "#b91c1c",
-                                  border: "1px solid #fecaca",
-                                  borderRadius: "12px",
-                                  padding: "2px 10px",
-                                }}
-                              >
-                                ✕ Rejected
-                              </span>
-                            )}
+                            {job.status === "PENDING_REVIEW" && <span className={`${styles.badge} ${styles.badgeWarning}`}>Pending platform review</span>}
+                            {job.status === "PUBLISHED" && <span className={`${styles.badge} ${styles.badgeSuccess}`}>Published</span>}
+                            {job.status === "CHANGES_REQUESTED" && <span className={`${styles.badge} ${styles.badgeWarning}`}>Changes requested</span>}
+                            {job.status === "REJECTED" && <span className={`${styles.badge} ${styles.badgeDanger}`}>Rejected</span>}
                           </div>
                           <span className={styles.jobTypePill}>{job.employmentType}</span>
                         </div>
 
                         {job.status === "CHANGES_REQUESTED" && job.reviewNote && (
-                          <div
-                            role="note"
-                            style={{
-                              marginTop: "8px",
-                              padding: "8px 12px",
-                              backgroundColor: "#fff7ed",
-                              border: "1px solid #fed7aa",
-                              borderRadius: "8px",
-                              fontSize: "13px",
-                              color: "#9a3412",
-                            }}
-                          >
-                            <strong>The platform asked for changes:</strong> {job.reviewNote}
+                          <div role="note" className={`${styles.notice} ${styles.noticeWarning} ${styles.noticeCompact}`}>
+                            <p className={styles.noticeText}>
+                              <strong>The platform asked for changes:</strong> {job.reviewNote}
+                            </p>
                           </div>
                         )}
 
                         {job.status === "REJECTED" && job.reviewNote && (
-                          <div
-                            style={{
-                              marginTop: "8px",
-                              padding: "8px 12px",
-                              backgroundColor: "#fff1f2",
-                              border: "1px solid #ffe4e6",
-                              borderRadius: "8px",
-                              fontSize: "13px",
-                              color: "#be123c",
-                            }}
-                          >
-                            <strong>Review Feedback:</strong> {job.reviewNote}
+                          <div role="note" className={`${styles.notice} ${styles.noticeDanger} ${styles.noticeCompact}`}>
+                            <p className={styles.noticeText}>
+                              <strong>Review Feedback:</strong> {job.reviewNote}
+                            </p>
                           </div>
                         )}
 
@@ -572,7 +473,7 @@ export default function FacilityDashboardPage() {
                               Edit and resubmit <ArrowRight size={16} color="currentColor" />
                             </Link>
                           ) : (
-                            <span style={{ fontSize: "13px", color: "#64748b", fontWeight: 600 }}>
+                            <span className={styles.jobStateText}>
                               {job.status === "PENDING_REVIEW" ? "Under platform review" : job.status === "REJECTED" ? "Submission rejected" : "Not published"}
                             </span>
                           )}
@@ -580,6 +481,7 @@ export default function FacilityDashboardPage() {
                       </div>
                     ))}
                   </div>
+                  )}
                 </div>
               </div>
 
@@ -601,11 +503,9 @@ export default function FacilityDashboardPage() {
                   </div>
 
                   {notifications.length === 0 ? (
-                    <p style={{ color: "#8e9baa", fontSize: "14px", padding: "16px 0", textAlign: "center" }}>
-                      No new notifications.
-                    </p>
+                    <p className={styles.emptyInline}>No new notifications.</p>
                   ) : (
-                    <div className={styles.notificationList}>
+                    <div className={styles.notificationList} data-reveal-stagger>
                       {notifications.map((n) => (
                         <div key={n.id} className={styles.notificationItem}>
                           <div className={styles.notificationTop}>
@@ -623,31 +523,20 @@ export default function FacilityDashboardPage() {
                 <div className={styles.panelCard} id="applicants">
                   <div className={styles.panelHeader}>
                     <span className={styles.panelTitle}>Available Applicants</span>
-                    <span style={{ fontSize: "12px", color: "#8e9baa", fontWeight: 600 }}>
-                      Grouped by Job Requisition
-                    </span>
+                    <span className={styles.panelHint}>Grouped by Job Requisition</span>
                   </div>
 
                   {/* Account Status Alert if not approved */}
                   {data.canManageApplicants === false && (
-                    <div
-                      style={{
-                        background: "#fffbeb",
-                        border: "1px solid #fde68a",
-                        color: "#92400e",
-                        borderRadius: "10px",
-                        padding: "14px 16px",
-                        fontSize: "13px",
-                        marginBottom: "16px",
-                        lineHeight: "1.5",
-                      }}
-                    >
-                      <strong>Account Under Review:</strong> Your healthcare facility account is currently pending platform approval. Reviewing candidate applicants and submitting hire requests will be activated once institutional credentials are confirmed.
+                    <div className={`${styles.notice} ${styles.noticeWarning} ${styles.noticeCompact}`} role="status">
+                      <p className={styles.noticeText}>
+                        $1
+                      </p>
                     </div>
                   )}
 
                   {data.jobsWithApplicants && data.jobsWithApplicants.length > 0 ? (
-                    <div style={{ display: "flex", flexDirection: "column", gap: "20px" }}>
+                    <div className={styles.applicantGroups} data-reveal-stagger>
                       {data.jobsWithApplicants.map((jobGroup) => {
                         const jobAppIds = jobGroup.applicants.map((a) => a.applicationId);
                         const selectedInJob = selectedApplicantIds.filter((id) => jobAppIds.includes(id));
@@ -785,7 +674,7 @@ export default function FacilityDashboardPage() {
                       })}
                     </div>
                   ) : (
-                    <p style={{ color: "#8e9baa", fontSize: "14px", padding: "24px 0", textAlign: "center" }}>
+                    <p className={styles.emptyInline}>
                       No candidate applicants currently awaiting review for your active job postings.
                     </p>
                   )}
@@ -796,102 +685,70 @@ export default function FacilityDashboardPage() {
         ) : null}
       </main>
 
-      {/* Revealed Candidate Profile Modal */}
+      {/* Revealed Candidate Profile Modal (only reachable once identity release is approved with consent) */}
       {revealedCandidateModal && (
-        <div
-          style={{
-            position: "fixed",
-            inset: 0,
-            zIndex: 9998,
-            backgroundColor: "rgba(10, 38, 71, 0.65)",
-            backdropFilter: "blur(4px)",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            padding: "16px",
-          }}
-          onClick={() => setRevealedCandidateModal(null)}
-        >
+        <div className={styles.modalBackdrop} onClick={() => setRevealedCandidateModal(null)}>
           <div
-            style={{
-              width: "100%",
-              maxWidth: "700px",
-              maxHeight: "85vh",
-              overflowY: "auto",
-              backgroundColor: "#ffffff",
-              borderRadius: "20px",
-              padding: "32px",
-              boxShadow: "0 20px 40px rgba(0,0,0,0.2)",
-            }}
+            className={`${styles.modalCard} ${styles.candidateDialog}`}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="revealed-candidate-title"
             onClick={(e) => e.stopPropagation()}
           >
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "20px" }}>
+            <div className={styles.modalHeader}>
               <div>
-                <span style={{ fontSize: "12px", fontWeight: 700, color: "#1b8a8a", background: "#e8f3f3", padding: "2px 8px", borderRadius: "6px" }}>
-                  Candidate ID: {revealedCandidateModal.candidateCode}
-                </span>
-                <h2 style={{ fontSize: "22px", fontWeight: 700, color: "#0a2647", margin: "6px 0 0" }}>
+                <span className={styles.consentRef}>Candidate ID: {revealedCandidateModal.candidateCode}</span>
+                <h2 className={styles.modalTitle} id="revealed-candidate-title">
                   {revealedCandidateModal.fullName}
                 </h2>
-                <span style={{ fontSize: "14px", color: "#5b6e84" }}>
+                <p className={styles.modalSubtitle}>
                   {revealedCandidateModal.currentJobTitle} • {revealedCandidateModal.yearsOfExperience} years experience
-                </span>
+                </p>
               </div>
               <button
                 type="button"
                 onClick={() => setRevealedCandidateModal(null)}
-                style={{ background: "none", border: "none", cursor: "pointer", color: "#64748b" }}
+                className={styles.modalCloseBtn}
+                aria-label="Close candidate details"
+                autoFocus
               >
-                <CloseCircle size={26} color="currentColor" />
+                <CloseCircle size={22} color="currentColor" />
               </button>
             </div>
 
             {/* Contact Details */}
-            <div style={{ background: "#f8fafc", padding: "16px", borderRadius: "12px", marginBottom: "20px" }}>
-              <h3 style={{ fontSize: "14px", fontWeight: 700, color: "#0a2647", marginBottom: "10px" }}>
-                Contact Information
-              </h3>
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px", fontSize: "13px" }}>
+            <section className={styles.dialogSection}>
+              <h3 className={styles.dialogSectionTitle}>Contact Information</h3>
+              <dl className={styles.detailGrid}>
                 <div>
-                  <span style={{ color: "#5b6e84" }}>Email: </span>
-                  <strong style={{ color: "#0a2647" }}>{revealedCandidateModal.email || "N/A"}</strong>
+                  <dt className={styles.detailLabel}>Email</dt>
+                  <dd className={styles.detailValue}>{revealedCandidateModal.email || "N/A"}</dd>
                 </div>
                 <div>
-                  <span style={{ color: "#5b6e84" }}>Phone: </span>
-                  <strong style={{ color: "#0a2647" }}>{revealedCandidateModal.phone || "N/A"}</strong>
+                  <dt className={styles.detailLabel}>Phone</dt>
+                  <dd className={styles.detailValue}>{revealedCandidateModal.phone || "N/A"}</dd>
                 </div>
                 <div>
-                  <span style={{ color: "#5b6e84" }}>Nationality: </span>
-                  <strong style={{ color: "#0a2647" }}>{revealedCandidateModal.nationality || "N/A"}</strong>
+                  <dt className={styles.detailLabel}>Nationality</dt>
+                  <dd className={styles.detailValue}>{revealedCandidateModal.nationality || "N/A"}</dd>
                 </div>
                 <div>
-                  <span style={{ color: "#5b6e84" }}>Location: </span>
-                  <strong style={{ color: "#0a2647" }}>{revealedCandidateModal.currentLocation || "N/A"}</strong>
+                  <dt className={styles.detailLabel}>Location</dt>
+                  <dd className={styles.detailValue}>{revealedCandidateModal.currentLocation || "N/A"}</dd>
                 </div>
-              </div>
-            </div>
+              </dl>
+            </section>
 
             {/* CV Download Button */}
             {revealedCandidateModal.cv && (
-              <div style={{ marginBottom: "20px" }}>
+              <div>
                 <a
                   href={revealedCandidateModal.cv.downloadUrl}
                   target="_blank"
                   rel="noreferrer"
-                  style={{
-                    display: "inline-flex",
-                    alignItems: "center",
-                    gap: "8px",
-                    padding: "12px 20px",
-                    borderRadius: "10px",
-                    backgroundColor: "#1b8a8a",
-                    color: "#ffffff",
-                    fontWeight: 700,
-                    fontSize: "14px",
-                    textDecoration: "none",
-                  }}
+                  className={styles.btnSolidTeal}
                 >
-                  <DocumentDownload size={20} color="#ffffff" />
+                  <DocumentDownload size={20} color="currentColor" />
                   <span>Download Verified CV ({revealedCandidateModal.cv.originalName})</span>
                 </a>
               </div>
@@ -899,39 +756,35 @@ export default function FacilityDashboardPage() {
 
             {/* Experiences */}
             {revealedCandidateModal.experiences && revealedCandidateModal.experiences.length > 0 && (
-              <div style={{ marginBottom: "20px" }}>
-                <h3 style={{ fontSize: "14px", fontWeight: 700, color: "#0a2647", marginBottom: "8px" }}>
-                  Clinical Experience
-                </h3>
-                <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+              <section className={styles.dialogSection}>
+                <h3 className={styles.dialogSectionTitle}>Clinical Experience</h3>
+                <ul className={styles.detailList}>
                   {revealedCandidateModal.experiences.map((exp: any, idx: number) => (
-                    <div key={idx} style={{ padding: "10px 14px", background: "#f8fafc", borderRadius: "8px", fontSize: "13px" }}>
-                      <strong style={{ color: "#0a2647" }}>{exp.position}</strong> at {exp.organization}
-                    </div>
+                    <li key={idx}>
+                      <strong>{exp.position}</strong> at {exp.organization}
+                    </li>
                   ))}
-                </div>
-              </div>
+                </ul>
+              </section>
             )}
 
             {/* Licenses */}
             {revealedCandidateModal.licenses && revealedCandidateModal.licenses.length > 0 && (
-              <div style={{ marginBottom: "20px" }}>
-                <h3 style={{ fontSize: "14px", fontWeight: 700, color: "#0a2647", marginBottom: "8px" }}>
-                  Licenses & Accreditations
-                </h3>
-                <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+              <section className={styles.dialogSection}>
+                <h3 className={styles.dialogSectionTitle}>Licenses & Accreditations</h3>
+                <ul className={styles.detailList}>
                   {revealedCandidateModal.licenses.map((lic: any, idx: number) => (
-                    <div key={idx} style={{ padding: "10px 14px", background: "#f8fafc", borderRadius: "8px", fontSize: "13px" }}>
-                      <strong style={{ color: "#0a2647" }}>{lic.licenseType}</strong> ({lic.issuingAuthority}) • Reg: {lic.registrationNumber}
-                    </div>
+                    <li key={idx}>
+                      <strong>{lic.licenseType}</strong> ({lic.issuingAuthority}) • Reg: {lic.registrationNumber}
+                    </li>
                   ))}
-                </div>
-              </div>
+                </ul>
+              </section>
             )}
 
             {/* Launch chat action */}
             {revealedCandidateModal.conversationId && (
-              <div style={{ paddingTop: "16px", borderTop: "1px solid #e2e8f0" }}>
+              <div className={styles.dialogFooter}>
                 <button
                   type="button"
                   onClick={() => {
@@ -939,21 +792,9 @@ export default function FacilityDashboardPage() {
                     setRevealedCandidateModal(null);
                     setActiveChatConversationId(cid);
                   }}
-                  style={{
-                    padding: "12px 24px",
-                    borderRadius: "10px",
-                    backgroundColor: "#0a2647",
-                    color: "#ffffff",
-                    border: "none",
-                    fontWeight: 700,
-                    fontSize: "14px",
-                    cursor: "pointer",
-                    display: "inline-flex",
-                    alignItems: "center",
-                    gap: "8px",
-                  }}
+                  className={styles.btnNavy}
                 >
-                  <Messages1 size={18} color="#ffffff" />
+                  <Messages1 size={18} color="currentColor" />
                   <span>Open 3-Party Coordination Chat</span>
                 </button>
               </div>

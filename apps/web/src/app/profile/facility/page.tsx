@@ -3,10 +3,11 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Location, CloseCircle, User, Call, Sms, InfoCircle, TickCircle, Edit2, GalleryAdd } from "iconsax-react";
+import { Location, CloseCircle, User, Call, Sms, InfoCircle, TickCircle, Edit2, GalleryAdd, ExportSquare } from "iconsax-react";
 import { SiteHeader } from "@/components/site/SiteHeader";
+import { PortalError, PortalLoading } from "@/components/portal/PortalStates";
 import { SiteFooter } from "@/components/site/SiteFooter";
-import { defaultFooterContent } from "@/lib/home-content";
+import { defaultFooterContent, portalHeaderContent } from "@/lib/home-content";
 import styles from "@/components/portal/portal.module.css";
 
 interface FacilityProfileData {
@@ -64,6 +65,16 @@ export default function FacilityProfilePage() {
 
   // Edit Profile Modal state
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
+
+  // Escape closes the edit dialog
+  useEffect(() => {
+    if (!isEditModalOpen) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setIsEditModalOpen(false);
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [isEditModalOpen]);
   const [isViewDiffOpen, setIsViewDiffOpen] = useState(false);
   const [editForm, setEditForm] = useState({
     name: "",
@@ -229,25 +240,6 @@ export default function FacilityProfilePage() {
     return (parts[0][0] + parts[1][0]).toUpperCase();
   };
 
-  const headerContent = {
-    nav: [
-      { label: "Home", href: "/" },
-      { label: "About", href: "/about" },
-      { label: "Countries", href: "/countries", hasMenu: true },
-      { label: "Hospitals", href: "/hospitals" },
-      { label: "FAQ’s", href: "/faqs" },
-      { label: "Contact Us", href: "/contact" },
-    ],
-    jobsLink: { label: "Available Jobs", href: "/jobs" },
-    secondaryLink: null,
-    joinMenu: {
-      label: "Join Us",
-      items: [
-        { label: "Join as Healthcare Professional", href: "/login/doctor", icon: "doctor" as const },
-        { label: "Join as Hospital / Clinic", href: "/login/facility", icon: "facility" as const },
-      ],
-    },
-  };
 
   const filteredCities = editForm.countryId
     ? referenceData.cities.filter((c) => c.countryId === editForm.countryId)
@@ -255,20 +247,15 @@ export default function FacilityProfilePage() {
 
   return (
     <div className={styles.portalContainer}>
-      <SiteHeader content={headerContent} activeHref="/profile/facility" />
+      <SiteHeader content={portalHeaderContent} activeHref="/profile/facility" />
 
       {loading ? (
-        <div className={styles.loadingStateWrap} style={{ margin: "60px auto", maxWidth: "600px" }}>
-          <div className={styles.spinner} />
-          <p style={{ color: "#5b6e84", fontSize: "15px" }}>Loading institutional profile...</p>
+        <div className={styles.portalStateWrap}>
+          <PortalLoading label="Loading institutional profile..." />
         </div>
       ) : error ? (
-        <div className={styles.errorStateWrap} style={{ margin: "60px auto", maxWidth: "600px" }}>
-          <h2 style={{ color: "#0a2647", fontSize: "20px" }}>Unable to load profile</h2>
-          <p style={{ color: "#5b6e84", fontSize: "14px" }}>{error}</p>
-          <button onClick={() => window.location.reload()} className={styles.btnSolidTeal} style={{ marginTop: "12px" }}>
-            Try Again
-          </button>
+        <div className={styles.portalStateWrap}>
+          <PortalError title="Unable to load profile" message={error} />
         </div>
       ) : profile ? (
         <>
@@ -319,32 +306,19 @@ export default function FacilityProfilePage() {
           </section>
 
           {/* Main Content matching Figma 430:4258 */}
-          <main className={styles.portalMain} style={{ paddingTop: "28px" }}>
+          <main className={`${styles.portalMain} ${styles.profileMain} ${styles.profileStack}`}>
             {/* Transient Success Feedback Notification */}
             {feedbackMessage && (
-              <div
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "space-between",
-                  padding: "14px 20px",
-                  backgroundColor: "#ecfdf5",
-                  border: "1px solid #a7f3d0",
-                  borderRadius: "12px",
-                  color: "#065f46",
-                  fontSize: "14px",
-                }}
-              >
-                <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
-                  <TickCircle size={20} color="#059669" variant="Bold" />
-                  <span>{feedbackMessage}</span>
-                </div>
+              <div className={`${styles.notice} ${styles.noticeSuccess}`} role="status">
+                <TickCircle size={20} color="currentColor" variant="Bold" />
+                <p className={`${styles.noticeBody} ${styles.noticeText}`}>{feedbackMessage}</p>
                 <button
                   type="button"
                   onClick={() => setFeedbackMessage(null)}
-                  style={{ background: "none", border: "none", cursor: "pointer", color: "#065f46", fontSize: "16px" }}
+                  className={styles.noticeDismiss}
+                  aria-label="Dismiss message"
                 >
-                  ×
+                  <CloseCircle size={20} color="currentColor" />
                 </button>
               </div>
             )}
@@ -532,7 +506,7 @@ export default function FacilityProfilePage() {
             </div>
 
             {/* Bottom 2-Column Section (LOCATION & MAP) */}
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(320px, 1fr))", gap: "24px" }}>
+            <div className={styles.profileTwoCol}>
               {/* LOCATION Card */}
               <div className={styles.profileCard}>
                 <h2 className={styles.profileCardHeading}>Location & Contact</h2>
@@ -562,28 +536,7 @@ export default function FacilityProfilePage() {
               {/* MAP Illustration Card */}
               <div className={styles.mapCard}>
                 <div className={styles.mapVisualWrap}>
-                  <svg
-                    width="100%"
-                    height="100%"
-                    viewBox="0 0 400 200"
-                    fill="none"
-                    xmlns="http://www.w3.org/2000/svg"
-                    style={{ position: "absolute", inset: 0, opacity: 0.15 }}
-                  >
-                    <path
-                      d="M20 50 Q 80 20, 140 60 T 260 70 T 380 40"
-                      stroke="#0a2647"
-                      strokeWidth="2"
-                      fill="none"
-                    />
-                    <path
-                      d="M30 140 Q 90 100, 160 130 T 280 120 T 370 150"
-                      stroke="#0a2647"
-                      strokeWidth="2"
-                      fill="none"
-                    />
-                    <circle cx="160" cy="80" r="40" stroke="#1b8a8a" strokeWidth="1" strokeDasharray="4 4" fill="none" />
-                  </svg>
+                  <img src="/images/common/map-illustration.png" alt="" className={styles.mapIllustration} />
 
                   <div className={styles.mapMarkerWrap}>
                     <div className={styles.mapMarkerPulse} />
@@ -609,7 +562,8 @@ export default function FacilityProfilePage() {
                       rel="noopener noreferrer"
                       className={styles.mapDirectionsLink}
                     >
-                      Get Directions ↗
+                      Get Directions
+                      <ExportSquare size={16} color="currentColor" />
                     </a>
                   ) : (
                     <span style={{ fontSize: "12px", color: "#8e9baa" }}>Standard Facility Map</span>
@@ -623,18 +577,22 @@ export default function FacilityProfilePage() {
           {isEditModalOpen && (
             <div className={styles.modalBackdrop} onClick={() => setIsEditModalOpen(false)}>
               <div
-                className={styles.modalCard}
+                className={`${styles.modalCard} ${styles.modalCardWide}`}
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="facility-edit-title"
                 onClick={(e) => e.stopPropagation()}
-                style={{ maxWidth: "680px", maxHeight: "90vh", overflowY: "auto" }}
               >
                 <div className={styles.modalHeader}>
-                  <h3 className={styles.modalTitle}>Edit Facility Profile</h3>
+                  <h3 className={styles.modalTitle} id="facility-edit-title">Edit Facility Profile</h3>
                   <button
                     type="button"
                     onClick={() => setIsEditModalOpen(false)}
                     className={styles.modalCloseBtn}
+                    aria-label="Close edit profile dialog"
+                    autoFocus
                   >
-                    ✕
+                    <CloseCircle size={22} color="currentColor" />
                   </button>
                 </div>
 

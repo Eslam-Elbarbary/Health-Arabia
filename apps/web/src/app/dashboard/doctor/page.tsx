@@ -17,7 +17,9 @@ import {
   ShieldSecurity,
 } from "iconsax-react";
 import { SiteHeader } from "@/components/site/SiteHeader";
-import { SimpleAuthFooter } from "@/components/site/SimpleAuthFooter";
+import { PortalError, PortalLoading } from "@/components/portal/PortalStates";
+import { defaultFooterContent, portalHeaderContent } from "@/lib/home-content";
+import { SiteFooter } from "@/components/site/SiteFooter";
 import { ThreePartyChatModal } from "@/components/chat/ThreePartyChatModal";
 import styles from "@/components/portal/portal.module.css";
 
@@ -219,6 +221,11 @@ export default function DoctorDashboardPage() {
     switch (status.toUpperCase()) {
       case "UNDER_REVIEW":
         return styles.statusUnderReview;
+      case "HIRE_REQUESTED":
+        return styles.statusHireRequested;
+      case "NOT_SELECTED":
+      case "WITHDRAWN":
+        return styles.statusMuted;
       case "APPROVED":
       case "HIRED":
       case "COMPLETED":
@@ -238,53 +245,27 @@ export default function DoctorDashboardPage() {
         return "Under Review";
       case "SUBMITTED":
         return "Applied";
-      default:
-        return status.replace(/_/g, " ").toLowerCase();
+      case "HIRE_REQUESTED":
+        return "Hire Requested";
+      case "NOT_SELECTED":
+        return "Not Selected";
+      default: {
+        const words = status.replace(/_/g, " ").toLowerCase();
+        return words.charAt(0).toUpperCase() + words.slice(1);
+      }
     }
   };
 
-  const headerContent = {
-    nav: [
-      { label: "Home", href: "/" },
-      { label: "About", href: "/about" },
-      { label: "Countries", href: "/countries", hasMenu: true },
-      { label: "Hospitals", href: "/hospitals" },
-      { label: "FAQ’s", href: "/faqs" },
-      { label: "Contact Us", href: "/contact" },
-    ],
-    jobsLink: { label: "Available Jobs", href: "/jobs" },
-    secondaryLink: null,
-    joinMenu: {
-      label: "Join Us",
-      items: [
-        { label: "Join as Healthcare Professional", href: "/login/doctor", icon: "doctor" as const },
-        { label: "Join as Hospital / Clinic", href: "/login/facility", icon: "facility" as const },
-      ],
-    },
-  };
 
   return (
     <div className={styles.portalContainer}>
-      <SiteHeader content={headerContent} activeHref="/dashboard/doctor" />
+      <SiteHeader content={portalHeaderContent} activeHref="/dashboard/doctor" />
 
       <main className={styles.portalMain}>
         {loading ? (
-          <div className={styles.loadingStateWrap}>
-            <div className={styles.spinner} />
-            <p style={{ color: "#5b6e84", fontSize: "15px" }}>Loading your candidate dashboard...</p>
-          </div>
+          <PortalLoading label="Loading your candidate dashboard..." />
         ) : error ? (
-          <div className={styles.errorStateWrap}>
-            <h2 style={{ color: "#0a2647", fontSize: "20px" }}>Unable to load dashboard</h2>
-            <p style={{ color: "#5b6e84", fontSize: "14px" }}>{error}</p>
-            <button
-              onClick={() => window.location.reload()}
-              className={styles.btnSolidTeal}
-              style={{ marginTop: "12px" }}
-            >
-              Try Again
-            </button>
-          </div>
+          <PortalError title="Unable to load dashboard" message={error} />
         ) : data ? (
           <>
             {/* Welcome Banner matching Figma 430:3164 */}
@@ -297,24 +278,11 @@ export default function DoctorDashboardPage() {
 
             {/* Profile Under Review Banner matching Figma Pop 473:2723 */}
             {data.canAccessJobFeatures === false && (
-              <div
-                style={{
-                  background: "#e8f3f3",
-                  border: "1px solid #1b8a8a",
-                  borderRadius: "12px",
-                  padding: "16px 20px",
-                  marginBottom: "24px",
-                  display: "flex",
-                  alignItems: "center",
-                  gap: "14px",
-                  color: "#0a2647",
-                }}
-              >
-                <div>
-                  <h3 style={{ fontSize: "15px", fontWeight: 700, margin: "0 0 4px 0", color: "#1b8a8a" }}>
-                    Your Profile Is Under Review
-                  </h3>
-                  <p style={{ fontSize: "13px", color: "#3b516c", margin: 0, lineHeight: 1.5 }}>
+              <div className={`${styles.notice} ${styles.noticeInfo}`} role="status">
+                <ShieldSecurity size={22} color="currentColor" variant="Bold" />
+                <div className={styles.noticeBody}>
+                  <h3 className={styles.noticeTitle}>Your Profile Is Under Review</h3>
+                  <p className={styles.noticeText}>
                     Your medical credentials and licensing documents are currently being verified by the platform administration team. Job applications, saved opportunities, and GCC credential matching will be enabled once your profile has been approved.
                   </p>
                 </div>
@@ -325,7 +293,7 @@ export default function DoctorDashboardPage() {
             <div className={styles.dashboardGrid}>
               <div className={styles.mainColumn}>
                 {/* Stat Cards (Saved Jobs & Applications) */}
-                <div className={styles.statCardsGrid}>
+                <div className={styles.statCardsGrid} data-reveal-stagger>
                   <div className={styles.statCard}>
                     <div className={styles.statIconWrap}>
                       <Save2 size={24} color="currentColor" variant="Outline" />
@@ -349,29 +317,14 @@ export default function DoctorDashboardPage() {
 
                 {/* Consent Alert Banner */}
                 {consentAlert && (
-                  <div
-                    style={{
-                      background: "#e8f3f3",
-                      border: "1px solid #1b8a8a",
-                      borderRadius: "12px",
-                      padding: "16px 20px",
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "space-between",
-                      color: "#0a2647",
-                      fontSize: "14px",
-                      fontWeight: 600,
-                      marginBottom: "24px",
-                    }}
-                  >
-                    <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
-                      <TickCircle size={22} color="#1b8a8a" variant="Bold" />
-                      <span>{consentAlert}</span>
-                    </div>
+                  <div className={`${styles.notice} ${styles.noticeSuccess}`} role="status">
+                    <TickCircle size={22} color="currentColor" variant="Bold" />
+                    <p className={`${styles.noticeBody} ${styles.noticeText}`}>{consentAlert}</p>
                     <button
                       type="button"
                       onClick={() => setConsentAlert(null)}
-                      style={{ background: "none", border: "none", cursor: "pointer", color: "#5b6e84" }}
+                      className={styles.noticeDismiss}
+                      aria-label="Dismiss message"
                     >
                       <CloseCircle size={20} color="currentColor" />
                     </button>
@@ -380,14 +333,13 @@ export default function DoctorDashboardPage() {
 
                 {/* Hiring Inquiries & Consent Decisions Section */}
                 {data.consentRequests && data.consentRequests.length > 0 && (
-                  <div style={{ marginBottom: "32px" }}>
+                  <section className={styles.consentSection} aria-labelledby="consent-heading">
                     <div className={styles.sectionHeader}>
-                      <h2 className={styles.sectionTitle}>
+                      <h2 className={styles.sectionTitle} id="consent-heading">
                         Hiring Inquiries & Identity Consent ({data.consentRequests.length})
                       </h2>
                     </div>
-
-                    <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
+                    <div className={styles.consentSection} data-reveal-stagger>
                       {data.consentRequests.map((req) => {
                         const isPending = req.doctorConsentStatus === "PENDING";
                         const isGranted = req.doctorConsentStatus === "GRANTED";
@@ -397,61 +349,34 @@ export default function DoctorDashboardPage() {
                         const isBusy = processingConsentId === req.id;
 
                         return (
-                          <div
+                          <article
                             key={req.id}
-                            style={{
-                              background: "#ffffff",
-                              border: isApproved ? "1px solid #1b8a8a" : "1px solid #e2e8f0",
-                              borderRadius: "16px",
-                              padding: "24px",
-                              boxShadow: "0 2px 8px rgba(10, 38, 71, 0.04)",
-                            }}
+                            className={`${styles.consentCard} ${isPending || (isApproved && !isRevoked) ? styles.consentCardActive : ""}`}
                           >
-                            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: "12px" }}>
+                            <div className={styles.consentHead}>
                               <div>
-                                <div style={{ display: "flex", alignItems: "center", gap: "8px", marginBottom: "6px" }}>
-                                  <span style={{ fontSize: "12px", fontWeight: 700, color: "#1b8a8a", background: "#e8f3f3", padding: "2px 8px", borderRadius: "6px" }}>
-                                    {req.jobRef}
-                                  </span>
-                                  <h3 style={{ margin: 0, fontSize: "17px", fontWeight: 700, color: "#0a2647" }}>
-                                    {req.jobTitle}
-                                  </h3>
+                                <div className={styles.consentTitleRow}>
+                                  <span className={styles.consentRef}>{req.jobRef}</span>
+                                  <h3 className={styles.consentTitle}>{req.jobTitle}</h3>
                                 </div>
-                                <span style={{ fontSize: "13px", color: "#5b6e84" }}>
+                                <span className={styles.consentMeta}>
                                   Location: {req.location} • Application ID: {req.candidateCode}
                                 </span>
                               </div>
-
                               <div>
-                                {isPending && (
-                                  <span style={{ fontSize: "12px", fontWeight: 700, backgroundColor: "#fef3c7", color: "#b45309", padding: "4px 12px", borderRadius: "12px" }}>
-                                    ⏳ Consent Decision Required
-                                  </span>
-                                )}
+                                {isPending && <span className={`${styles.badge} ${styles.badgeWarning}`}>Consent decision required</span>}
                                 {isGranted && !isApproved && (
-                                  <span style={{ fontSize: "12px", fontWeight: 700, backgroundColor: "#eff6ff", color: "#1d4ed8", padding: "4px 12px", borderRadius: "12px" }}>
-                                    ✓ Consent Granted • Awaiting Platform Review
-                                  </span>
+                                  <span className={`${styles.badge} ${styles.badgeInfo}`}>Consent granted • Awaiting platform review</span>
                                 )}
                                 {isApproved && !isRevoked && (
-                                  <span style={{ fontSize: "12px", fontWeight: 700, backgroundColor: "#ecfdf5", color: "#047857", padding: "4px 12px", borderRadius: "12px" }}>
-                                    ● Identity Released • Coordination Active
-                                  </span>
+                                  <span className={`${styles.badge} ${styles.badgeSuccess}`}>Identity released • Coordination active</span>
                                 )}
-                                {isRevoked && (
-                                  <span style={{ fontSize: "12px", fontWeight: 700, backgroundColor: "#fef2f2", color: "#b91c1c", padding: "4px 12px", borderRadius: "12px" }}>
-                                    ✕ Consent Revoked (Read-Only)
-                                  </span>
-                                )}
-                                {isDeclined && (
-                                  <span style={{ fontSize: "12px", fontWeight: 700, backgroundColor: "#f1f5f9", color: "#64748b", padding: "4px 12px", borderRadius: "12px" }}>
-                                    ✕ Consent Declined
-                                  </span>
-                                )}
+                                {isRevoked && <span className={`${styles.badge} ${styles.badgeDanger}`}>Consent revoked (read-only)</span>}
+                                {isDeclined && <span className={`${styles.badge} ${styles.badgeNeutral}`}>Consent declined</span>}
                               </div>
                             </div>
 
-                            <p style={{ fontSize: "14px", color: "#3b516c", margin: "14px 0", lineHeight: 1.5 }}>
+                            <p className={styles.consentBody}>
                               {isPending
                                 ? "A verified healthcare facility has reviewed your anonymous qualifications and requested to connect with you. Granting consent allows platform administrators to reveal your name, verified profile, and CV to the facility for direct coordination."
                                 : isApproved
@@ -461,95 +386,55 @@ export default function DoctorDashboardPage() {
                                 : "This hiring inquiry is currently closed."}
                             </p>
 
-                            {/* Actions */}
-                            <div style={{ display: "flex", gap: "12px", alignItems: "center", flexWrap: "wrap", marginTop: "16px" }}>
-                              {isPending && (
-                                <>
+                            {(isPending || (isApproved && req.conversationId) || (isApproved && !isRevoked)) && (
+                              <div className={styles.consentActions}>
+                                {isPending && (
+                                  <>
+                                    <button
+                                      type="button"
+                                      disabled={isBusy}
+                                      onClick={() => handleGrantConsent(req.id)}
+                                      className={styles.btnSolidTeal}
+                                    >
+                                      {isBusy ? "Processing..." : "Grant Consent"}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={isBusy}
+                                      onClick={() => handleDeclineConsent(req.id)}
+                                      className={styles.btnQuiet}
+                                    >
+                                      Decline Inquiry
+                                    </button>
+                                  </>
+                                )}
+                                {isApproved && req.conversationId && (
+                                  <button
+                                    type="button"
+                                    onClick={() => setActiveChatConversationId(req.conversationId)}
+                                    className={styles.btnNavy}
+                                  >
+                                    <Messages1 size={18} color="currentColor" variant="Bold" />
+                                    <span>{isRevoked ? "View Archived Chat" : "Open 3-Party Chat"}</span>
+                                  </button>
+                                )}
+                                {isApproved && !isRevoked && (
                                   <button
                                     type="button"
                                     disabled={isBusy}
-                                    onClick={() => handleGrantConsent(req.id)}
-                                    style={{
-                                      padding: "10px 20px",
-                                      borderRadius: "10px",
-                                      background: "#1b8a8a",
-                                      color: "#ffffff",
-                                      border: "none",
-                                      fontWeight: 700,
-                                      fontSize: "14px",
-                                      cursor: isBusy ? "not-allowed" : "pointer",
-                                    }}
+                                    onClick={() => handleRevokeConsent(req.id)}
+                                    className={styles.btnDangerOutline}
                                   >
-                                    {isBusy ? "Processing..." : "Grant Consent"}
+                                    Revoke Consent
                                   </button>
-                                  <button
-                                    type="button"
-                                    disabled={isBusy}
-                                    onClick={() => handleDeclineConsent(req.id)}
-                                    style={{
-                                      padding: "10px 18px",
-                                      borderRadius: "10px",
-                                      background: "#f1f5f9",
-                                      color: "#64748b",
-                                      border: "none",
-                                      fontWeight: 600,
-                                      fontSize: "14px",
-                                      cursor: isBusy ? "not-allowed" : "pointer",
-                                    }}
-                                  >
-                                    Decline Inquiry
-                                  </button>
-                                </>
-                              )}
-
-                              {isApproved && req.conversationId && (
-                                <button
-                                  type="button"
-                                  onClick={() => setActiveChatConversationId(req.conversationId)}
-                                  style={{
-                                    display: "inline-flex",
-                                    alignItems: "center",
-                                    gap: "8px",
-                                    padding: "10px 20px",
-                                    borderRadius: "10px",
-                                    background: "#0a2647",
-                                    color: "#ffffff",
-                                    border: "none",
-                                    fontWeight: 700,
-                                    fontSize: "14px",
-                                    cursor: "pointer",
-                                  }}
-                                >
-                                  <Messages1 size={18} color="#ffffff" variant="Bold" />
-                                  <span>{isRevoked ? "View Archived Chat" : "Open 3-Party Chat"}</span>
-                                </button>
-                              )}
-
-                              {isApproved && !isRevoked && (
-                                <button
-                                  type="button"
-                                  disabled={isBusy}
-                                  onClick={() => handleRevokeConsent(req.id)}
-                                  style={{
-                                    padding: "10px 16px",
-                                    borderRadius: "10px",
-                                    background: "none",
-                                    color: "#be123c",
-                                    border: "1px solid #fecaca",
-                                    fontWeight: 600,
-                                    fontSize: "13px",
-                                    cursor: isBusy ? "not-allowed" : "pointer",
-                                  }}
-                                >
-                                  Revoke Consent
-                                </button>
-                              )}
-                            </div>
-                          </div>
+                                )}
+                              </div>
+                            )}
+                          </article>
                         );
                       })}
                     </div>
-                  </div>
+                  </section>
                 )}
 
                 {/* My Applications Section */}
@@ -559,20 +444,19 @@ export default function DoctorDashboardPage() {
                   </div>
 
                   {data.canAccessJobFeatures === false ? (
-                    <div className={styles.emptyStateWrap}>
-                      <p style={{ color: "#5b6e84", fontSize: "15px" }}>
-                        Application tracking requires platform account approval.
-                      </p>
-                    </div>
+                    <p className={styles.emptyInline}>Application tracking requires platform account approval.</p>
                   ) : data.applications.length === 0 ? (
                     <div className={styles.emptyStateWrap}>
-                      <p style={{ color: "#5b6e84", fontSize: "15px" }}>You have not submitted any applications yet.</p>
-                      <Link href="/jobs" className={styles.btnSolidTeal} style={{ marginTop: "8px" }}>
+                      <span className={styles.stateIcon} aria-hidden="true">
+                        <Briefcase size={26} color="currentColor" variant="Outline" />
+                      </span>
+                      <p className={styles.stateText}>You have not submitted any applications yet.</p>
+                      <Link href="/jobs" className={`${styles.btnSolidTeal} ${styles.stateAction}`}>
                         Explore Open Jobs
                       </Link>
                     </div>
                   ) : (
-                    <div className={styles.applicationList}>
+                    <div className={styles.applicationList} data-reveal-stagger>
                       {data.applications.map((app) => (
                         <div key={app.id} className={styles.applicationCard}>
                           <div className={styles.appCardInfo}>
@@ -603,11 +487,17 @@ export default function DoctorDashboardPage() {
                   <div className={styles.sectionHeader}>
                     <h2 className={styles.sectionTitle}>Recommended Opportunities</h2>
                     <Link href="/jobs" className={styles.sectionActionLink}>
-                      Browse All →
+                      Browse All
+                      <ArrowRight size={16} color="currentColor" />
                     </Link>
                   </div>
 
-                  <div className={styles.jobCardsList}>
+                  {data.recommendedOpportunities.length === 0 ? (
+                    <p className={styles.emptyInline}>
+                      No recommendations yet. <Link href="/jobs">Browse all available jobs</Link>.
+                    </p>
+                  ) : (
+                  <div className={styles.jobCardsList} data-reveal-stagger>
                     {data.recommendedOpportunities.map((job) => (
                       <div key={job.id} className={styles.jobCard}>
                         <div className={styles.jobCardTopRow}>
@@ -647,6 +537,7 @@ export default function DoctorDashboardPage() {
                       </div>
                     ))}
                   </div>
+                  )}
                 </div>
 
                 {/* Saved Opportunities Section */}
@@ -658,7 +549,7 @@ export default function DoctorDashboardPage() {
                       </h2>
                     </div>
 
-                    <div className={styles.jobCardsList}>
+                    <div className={styles.jobCardsList} data-reveal-stagger>
                       {data.savedOpportunities.map((job) => (
                         <div key={job.id} className={styles.jobCard}>
                           <div className={styles.jobCardTopRow}>
@@ -709,11 +600,9 @@ export default function DoctorDashboardPage() {
                   </div>
 
                   {notifications.length === 0 ? (
-                    <p style={{ color: "#8e9baa", fontSize: "14px", padding: "16px 0", textAlign: "center" }}>
-                      No new notifications.
-                    </p>
+                    <p className={styles.emptyInline}>No new notifications.</p>
                   ) : (
-                    <div className={styles.notificationList}>
+                    <div className={styles.notificationList} data-reveal-stagger>
                       {notifications.map((n) => (
                         <div key={n.id} className={styles.notificationItem}>
                           <div className={styles.notificationTop}>
@@ -741,7 +630,7 @@ export default function DoctorDashboardPage() {
         />
       )}
 
-      <SimpleAuthFooter />
+      <SiteFooter content={defaultFooterContent} />
     </div>
   );
 }

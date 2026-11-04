@@ -37,7 +37,9 @@ export default async function ContactPage() {
             </>
           ) : null}
           <div className={`container ${styles.pageHeroContent}`}>
-            <h1 className={styles.pageHeroTitle}>{hero?.title ?? "Contact Us"}</h1>
+            <h1 className={styles.pageHeroTitle} data-split>
+              {hero?.title ?? "Contact Us"}
+            </h1>
             <p className={styles.pageHeroBody}>
               {hero?.body ??
                 "HealthArabia partners directly with premium government, military, and private entities across Saudi Arabia and the GCC region to source high-caliber candidates."}
@@ -49,16 +51,16 @@ export default async function ContactPage() {
         <section className={styles.contactSection}>
           <div className={`container ${styles.contactGrid}`}>
             {/* Left: Send Us a Message Form Card */}
-            <div className={styles.contactFormCard}>
+            <div className={styles.contactFormCard} data-reveal="left">
               <h2 className={styles.formTitle}>Send Us a Message</h2>
               <ContactForm subjects={subjects} />
             </div>
 
             {/* Right: Direct Contacts & Map */}
-            <div className={styles.directContactsCol}>
+            <div className={styles.directContactsCol} data-reveal="right">
               <div className={styles.directContactsCard}>
                 <h2 className={styles.formTitle}>Direct Contacts</h2>
-                <div className={styles.directContactsList}>
+                <div className={styles.directContactsList} data-reveal-stagger="left">
                   <div className={styles.directContactItem}>
                     <div className={styles.contactIconCircle}>
                       <Call size={20} color="currentColor" variant="Bold" />
@@ -98,7 +100,7 @@ export default async function ContactPage() {
               </div>
 
               {/* Map Illustration Card */}
-              <div className={styles.mapCard}>
+              <div className={styles.mapCard} data-reveal="mask">
                 <img
                   src="/images/common/map-illustration.png"
                   alt="Health Arabia Office Location Map"

@@ -3,53 +3,74 @@
 import { usePathname, useSearchParams } from "next/navigation";
 import { useEffect, useRef } from "react";
 
-// Controls the branded preloader (markup in app/layout.tsx, styles in globals.css) and the scroll
-// position on page changes. State lives in data attributes on <html> so React never re-renders it:
-//   no attribute            initial load: preloader visible (CSS fades it out on its own after ~3s)
-//   data-preloader="done"   hidden
-//   data-preloader="route"  shown during a navigation that takes longer than ROUTE_DELAY_MS
+// Controls the branded preloader and the short page-to-page transition (markup in components/site/Preloader.tsx, styles in
+// globals.css) and the scroll position on page changes. State lives in data attributes on <html> so React never re-renders it:
+//   data-preloader            absent: first visit, preloader visible (CSS lifts it on its own at the hard cap)
+//                             "done": lifted; "skip": already seen in this session (set before first paint by the inline
+//                             script in app/layout.tsx; `?preloader=1` in the address always shows it again)
+//   data-route="go"           a client navigation is in flight: a quick branded veil (never takes clicks or focus)
 
-const MIN_INITIAL_MS = 500; // keeps the logo from flashing on fast loads
+// Tune here. The first visit of a session shows the preloader for at least this long, even if the page is ready sooner.
+export const PRELOADER_MIN_MS = 3000;
+const PRELOADER_MIN_REDUCED_MS = 1000; // calm static logo for people who prefer reduced motion
+const PRELOADER_HARD_CAP_MS = 5500; // never block longer than this, however slow the page is
 const MAX_FONT_WAIT_MS = 1200;
-const ROUTE_DELAY_MS = 350; // instant navigations never show the overlay
-const ROUTE_FAILSAFE_MS = 10000; // a stalled or failed navigation can never leave the overlay up
-
-function setPreloader(state: "done" | "route") {
-  document.documentElement.dataset.preloader = state;
-}
+const ROUTE_MIN_MS = 600; // a page-to-page veil lasts about half a second
+const ROUTE_FAILSAFE_MS = 10000; // a stalled or failed navigation can never leave the veil up
+const SEEN_KEY = "ha-preloader-seen";
 
 export function RouteTransitions() {
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const routeKey = `${pathname}?${searchParams.toString()}`;
 
-  const showTimer = useRef<number | undefined>(undefined);
   const failsafeTimer = useRef<number | undefined>(undefined);
+  const hideTimer = useRef<number | undefined>(undefined);
+  const routeStarted = useRef(0);
   const fromHistory = useRef(false);
   const previousPathname = useRef(pathname);
 
-  // Initial load: hide once hydrated, fonts are ready (capped) and the minimum time has passed
+  // Initial load: lift the preloader once hydrated, fonts are ready (capped) and the minimum time has passed
   useEffect(() => {
-    let cancelled = false;
+    const root = document.documentElement;
+    if (root.dataset.preloader === "skip" || root.dataset.preloader === "done") return;
+    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const min = reduce ? PRELOADER_MIN_REDUCED_MS : PRELOADER_MIN_MS;
+    root.style.setProperty("--pl-min", `${min}ms`);
+
+    let finished = false;
+    const finish = () => {
+      if (finished) return;
+      finished = true;
+      root.dataset.preloader = "done";
+      try {
+        sessionStorage.setItem(SEEN_KEY, "1");
+      } catch {
+        // storage unavailable: the preloader simply shows again next visit
+      }
+    };
+
     const fontsReady = "fonts" in document ? document.fonts.ready : Promise.resolve();
-    const elapsed = performance.now();
-    Promise.race([fontsReady, new Promise((resolve) => setTimeout(resolve, MAX_FONT_WAIT_MS))])
-      .then(() => new Promise((resolve) => setTimeout(resolve, Math.max(0, MIN_INITIAL_MS - elapsed))))
-      .then(() => {
-        if (!cancelled && document.documentElement.dataset.preloader !== "route") setPreloader("done");
-      });
+    const fonts = Promise.race([fontsReady, new Promise((resolve) => window.setTimeout(resolve, MAX_FONT_WAIT_MS))]);
+    // Time is counted from the moment the preloader first appeared (set by the inline script in layout.tsx), not from the
+    // start of the navigation, so a slow first response never uses up the time the visitor is meant to see it.
+    const shownFor = () => performance.now() - ((window as unknown as { __plStart?: number }).__plStart ?? 0);
+    const minimum = new Promise((resolve) => window.setTimeout(resolve, Math.max(0, min - shownFor())));
+    Promise.all([fonts, minimum]).then(finish);
+    const cap = window.setTimeout(finish, Math.max(0, PRELOADER_HARD_CAP_MS - shownFor()));
+
     return () => {
-      cancelled = true;
+      window.clearTimeout(cap);
+      // React strict mode re-runs the effect: the next run starts its own timers
+      finished = true;
     };
   }, []);
 
-  // Navigation start: internal link clicks arm a delayed overlay; back/forward is remembered so its
-  // restored scroll position is left alone
+  // Navigation start: internal link clicks show the quick veil; back/forward is remembered so its restored
+  // scroll position is left alone
   useEffect(() => {
-    const clearTimers = () => {
-      window.clearTimeout(showTimer.current);
-      window.clearTimeout(failsafeTimer.current);
-    };
+    const root = document.documentElement;
+    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
     const onClick = (event: MouseEvent) => {
       if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
@@ -63,9 +84,12 @@ export function RouteTransitions() {
       if (url.pathname === window.location.pathname && url.search === window.location.search) return;
 
       fromHistory.current = false;
-      clearTimers();
-      showTimer.current = window.setTimeout(() => setPreloader("route"), ROUTE_DELAY_MS);
-      failsafeTimer.current = window.setTimeout(() => setPreloader("done"), ROUTE_FAILSAFE_MS);
+      if (reduce) return;
+      window.clearTimeout(hideTimer.current);
+      window.clearTimeout(failsafeTimer.current);
+      routeStarted.current = performance.now();
+      root.dataset.route = "go";
+      failsafeTimer.current = window.setTimeout(() => root.removeAttribute("data-route"), ROUTE_FAILSAFE_MS);
     };
 
     const onPopState = () => {
@@ -75,18 +99,23 @@ export function RouteTransitions() {
     document.addEventListener("click", onClick, true);
     window.addEventListener("popstate", onPopState);
     return () => {
-      clearTimers();
+      window.clearTimeout(hideTimer.current);
+      window.clearTimeout(failsafeTimer.current);
       document.removeEventListener("click", onClick, true);
       window.removeEventListener("popstate", onPopState);
     };
   }, []);
 
-  // Navigation end: hide the overlay; a new page starts at the top unless it came from history or
-  // targets a section
+  // Navigation end: the veil stays for its minimum half second, then goes; a new page starts at the top unless it
+  // came from history or targets a section
   useEffect(() => {
-    window.clearTimeout(showTimer.current);
+    const root = document.documentElement;
     window.clearTimeout(failsafeTimer.current);
-    if (document.documentElement.dataset.preloader === "route") setPreloader("done");
+    if (root.dataset.route === "go") {
+      const wait = Math.max(0, ROUTE_MIN_MS - (performance.now() - routeStarted.current));
+      window.clearTimeout(hideTimer.current);
+      hideTimer.current = window.setTimeout(() => root.removeAttribute("data-route"), wait);
+    }
 
     const pageChanged = previousPathname.current !== pathname;
     previousPathname.current = pathname;

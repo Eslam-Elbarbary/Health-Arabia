@@ -42,7 +42,9 @@ export default async function HospitalsPage({ searchParams }: Props) {
             </>
           ) : null}
           <div className={`container ${styles.pageHeroContent}`}>
-            <h1 className={styles.pageHeroTitle}>{hero?.title ?? "Healthcare Establishments"}</h1>
+            <h1 className={styles.pageHeroTitle} data-split>
+              {hero?.title ?? "Healthcare Establishments"}
+            </h1>
             <p className={styles.pageHeroBody}>
               {hero?.body ??
                 "HealthArabia partners directly with premium government, military, and private entities across Saudi Arabia and the GCC region to source high-caliber candidates."}
@@ -70,7 +72,7 @@ export default async function HospitalsPage({ searchParams }: Props) {
               </div>
             ) : (
               <>
-                <div className={styles.hospitalsGrid} data-reveal-stagger>
+                <div className={styles.hospitalsGrid} data-reveal-stagger="blur">
                   {facilities.map((facility) => (
                     <article key={facility.id} className={styles.hospitalCard} data-surface="dark">
                       {facility.logoUrl ? (

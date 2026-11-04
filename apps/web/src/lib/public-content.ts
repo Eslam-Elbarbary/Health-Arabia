@@ -67,6 +67,9 @@ export type CountryListItem = {
   summary: string | null;
   heroImageUrl: string | null;
   isGuidePublished: boolean;
+  // Photo gallery summary: number of published photos and the first few URLs for a card preview
+  galleryCount?: number;
+  galleryPreview?: string[];
 };
 
 export type CountriesContent = {
@@ -90,6 +93,19 @@ export type CountryGuideSectionItem = {
   sortOrder: number;
 };
 
+// A published gallery photo. Attribution (credit, licence, sourceUrl) is shown wherever the photo is licensed.
+export type CountryGalleryPhoto = {
+  id: string;
+  url: string;
+  caption: string | null;
+  alt: string;
+  credit: string | null;
+  licence: string | null;
+  sourceUrl: string | null;
+  width: number | null;
+  height: number | null;
+};
+
 export type CountryDetailsContent = {
   locale: "EN" | "AR";
   header: HeaderContent | null;
@@ -102,8 +118,12 @@ export type CountryDetailsContent = {
     summary: string | null;
     heroImageUrl: string | null;
     isGuidePublished: boolean;
+    // Optional facts entered by an Admin; null when not provided
+    population: string | null;
+    currency: string | null;
     cities: { id: string; name: string }[];
     guideSections: CountryGuideSectionItem[];
+    gallery?: CountryGalleryPhoto[];
   };
 };
 
@@ -349,3 +369,30 @@ export async function getManagedCities(locale: "EN" | "AR" = "EN"): Promise<Mana
 }
 
 
+
+// ---------------------------------------------------------------------------
+// Hospital plans (public Plans page and facility registration)
+// ---------------------------------------------------------------------------
+
+export type PublicPlan = {
+  slug: string;
+  name: string;
+  tagline: string | null;
+  price: { amount: number; currency: string; symbol: string | null; period: "MONTHLY" | "YEARLY" };
+  isFree: boolean;
+  maxActiveJobs: number | null;
+  features: string[];
+  isRecommended: boolean;
+};
+
+export async function getPublicPlans(locale: "EN" | "AR" = "EN"): Promise<PublicPlan[]> {
+  try {
+    const res = await fetch(`${apiUrl}/public/plans?locale=${locale.toLowerCase()}`, { cache: "no-store" });
+    if (!res.ok) return [];
+    const data = await res.json();
+    return Array.isArray(data.plans) ? (data.plans as PublicPlan[]) : [];
+  } catch (err) {
+    console.error("Failed to fetch plans:", err);
+    return [];
+  }
+}

@@ -98,9 +98,9 @@ export function OverviewPage() {
 
   const o = overview;
   const t = o.trends;
-  const pendingAccounts = o.accounts.pendingDoctors + o.accounts.pendingFacilities;
   const needs: ActionTile[] = [
-    { label: "Accounts to review", value: pendingAccounts, hint: `${o.accounts.pendingDoctors} doctor${o.accounts.pendingDoctors === 1 ? "" : "s"}, ${o.accounts.pendingFacilities} facilit${o.accounts.pendingFacilities === 1 ? "y" : "ies"}`, to: "/accounts?status=PENDING_REVIEW" },
+    { label: "Healthcare registrations to review", value: o.accounts.pendingDoctors, hint: "Professional profiles and private documents", to: "/healthcare-registrations?status=PENDING_REVIEW" },
+    { label: "Hospital registrations to review", value: o.accounts.pendingFacilities, hint: "Hospitals and clinics", to: "/accounts?status=PENDING_REVIEW" },
     { label: "Jobs to approve", value: o.jobs.pendingReview, hint: "Approve to publish, or ask for changes", to: "/jobs?status=PENDING_REVIEW" },
     { label: "Identity releases to decide", value: o.hireRequests.releasesAwaitingDecision, hint: "The doctor agreed — approve or decline", to: "/hire-requests?attention=decision" },
     { label: "Placements to complete", value: o.hireRequests.placementsReadyToComplete, hint: "Doctor and facility are connected", to: "/hire-requests?attention=complete" },
@@ -219,7 +219,7 @@ export function OverviewPage() {
                 { key: "listed", label: "Facilities in the Hospitals directory", value: o.directory.listed },
                 { key: "unlisted", label: "Approved facilities not listed", value: o.directory.approvedUnlisted },
               ]}
-              onRow={(k) => navigate(k === "doctors" ? "/accounts?role=DOCTOR&status=APPROVED" : k === "facilities" ? "/accounts?role=FACILITY&status=APPROVED" : "/directory")}
+              onRow={(k) => navigate(k === "doctors" ? "/healthcare-registrations?status=APPROVED" : k === "facilities" ? "/accounts?role=FACILITY&status=APPROVED" : "/directory")}
             />
           </div>
         </div>

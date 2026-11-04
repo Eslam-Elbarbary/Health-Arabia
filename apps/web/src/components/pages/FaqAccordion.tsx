@@ -29,7 +29,7 @@ export function FaqAccordion({ faqs }: { faqs: FaqItem[] }) {
   }
 
   return (
-    <div className={styles.faqList} data-reveal-stagger>
+    <div className={styles.faqList} data-reveal-stagger="left">
       {faqs.map((faq) => {
         const isOpen = !!openIds[faq.id];
         return (

@@ -1,0 +1,410 @@
+/* Jobs page filters: compact accordion panel on desktop, slide-over drawer below 1025px.
+   Sticky offsets follow the header through --header-offset (published by MotionLayer). */
+
+.wrap {
+  min-width: 0;
+  /* stretch to the row height so the sticky panel has room to travel while the jobs scroll */
+  align-self: stretch;
+}
+
+/* ---- "Filters" bar (tablet and phone only) ---- */
+.mobileBar {
+  display: none;
+  flex-direction: column;
+  gap: 10px;
+  margin-bottom: 4px;
+}
+
+.openButton {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  gap: 10px;
+  min-height: 44px;
+  padding: 0 18px;
+  border-radius: 12px;
+  border: 1px solid var(--blue-50);
+  background: var(--white);
+  color: var(--blue-500);
+  font-size: 15px;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: 0 4px 12px rgba(10, 38, 71, 0.05);
+  transition:
+    border-color var(--duration) ease,
+    box-shadow var(--duration) ease;
+}
+
+.openButton:hover {
+  border-color: var(--green-500);
+}
+
+.countBadge {
+  display: inline-grid;
+  place-items: center;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 6px;
+  border-radius: 11px;
+  background: var(--green-500);
+  color: var(--white);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+/* ---- Panel ---- */
+.panel {
+  position: sticky;
+  top: calc(var(--header-offset, var(--header-height)) + 16px);
+  max-height: calc(100vh - var(--header-offset, var(--header-height)) - 32px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--blue-50);
+  border-radius: 20px;
+  background: var(--white);
+  box-shadow: 0 4px 12px rgba(10, 38, 71, 0.04);
+  transition:
+    top 0.4s var(--ease-out),
+    max-height 0.4s var(--ease-out);
+}
+
+.panelHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 20px 20px 14px;
+}
+
+.panelTitle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--blue-500);
+}
+
+.clearLink {
+  padding: 4px 0;
+  border: 0;
+  background: transparent;
+  color: var(--green-500);
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.clearLink:hover {
+  text-decoration: underline;
+}
+
+.closeButton {
+  display: none;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  margin: -8px -8px -8px 0;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--blue-400);
+  cursor: pointer;
+}
+
+.closeButton:hover {
+  background: var(--green-50);
+  color: var(--green-500);
+}
+
+.panelBody {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 0 20px 8px;
+  overscroll-behavior: contain;
+}
+
+/* ---- Chips of the active filters ---- */
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 0;
+  margin: 0 0 12px;
+  list-style: none;
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  min-height: 32px;
+  padding: 0 6px 0 12px;
+  border: 1px solid rgba(27, 138, 138, 0.28);
+  border-radius: 16px;
+  background: var(--green-50);
+  color: var(--blue-500);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.chipLabel {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chipRemove {
+  display: inline-grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 24px;
+  height: 24px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--blue-400);
+  cursor: pointer;
+}
+
+.chipRemove:hover {
+  background: var(--white);
+  color: var(--green-500);
+}
+
+/* ---- Accordion groups ---- */
+.group {
+  border-top: 1px solid var(--blue-50);
+}
+
+.groupButton {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 48px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--blue-400);
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.5px;
+  text-align: left;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.groupButton:hover {
+  color: var(--green-500);
+}
+
+.groupName {
+  flex: 1;
+}
+
+.chevron {
+  flex-shrink: 0;
+  transition: transform var(--duration) var(--ease-out);
+}
+
+.groupButton[aria-expanded="true"] .chevron {
+  transform: rotate(180deg);
+}
+
+.groupBody {
+  padding: 2px 0 16px;
+}
+
+.groupBody[hidden] {
+  display: none;
+}
+
+.search {
+  width: 100%;
+  height: 40px;
+  margin-bottom: 10px;
+  padding: 0 12px;
+  border: 1px solid var(--blue-50);
+  border-radius: 10px;
+  background: var(--page-bg);
+  color: var(--blue-500);
+  font-size: 14px;
+  outline: none;
+}
+
+.search:focus {
+  border-color: var(--green-500);
+  background: var(--white);
+}
+
+.options {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.option {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 36px;
+  padding: 4px 8px;
+  margin: 0 -8px;
+  border-radius: 8px;
+  color: var(--blue-500);
+  font-size: 14px;
+  line-height: 1.3;
+  cursor: pointer;
+  user-select: none;
+  transition: background-color var(--duration-fast) ease;
+}
+
+.option:hover {
+  background: var(--page-bg);
+}
+
+.option input {
+  flex-shrink: 0;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--green-500);
+}
+
+.optionSelected {
+  font-weight: 700;
+}
+
+.more {
+  margin-top: 8px;
+  padding: 4px 0;
+  border: 0;
+  background: transparent;
+  color: var(--green-500);
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.more:hover {
+  text-decoration: underline;
+}
+
+.noMatch {
+  margin: 4px 0 0;
+  color: var(--blue-300);
+  font-size: 13px;
+}
+
+/* ---- Drawer footer (tablet and phone) ---- */
+.panelFoot {
+  display: none;
+  gap: 10px;
+  padding: 14px 20px calc(14px + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--blue-50);
+  background: var(--white);
+}
+
+.footClear,
+.footApply {
+  flex: 1;
+  min-height: 46px;
+  border-radius: 12px;
+  font-size: 15px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.footClear {
+  border: 1px solid var(--blue-50);
+  background: var(--white);
+  color: var(--blue-400);
+}
+
+.footApply {
+  border: 0;
+  background: var(--green-500);
+  color: var(--white);
+}
+
+.footApply:hover {
+  background: #157070;
+}
+
+.backdrop {
+  display: none;
+}
+
+/* ---- Below 1025px: the panel becomes a slide-over drawer ---- */
+@media (max-width: 1024px) {
+  .mobileBar {
+    display: flex;
+  }
+
+  .closeButton,
+  .panelFoot {
+    display: flex;
+  }
+
+  .panel {
+    position: fixed;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 1200;
+    width: min(92vw, 380px);
+    max-height: none;
+    border-radius: 0 20px 20px 0;
+    visibility: hidden;
+    transform: translateX(-104%);
+    transition:
+      transform 0.32s var(--ease-out),
+      visibility 0s linear 0.32s;
+  }
+
+  .panelOpen {
+    visibility: visible;
+    transform: none;
+    transition-delay: 0s;
+    box-shadow: 0 0 60px rgba(10, 38, 71, 0.3);
+  }
+
+  .backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 1190;
+    display: block;
+    visibility: hidden;
+    opacity: 0;
+    background: rgba(10, 38, 71, 0.45);
+    transition:
+      opacity 0.25s ease,
+      visibility 0s linear 0.25s;
+  }
+
+  .backdropOpen {
+    visibility: visible;
+    opacity: 1;
+    transition-delay: 0s;
+  }
+
+  /* The chips live in the bar on small screens, so the drawer shows them only when it has no room issue */
+  .panel .chips {
+    margin-top: 4px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .panel,
+  .backdrop {
+    transition-duration: 0.01ms !important;
+    transition-delay: 0s !important;
+  }
+}

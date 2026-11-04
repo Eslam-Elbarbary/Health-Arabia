@@ -1,5 +1,6 @@
 import {
   CvBanner,
+  DestinationTicker,
   Hero,
   LatestJobs,
   Partners,
@@ -48,6 +49,7 @@ export default async function HomePage() {
       <main>
         {heroSection ? <Hero section={heroSection} options={content.searchOptions} /> : null}
         {statsSection ? <Stats section={statsSection} /> : null}
+        <DestinationTicker countries={content.searchOptions.countries} />
         {latestJobsSection ? (
           <LatestJobs section={latestJobsSection} jobs={content.latestJobs} />
         ) : null}

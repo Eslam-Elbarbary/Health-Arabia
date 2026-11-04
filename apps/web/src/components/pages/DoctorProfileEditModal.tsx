@@ -16,6 +16,8 @@ interface SpecialtyOption {
   id: string;
   name: string;
   slug?: string;
+  // Healthcare Type slugs the specialty is offered to
+  healthcareTypes?: string[];
 }
 
 interface EducationEntry {
@@ -51,6 +53,8 @@ interface Props {
   onSuccess: (message: string) => void;
   initialData: any;
   options: {
+    // Complete nationality / residence list (ISO code); `countries` stays the job-destination list
+    worldCountries?: { isoCode: string; name: string }[];
     countries: CountryOption[];
     specialties: SpecialtyOption[];
   };
@@ -76,14 +80,22 @@ export function DoctorProfileEditModal({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  // Specialties offered to the professional's own Healthcare Type (shown read-only; it cannot be changed here).
+  // Saved specialties always stay visible, even legacy ones that are no longer offered. Without a type, show all.
+  const typeSlug: string | undefined = initialData?.healthcareType?.slug;
+  const typeName: string | undefined = initialData?.healthcareType?.name;
+  const savedSpecialtyIds: string[] = [initialData?.primarySpecialtyId, ...(initialData?.additionalSpecialtyIds || [])].filter(Boolean);
+  const offeredSpecialties = typeSlug
+    ? options.specialties.filter((s) => (s.healthcareTypes ?? []).includes(typeSlug) || savedSpecialtyIds.includes(s.id))
+    : options.specialties;
+  const primarySpecialtyLabel = typeSlug && typeSlug !== "doctors" ? "Specialty" : "Primary Specialty";
+
   // Step 1: Personal Details
   const [fullName, setFullName] = useState(initialData?.fullName || "");
   const [dateOfBirth, setDateOfBirth] = useState(initialData?.dateOfBirth || "");
   const [gender, setGender] = useState(initialData?.gender || "MALE");
-  const [nationalityId, setNationalityId] = useState(initialData?.nationalityId || options.countries[0]?.id || "");
-  const [residenceCountryId, setResidenceCountryId] = useState(
-    initialData?.residenceCountryId || options.countries[0]?.id || ""
-  );
+  const [nationalityIso, setNationalityIso] = useState<string>(initialData?.nationalityIso || "");
+  const [residenceIso, setResidenceIso] = useState<string>(initialData?.residenceIso || "");
   const [mobileE164, setMobileE164] = useState(initialData?.mobileE164 || "");
   const [email, setEmail] = useState(initialData?.email || "");
   const [photoAssetId, setPhotoAssetId] = useState<string | null>(initialData?.photoAssetId || null);
@@ -93,7 +105,7 @@ export function DoctorProfileEditModal({
   // Step 2: Professional Details
   const [jobTitle, setJobTitle] = useState(initialData?.jobTitle || "");
   const [primarySpecialtyId, setPrimarySpecialtyId] = useState(
-    initialData?.primarySpecialtyId || options.specialties[0]?.id || ""
+    initialData?.primarySpecialtyId || offeredSpecialties[0]?.id || ""
   );
   const [about, setAbout] = useState(initialData?.about || "");
   const [yearsOfExperience, setYearsOfExperience] = useState<number>(initialData?.yearsOfExperience || 0);
@@ -143,7 +155,7 @@ export function DoctorProfileEditModal({
 
   // Unsaved-change detection: compare every editable value with its value when the modal opened
   const formSnapshot = JSON.stringify([
-    fullName, dateOfBirth, gender, nationalityId, residenceCountryId, mobileE164, email, photoAssetId,
+    fullName, dateOfBirth, gender, nationalityIso, residenceIso, mobileE164, email, photoAssetId,
     jobTitle, primarySpecialtyId, about, yearsOfExperience, currentPosition, isAvailable,
     preferredCountryIds, additionalSpecialtyIds, educations, licenses, experiences, languages, cvAssetId,
   ]);
@@ -379,8 +391,8 @@ export function DoctorProfileEditModal({
       fullName: fullName.trim(),
       dateOfBirth: dateOfBirth || null,
       gender,
-      nationalityId: nationalityId || null,
-      residenceCountryId: residenceCountryId || null,
+      nationalityIso: nationalityIso || null,
+      residenceIso: residenceIso || null,
       mobileE164: mobileE164.trim(),
       email: email.trim() || null,
       photoAssetId,
@@ -643,11 +655,12 @@ export function DoctorProfileEditModal({
                   <label className={styles.formLabel}>Nationality</label>
                   <select
                     className={styles.formInput}
-                    value={nationalityId}
-                    onChange={(e) => setNationalityId(e.target.value)}
+                    value={nationalityIso}
+                    onChange={(e) => setNationalityIso(e.target.value)}
                   >
-                    {options.countries.map((c) => (
-                      <option key={c.id} value={c.id}>
+                    <option value="">Select a country</option>
+                    {(options.worldCountries ?? []).map((c) => (
+                      <option key={c.isoCode} value={c.isoCode}>
                         {c.name}
                       </option>
                     ))}
@@ -660,11 +673,12 @@ export function DoctorProfileEditModal({
                   <label className={styles.formLabel}>Country of Residence</label>
                   <select
                     className={styles.formInput}
-                    value={residenceCountryId}
-                    onChange={(e) => setResidenceCountryId(e.target.value)}
+                    value={residenceIso}
+                    onChange={(e) => setResidenceIso(e.target.value)}
                   >
-                    {options.countries.map((c) => (
-                      <option key={c.id} value={c.id}>
+                    <option value="">Select a country</option>
+                    {(options.worldCountries ?? []).map((c) => (
+                      <option key={c.isoCode} value={c.isoCode}>
                         {c.name}
                       </option>
                     ))}
@@ -710,18 +724,23 @@ export function DoctorProfileEditModal({
                   />
                 </div>
                 <div>
-                  <label className={styles.formLabel}>Primary Specialty *</label>
+                  <label className={styles.formLabel}>{primarySpecialtyLabel} *</label>
                   <select
                     className={styles.formInput}
                     value={primarySpecialtyId}
                     onChange={(e) => setPrimarySpecialtyId(e.target.value)}
                   >
-                    {options.specialties.map((s) => (
+                    {offeredSpecialties.map((s) => (
                       <option key={s.id} value={s.id}>
                         {s.name}
                       </option>
                     ))}
                   </select>
+                  {typeName ? (
+                    <p style={{ marginTop: "6px", fontSize: "13px", color: "#5b6e84" }}>
+                      Healthcare Type: <strong>{typeName}</strong> (cannot be changed here)
+                    </p>
+                  ) : null}
                 </div>
               </div>
 
@@ -764,7 +783,7 @@ export function DoctorProfileEditModal({
               <div>
                 <label className={styles.formLabel}>Additional Specialties</label>
                 <div style={{ display: "flex", flexWrap: "wrap", gap: "8px", marginTop: "6px" }}>
-                  {options.specialties
+                  {offeredSpecialties
                     .filter((s) => s.id !== primarySpecialtyId)
                     .map((s) => {
                       const selected = additionalSpecialtyIds.includes(s.id);
@@ -864,7 +883,7 @@ export function DoctorProfileEditModal({
                     gap: "4px",
                   }}
                 >
-                  <Add size={16} /> Add Degree
+                  <Add color="currentColor" size={16} /> Add Degree
                 </button>
               </div>
 
@@ -890,7 +909,7 @@ export function DoctorProfileEditModal({
                         style={{ background: "none", border: "none", color: "#ef4444", cursor: "pointer" }}
                         title="Remove entry"
                       >
-                        <Trash size={16} />
+                        <Trash color="currentColor" size={16} />
                       </button>
                     )}
                   </div>
@@ -959,7 +978,7 @@ export function DoctorProfileEditModal({
                     gap: "4px",
                   }}
                 >
-                  <Add size={16} /> Add License
+                  <Add color="currentColor" size={16} /> Add License
                 </button>
               </div>
 
@@ -984,7 +1003,7 @@ export function DoctorProfileEditModal({
                         style={{ background: "none", border: "none", color: "#ef4444", cursor: "pointer" }}
                         title="Remove entry"
                       >
-                        <Trash size={16} />
+                        <Trash color="currentColor" size={16} />
                       </button>
                     )}
                   </div>
@@ -1065,7 +1084,7 @@ export function DoctorProfileEditModal({
                     gap: "4px",
                   }}
                 >
-                  <Add size={16} /> Add Experience
+                  <Add color="currentColor" size={16} /> Add Experience
                 </button>
               </div>
 
@@ -1090,7 +1109,7 @@ export function DoctorProfileEditModal({
                         style={{ background: "none", border: "none", color: "#ef4444", cursor: "pointer" }}
                         title="Remove entry"
                       >
-                        <Trash size={16} />
+                        <Trash color="currentColor" size={16} />
                       </button>
                     )}
                   </div>
@@ -1182,7 +1201,7 @@ export function DoctorProfileEditModal({
                       gap: "4px",
                     }}
                   >
-                    <Add size={14} /> Add Language
+                    <Add color="currentColor" size={14} /> Add Language
                   </button>
                 </div>
 
@@ -1221,7 +1240,7 @@ export function DoctorProfileEditModal({
                         style={{ background: "none", border: "none", color: "#ef4444", cursor: "pointer" }}
                         title="Remove language"
                       >
-                        <Trash size={16} />
+                        <Trash color="currentColor" size={16} />
                       </button>
                     )}
                   </div>
@@ -1318,7 +1337,7 @@ export function DoctorProfileEditModal({
                 className={styles.btnSolidTeal}
                 style={{ display: "inline-flex", alignItems: "center", gap: "4px" }}
               >
-                Next Step <ArrowRight2 size={16} />
+                Next Step <ArrowRight2 color="currentColor" size={16} />
               </button>
             ) : (
               <button

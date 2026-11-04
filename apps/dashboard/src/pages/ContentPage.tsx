@@ -6,15 +6,19 @@ import {
   createListItem,
   getContentBlocks,
   getContentLists,
+  contentImageUrl,
   getCountryContent,
   getFaqs,
+  removeCountryImage,
   updateContentBlock,
   updateCountry,
   updateFaq,
   updateGuideSection,
   updateListItem,
+  uploadCountryImage,
 } from "../api";
 import { useRouter } from "../router";
+import { CountryGalleryManager } from "../components/CountryGalleryManager";
 import { ContentForm, ContentProvider, Field, SaveBar, Toggle, findContentProblems, useContentCtx, useEditor } from "../components/contentUi";
 
 const TABS: Array<[string, string]> = [["blocks", "Website pages"], ["faqs", "FAQs"], ["cities", "Cities"], ["specialties", "Specialties"], ["options", "Dropdown lists"]];
@@ -107,7 +111,7 @@ function BlockEditor({ b }: { b: ContentBlockRow }) {
             </Field>
           )}
           {hasData && d.data && <ContentForm value={d.data} blockKey={b.key} rtl={rtl} showProblems={showProblems} onChange={(data) => ed.setDraft({ ...d, data })} />}
-          <section className="cmsGroup">
+          <section className="cmsGroup" id="country-display">
             <h4 className="cmsGroupTitle">Display on the website</h4>
             <Toggle checked={d.isPublished} onChange={(v) => ed.setDraft({ ...d, isPublished: v })} label="Show this section on the website" help="Turn off to hide it without losing the content." />
             <Field label="Position on the page" help="Sections with lower numbers appear first." error={fieldErr("sortOrder")} grow={false}>
@@ -235,24 +239,99 @@ function FaqsTab() {
 function SectionEditor({ s }: { s: CountryContentRow["sections"][number] }) {
   const ed = useEditor({
     id: `section-${s.id}`,
-    initial: { title: s.title, body: s.body, sortOrder: String(s.sortOrder) },
+    initial: { title: s.title, body: s.body, sortOrder: String(s.sortOrder), isPublished: s.isPublished },
     successMessage: "Guide section saved.",
     validate: (d) => (sortError(d.sortOrder) ? { field: "sortOrder", message: sortError(d.sortOrder)! } : null),
-    save: (d) => updateGuideSection(s.id, { title: d.title, body: d.body, sortOrder: num(d.sortOrder) }),
+    confirmBeforeSave: (d, saved) =>
+      saved.isPublished && !d.isPublished
+        ? { title: `Hide “${s.title}”?`, message: "Visitors will no longer see this section. It is kept, and you can show it again at any time.", confirmLabel: "Hide section", danger: true }
+        : null,
+    save: (d) => updateGuideSection(s.id, { title: d.title, body: d.body, sortOrder: num(d.sortOrder), isPublished: d.isPublished }),
   });
   const d = ed.draft;
   const err = (n: string) => (ed.error?.field === n ? ed.error.message : null);
   const rtl = s.locale === "AR";
   return (
     <div className="cmsRepeatCard">
-      <div className="cmsRepeatHeader"><strong>{s.locale === "AR" ? "Arabic" : "English"} section{ed.dirty ? "" : ""}</strong>{ed.dirty && <span className="cmsUnsavedBadge">Unsaved</span>}</div>
+      <div className="cmsRepeatHeader">
+        <strong>{s.locale === "AR" ? "Arabic" : "English"} section</strong>
+        {!s.isPublished && <span className="cardPill">Hidden</span>}
+        {ed.dirty && <span className="cmsUnsavedBadge">Unsaved</span>}
+      </div>
       <div className="cmsForm">
         <Field label="Section title" error={err("title")}><input className="cmsInput" dir={rtl ? "rtl" : undefined} value={d.title} onChange={(e) => ed.setDraft({ ...d, title: e.target.value })} /></Field>
         <Field label="Section text" error={err("body")}><textarea className="cmsInput cmsTextarea" rows={4} dir={rtl ? "rtl" : undefined} value={d.body} onChange={(e) => ed.setDraft({ ...d, body: e.target.value })} /></Field>
         <Field label="Position" help="Lower numbers appear first." error={err("sortOrder")} grow={false}><input className="cmsInput" style={{ maxWidth: 100 }} value={d.sortOrder} onChange={(e) => ed.setDraft({ ...d, sortOrder: e.target.value })} /></Field>
+        <Toggle checked={d.isPublished} onChange={(v) => ed.setDraft({ ...d, isPublished: v })} label="Show this section on the website" help="Turn off to hide it without deleting it." />
         <SaveBar dirty={ed.dirty} saving={ed.saving} error={ed.error} onSave={ed.submit} onDiscard={ed.discard} saveLabel="Save section" fieldNames={["title", "body", "sortOrder"]} />
       </div>
     </div>
+  );
+}
+
+// Country image: uploaded straight away (separate from "Save country"). JPEG, PNG or WebP up to 5MB.
+const IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp"];
+function CountryImageManager({ c, onChanged }: { c: CountryContentRow; onChanged: () => void }) {
+  const { notify, confirm } = useContentCtx();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const preview = contentImageUrl(c.heroImage?.url);
+
+  const onFile = (file: File | undefined) => {
+    setError(null);
+    if (!file) return;
+    if (!IMAGE_TYPES.includes(file.type)) return setError("Use a JPEG, PNG or WebP image.");
+    if (file.size > 5 * 1024 * 1024) return setError("The image is larger than 5MB. Choose a smaller file.");
+    const reader = new FileReader();
+    reader.onload = async () => {
+      try {
+        setBusy(true);
+        const r = await uploadCountryImage(c.id, { filename: file.name, mimeType: file.type, base64Data: String(reader.result) });
+        notify(r.message || "Country image updated.");
+        onChanged();
+      } catch (e: any) {
+        setError(e.message || "The image could not be uploaded.");
+      } finally {
+        setBusy(false);
+      }
+    };
+    reader.onerror = () => setError("The file could not be read.");
+    reader.readAsDataURL(file);
+  };
+
+  const onRemove = async () => {
+    if (!(await confirm({ title: `Remove the ${c.nameEn} image?`, message: "The website will show the branded background instead. The file is kept, and you can upload an image again at any time.", confirmLabel: "Remove image", danger: true }))) return;
+    try {
+      setBusy(true);
+      const r = await removeCountryImage(c.id);
+      notify(r.message || "Country image removed.");
+      onChanged();
+    } catch (e: any) {
+      setError(e.message || "The image could not be removed.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <section className="cmsGroup">
+      <h4 className="cmsGroupTitle">Country image</h4>
+      <p className="cmsFieldHelp">Shown on the country card and behind the country page header. Saved as soon as you upload or remove it.</p>
+      <div className="countryImageRow">
+        <div className="countryImagePreview">
+          {preview ? <img src={preview} alt={`Current image for ${c.nameEn}`} /> : <span>No image. The website shows the branded background.</span>}
+        </div>
+        <div className="countryImageActions">
+          <label className={`btnReviewAction ${busy ? "isDisabled" : ""}`}>
+            {busy ? "Working..." : preview ? "Replace image" : "Upload image"}
+            <input type="file" accept={IMAGE_TYPES.join(",")} disabled={busy} className="visuallyHiddenInput" onChange={(e) => { onFile(e.target.files?.[0]); e.target.value = ""; }} />
+          </label>
+          {preview && <button type="button" className="cmsLinkBtn" disabled={busy} onClick={onRemove}>Remove image</button>}
+          <span className="cmsFieldHelp">JPEG, PNG or WebP, up to 5MB. A wide landscape photo works best.{c.heroImage?.name ? ` Current file: ${c.heroImage.name}.` : ""}</span>
+          {error && <div className="cmsSaveError" role="alert">{error}</div>}
+        </div>
+      </div>
+    </section>
   );
 }
 
@@ -260,16 +339,27 @@ export function CountryEditor({ c, onChanged, defaultOpen = false }: { c: Countr
   const [open, setOpen] = useState(defaultOpen);
   const ed = useEditor({
     id: `country-${c.id}`,
-    initial: { nameEn: c.nameEn, nameAr: c.nameAr, summaryEn: c.summaryEn ?? "", summaryAr: c.summaryAr ?? "", sortOrder: String(c.sortOrder), isActive: c.isActive, isGuidePublished: c.isGuidePublished, isGcc: c.isGcc },
+    initial: {
+      nameEn: c.nameEn, nameAr: c.nameAr, summaryEn: c.summaryEn ?? "", summaryAr: c.summaryAr ?? "", sortOrder: String(c.sortOrder),
+      isActive: c.isActive, isGuidePublished: c.isGuidePublished, isGcc: c.isGcc, showInDirectory: c.showInDirectory,
+      populationEn: c.populationEn ?? "", populationAr: c.populationAr ?? "", currencyEn: c.currencyEn ?? "", currencyAr: c.currencyAr ?? "",
+    },
     successMessage: `${c.nameEn} saved.`,
     validate: (d) => (sortError(d.sortOrder) ? { field: "sortOrder", message: sortError(d.sortOrder)! } : null),
     confirmBeforeSave: (d, s) =>
       s.isActive && !d.isActive
-        ? { title: `Make ${c.nameEn} unavailable?`, message: "It will disappear from the website and from forms. Jobs and records that use it are kept.", confirmLabel: "Make unavailable", danger: true }
+        ? { title: `Make ${c.nameEn} unavailable?`, message: "It will disappear from registration, job forms and job search. Jobs and records that use it are kept.", confirmLabel: "Make unavailable", danger: true }
+        : s.showInDirectory && !d.showInDirectory
+        ? { title: `Remove ${c.nameEn} from the Countries page?`, message: "Its card and page will no longer be shown to visitors. Nothing is deleted, and job search is not affected.", confirmLabel: "Remove from Countries page", danger: true }
         : s.isGuidePublished && !d.isGuidePublished
         ? { title: `Hide the ${c.nameEn} guide?`, message: "Visitors will no longer see this country’s guide until you publish it again.", confirmLabel: "Hide guide", danger: true }
         : null,
-    save: (d) => updateCountry(c.id, { nameEn: d.nameEn, nameAr: d.nameAr, summaryEn: d.summaryEn || null, summaryAr: d.summaryAr || null, sortOrder: num(d.sortOrder), isActive: d.isActive, isGuidePublished: d.isGuidePublished, isGcc: d.isGcc }),
+    save: (d) =>
+      updateCountry(c.id, {
+        nameEn: d.nameEn, nameAr: d.nameAr, summaryEn: d.summaryEn || null, summaryAr: d.summaryAr || null, sortOrder: num(d.sortOrder),
+        isActive: d.isActive, isGuidePublished: d.isGuidePublished, isGcc: d.isGcc, showInDirectory: d.showInDirectory,
+        populationEn: d.populationEn || null, populationAr: d.populationAr || null, currencyEn: d.currencyEn || null, currencyAr: d.currencyAr || null,
+      }),
   });
   const d = ed.draft;
   const err = (n: string) => (ed.error?.field === n ? ed.error.message : null);
@@ -283,7 +373,7 @@ export function CountryEditor({ c, onChanged, defaultOpen = false }: { c: Countr
       </button>
       {open && (
         <div className="cmsForm">
-          <section className="cmsGroup">
+          <section className="cmsGroup" id="country-details">
             <h4 className="cmsGroupTitle">Country details</h4>
             <div className="cmsFields cmsRow">
               <Field label="Name (English)" error={err("nameEn")}><input className="cmsInput" value={d.nameEn} onChange={(e) => ed.setDraft({ ...d, nameEn: e.target.value })} /></Field>
@@ -292,15 +382,33 @@ export function CountryEditor({ c, onChanged, defaultOpen = false }: { c: Countr
             <Field label="Short summary (English)" help="Shown on the country card." error={err("summaryEn")}><textarea className="cmsInput cmsTextarea" rows={3} value={d.summaryEn} onChange={(e) => ed.setDraft({ ...d, summaryEn: e.target.value })} /></Field>
             <Field label="Short summary (Arabic)" error={err("summaryAr")}><textarea className="cmsInput cmsTextarea" rows={3} dir="rtl" value={d.summaryAr} onChange={(e) => ed.setDraft({ ...d, summaryAr: e.target.value })} /></Field>
           </section>
+          <section className="cmsGroup" id="country-facts">
+            <h4 className="cmsGroupTitle">Key facts</h4>
+            <p className="cmsFieldHelp">Optional. Shown in the country page header only when filled in; leave a field empty to hide it. Enter approved wording, for example the population figure and exchange rates.</p>
+            <div className="cmsFields cmsRow">
+              <Field label="Population (English)" error={err("populationEn")}><input className="cmsInput" value={d.populationEn} onChange={(e) => ed.setDraft({ ...d, populationEn: e.target.value })} /></Field>
+              <Field label="Population (Arabic)" error={err("populationAr")}><input className="cmsInput" dir="rtl" value={d.populationAr} onChange={(e) => ed.setDraft({ ...d, populationAr: e.target.value })} /></Field>
+            </div>
+            <div className="cmsFields cmsRow">
+              <Field label="Currency (English)" error={err("currencyEn")}><input className="cmsInput" value={d.currencyEn} onChange={(e) => ed.setDraft({ ...d, currencyEn: e.target.value })} /></Field>
+              <Field label="Currency (Arabic)" error={err("currencyAr")}><input className="cmsInput" dir="rtl" value={d.currencyAr} onChange={(e) => ed.setDraft({ ...d, currencyAr: e.target.value })} /></Field>
+            </div>
+          </section>
           <section className="cmsGroup">
             <h4 className="cmsGroupTitle">Display on the website</h4>
-            <Toggle checked={d.isActive} onChange={(v) => ed.setDraft({ ...d, isActive: v })} label="Country is available" help="Turn off to remove it from the website and forms without deleting it." />
-            <Toggle checked={d.isGuidePublished} onChange={(v) => ed.setDraft({ ...d, isGuidePublished: v })} label="Show the country guide" />
-            <Toggle checked={d.isGcc} onChange={(v) => ed.setDraft({ ...d, isGcc: v })} label="Include in the GCC destinations list" help="The public Countries page and the job search list GCC countries only. Other available countries still appear in registration and job forms." />
+            <Toggle checked={d.showInDirectory} onChange={(v) => ed.setDraft({ ...d, showInDirectory: v })} label="List on the Countries page" help="Shows this country’s card and page on the public Countries page. This does not change job search or forms." />
+            <Toggle checked={d.isGuidePublished} onChange={(v) => ed.setDraft({ ...d, isGuidePublished: v })} label="Show the country guide" help="When off, the country page shows “Guide in preparation” instead of the guide sections." />
             <Field label="Position in the list" help="Lower numbers appear first." error={err("sortOrder")} grow={false}><input className="cmsInput" style={{ maxWidth: 120 }} value={d.sortOrder} onChange={(e) => ed.setDraft({ ...d, sortOrder: e.target.value })} /></Field>
           </section>
-          <SaveBar dirty={ed.dirty} saving={ed.saving} error={ed.error} onSave={ed.submit} onDiscard={ed.discard} saveLabel="Save country" fieldNames={["nameEn", "nameAr", "summaryEn", "summaryAr", "sortOrder"]} />
           <section className="cmsGroup">
+            <h4 className="cmsGroupTitle">Registration, job forms and job search</h4>
+            <Toggle checked={d.isActive} onChange={(v) => ed.setDraft({ ...d, isActive: v })} label="Country is available" help="Turn off to remove it from registration, job forms and job search without deleting it." />
+            <Toggle checked={d.isGcc} onChange={(v) => ed.setDraft({ ...d, isGcc: v })} label="GCC destination" help="Available GCC destinations appear in job search and the Request Medical Staff form. Other available countries still appear in registration and job forms." />
+          </section>
+          <SaveBar dirty={ed.dirty} saving={ed.saving} error={ed.error} onSave={ed.submit} onDiscard={ed.discard} saveLabel="Save country" fieldNames={["nameEn", "nameAr", "summaryEn", "summaryAr", "sortOrder", "populationEn", "populationAr", "currencyEn", "currencyAr"]} />
+          <div id="country-image"><CountryImageManager c={c} onChanged={onChanged} /></div>
+          <div id="country-gallery"><CountryGalleryManager countryId={c.id} countryName={c.nameEn} /></div>
+          <section className="cmsGroup" id="country-sections">
             <h4 className="cmsGroupTitle">Guide sections</h4>
             {c.sections.length === 0 && <p className="cmsFieldHelp">No guide sections yet.</p>}
             {c.sections.map((s) => <SectionEditor key={s.id} s={s} />)}
@@ -388,6 +496,17 @@ export function ListSection({ list, title, help, rows, countries, onCreated }: {
   );
 }
 
+function SpecialtiesMoved() {
+  const { navigate } = useRouter();
+  return (
+    <section className="contentCard">
+      <h3 className="cardTitle">Specialties are managed by Healthcare Type</h3>
+      <p className="hcMuted">Each Healthcare Type has its own specialties. Add, edit, reassign or deactivate them on the Specialties page.</p>
+      <button type="button" className="confirmApproveBtn" onClick={() => navigate("/specialties")}>Open Specialties</button>
+    </section>
+  );
+}
+
 function ListsTab({ which }: { which: "cities" | "specialties" | "options" }) {
   const [lists, setLists] = useState<Record<string, ListRow[]> | null>(null);
   const [countries, setCountries] = useState<Array<{ id: string; nameEn: string }>>([]);
@@ -397,7 +516,7 @@ function ListsTab({ which }: { which: "cities" | "specialties" | "options" }) {
   if (error) return <div className="actionErrorBanner" role="alert">{error}</div>;
   if (!lists) return <Loading text="Loading lists..." />;
   if (which === "cities") return <ListSection list="cities" title="Cities" help="Cities offered in job and registration forms." rows={lists.cities} countries={countries} onCreated={load} />;
-  if (which === "specialties") return <ListSection list="specialties" title="Medical specialties" help="Specialties offered when posting jobs and registering." rows={lists.specialties} onCreated={load} />;
+  if (which === "specialties") return <SpecialtiesMoved />;
   return (
     <>
       <div className="noticeBanner pendingBanner">“Notice period” and “How did you hear about us” choices are not editable here yet: they are waiting for values approved by the client.</div>

@@ -37,7 +37,9 @@ export default async function AboutPage() {
             </>
           ) : null}
           <div className={`container ${styles.pageHeroContent}`}>
-            <h1 className={styles.pageHeroTitle}>{hero?.title ?? "About our company"}</h1>
+            <h1 className={styles.pageHeroTitle} data-split>
+              {hero?.title ?? "About our company"}
+            </h1>
             <p className={styles.pageHeroBody}>
               {hero?.body ??
                 "HealthArabia is a premier Saudi-owned specialist medical recruitment consultancy assisting world-class clinical leaders to relocate seamlessly."}
@@ -49,11 +51,11 @@ export default async function AboutPage() {
         {visionMission ? (
           <section className={styles.aboutVisionMission}>
             <div className={`container ${styles.visionMissionGrid}`}>
-              <div className={styles.visionMissionCard}>
+              <div className={styles.visionMissionCard} data-reveal="left">
                 <h2 className={styles.vmTitle}>{visionMission.vision.title}</h2>
                 <p className={styles.vmBody}>{visionMission.vision.body}</p>
               </div>
-              <div className={styles.visionMissionCard}>
+              <div className={styles.visionMissionCard} data-reveal="right">
                 <h2 className={styles.vmTitle}>{visionMission.mission.title}</h2>
                 <p className={styles.vmBody}>{visionMission.mission.body}</p>
               </div>
@@ -71,7 +73,7 @@ export default async function AboutPage() {
                   {content.sections.approach?.title ?? "Your Relocation Journey Step-by-Step"}
                 </h2>
               </div>
-              <div className={styles.stepsRow} data-reveal-stagger>
+              <div className={styles.stepsRow} data-reveal-stagger="left">
                 {approach.steps.map((item, index) => (
                   <div key={item.step} style={{ display: "contents" }}>
                     <div className={styles.stepCard}>
@@ -81,7 +83,7 @@ export default async function AboutPage() {
                       <p className={styles.stepDesc}>{item.desc}</p>
                     </div>
                     {index < approach.steps.length - 1 ? (
-                      <ArrowRight size={24} className={styles.stepArrow} variant="Linear" />
+                      <ArrowRight color="currentColor" size={24} className={styles.stepArrow} variant="Linear" />
                     ) : null}
                   </div>
                 ))}
@@ -100,7 +102,7 @@ export default async function AboutPage() {
                   {content.sections["why-choose-us"]?.title ?? "A Higher Standard of Recruitment"}
                 </h2>
               </div>
-              <div className={styles.whyGrid} data-reveal-stagger>
+              <div className={styles.whyGrid} data-reveal-stagger="scale">
                 {whyChooseUs.items.map((item) => (
                   <div key={item.num} className={styles.whyCard}>
                     <span className={styles.whyBadge}>{item.num}</span>

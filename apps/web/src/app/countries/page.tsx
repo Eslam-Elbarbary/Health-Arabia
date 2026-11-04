@@ -1,6 +1,9 @@
 import type { Metadata } from "next";
 import { pageMetadata } from "@/lib/seo";
 import Link from "next/link";
+import { Gallery, ArrowRight } from "iconsax-react";
+import { CardMedia } from "@/components/countries/CardMedia";
+import cc from "@/components/countries/countries.module.css";
 import { SiteFooter } from "@/components/site/SiteFooter";
 import { SiteHeader } from "@/components/site/SiteHeader";
 import { type CountryListItem, getCountriesContent } from "@/lib/public-content";
@@ -20,19 +23,28 @@ export async function generateMetadata(): Promise<Metadata> {
 // guide opens from anywhere on the card while screen readers still hear a single link per country.
 // Countries without an uploaded image get a branded gradient with the ISO code instead of an empty box.
 function CountryCard({ country, featured = false }: { country: CountryListItem; featured?: boolean }) {
+  const previews = country.galleryPreview ?? [];
+  const cover = country.heroImageUrl ?? previews[0] ?? null;
+  const photos = country.galleryCount ?? 0;
   return (
     <article
-      className={`${styles.countryCard} ${featured ? styles.countryCardLarge : ""} ${country.heroImageUrl ? "" : styles.countryCardFallback}`}
+      className={`${styles.countryCard} ${featured ? styles.countryCardLarge : ""} ${cover ? "" : styles.countryCardFallback}`}
       data-surface="dark"
     >
-      {country.heroImageUrl ? (
-        <img src={country.heroImageUrl} alt="" className={styles.countryCardImg} aria-hidden="true" />
+      {cover ? (
+        <CardMedia hero={cover} previews={previews} />
       ) : (
         <span className={styles.countryCardIso} aria-hidden="true">
           {country.isoCode}
         </span>
       )}
       <div className={styles.countryCardOverlay} aria-hidden="true" />
+      {photos > 0 ? (
+        <span className={cc.photoBadge}>
+          <Gallery size={16} color="currentColor" variant="Bold" />
+          {photos} {photos === 1 ? "photo" : "photos"}
+        </span>
+      ) : null}
       <div className={styles.countryCardContent}>
         <h3 className={styles.countryCardName}>{country.name}</h3>
         {country.summary ? <p className={styles.countryCardSummary}>{country.summary}</p> : null}
@@ -42,6 +54,7 @@ function CountryCard({ country, featured = false }: { country: CountryListItem; 
           aria-label={`See Guide: ${country.name}`}
         >
           See Guide
+          <ArrowRight size={18} color="currentColor" variant="Outline" className={styles.cardArrow} />
         </Link>
       </div>
     </article>
@@ -70,6 +83,11 @@ export default async function CountriesPage() {
               <div className={styles.pageHeroOverlay} aria-hidden="true" />
             </>
           ) : null}
+          {/* Slow drifting light behind the heading; decorative, off for reduced motion */}
+          <div className={cc.aurora} aria-hidden="true">
+            <span className={`${cc.blob} ${cc.blobA}`} />
+            <span className={`${cc.blob} ${cc.blobB}`} />
+          </div>
           <div className={`container ${styles.pageHeroContent}`}>
             <h1 className={styles.pageHeroTitle}>{hero?.title ?? "Explore Opportunities"}</h1>
             <p className={styles.pageHeroBody}>

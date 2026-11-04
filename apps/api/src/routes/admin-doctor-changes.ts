@@ -2,6 +2,7 @@ import { Router, type Request, type Response } from "express";
 import { prisma } from "../lib/prisma";
 import { recordAdminIdentityRead } from "../lib/admin-audit";
 import { requirePlatformAdmin } from "./admin-accounts";
+import { legacyCountryIdForIso } from "../lib/world-countries";
 
 export const adminDoctorChangesRouter = Router();
 
@@ -187,14 +188,14 @@ adminDoctorChangesRouter.get("/:id", async (req: Request, res: Response) => {
       },
       { key: "gender", label: "Gender", type: "enum" },
       {
-        key: "nationalityId",
+        key: "nationalityIso",
         label: "Nationality",
         type: "ref",
         curDisplay: cur.nationalityName,
         propDisplay: prop.nationalityName,
       },
       {
-        key: "residenceCountryId",
+        key: "residenceIso",
         label: "Country of Residence",
         type: "ref",
         curDisplay: cur.residenceCountryName,
@@ -393,9 +394,17 @@ adminDoctorChangesRouter.post("/:id/approve", async (req: Request, res: Response
           ...(proposed.fullName ? { fullName: String(proposed.fullName).trim() } : {}),
           ...(parsedDob !== undefined ? { dateOfBirth: parsedDob } : {}),
           ...(proposed.gender !== undefined ? { gender: proposed.gender || null } : {}),
-          ...(proposed.nationalityId !== undefined ? { nationalityId: proposed.nationalityId || null } : {}),
-          ...(proposed.residenceCountryId !== undefined
-            ? { residenceCountryId: proposed.residenceCountryId || null }
+          ...(proposed.nationalityIso !== undefined
+            ? {
+                nationalityIso: proposed.nationalityIso || null,
+                nationalityId: await legacyCountryIdForIso(proposed.nationalityIso || null),
+              }
+            : {}),
+          ...(proposed.residenceIso !== undefined
+            ? {
+                residenceIso: proposed.residenceIso || null,
+                residenceCountryId: await legacyCountryIdForIso(proposed.residenceIso || null),
+              }
             : {}),
           ...(proposed.photoAssetId !== undefined ? { photoId: proposed.photoAssetId || null } : {}),
           ...(proposed.cvAssetId !== undefined ? { cvId: proposed.cvAssetId || null } : {}),

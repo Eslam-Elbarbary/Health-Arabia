@@ -1504,3 +1504,813 @@
     transform: rotate(360deg);
   }
 }
+
+/* ==========================================================================
+   Phase 2 portal layer: shared notices, badges, buttons, consent cards,
+   states, dialogs and the facility map card. Values follow the Figma portal
+   frames where they exist (430:3164, 430:2811, 440:2294, 430:4258, 564:9584);
+   screens without a frame reuse the same tokens.
+   ========================================================================== */
+
+/* Profile hero buttons (Figma 430:3016): 12px radius, 12px 24px padding, 15px bold */
+.btnOutlineWhite,
+.btnSolidTeal {
+  border-radius: 12px;
+  padding: 12px 24px;
+  font-size: 15px;
+  line-height: 1.2;
+  transition:
+    background-color var(--duration-fast) ease,
+    color var(--duration-fast) ease,
+    box-shadow var(--duration-fast) ease,
+    transform var(--duration-fast) ease;
+}
+
+.btnOutlineWhite {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.btnOutlineWhite:hover {
+  background: var(--white);
+  color: var(--blue-500);
+}
+
+.btnSolidTeal:hover {
+  box-shadow: 0 8px 20px rgba(27, 138, 138, 0.28);
+}
+
+.btnOutlineWhite:active,
+.btnSolidTeal:active,
+.btnNavy:active,
+.btnQuiet:active,
+.btnDangerOutline:active,
+.hireRequestBtn:active:not(:disabled),
+.batchButton:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+/* Secondary actions used across consent cards, dialogs and empty states */
+.btnNavy,
+.btnQuiet {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 42px;
+  padding: 10px 20px;
+  border-radius: 12px;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.2;
+  text-decoration: none;
+  cursor: pointer;
+  transition:
+    background-color var(--duration-fast) ease,
+    color var(--duration-fast) ease,
+    border-color var(--duration-fast) ease,
+    transform var(--duration-fast) ease;
+}
+
+.btnNavy {
+  border: 0;
+  background: var(--blue-500);
+  color: var(--white);
+}
+
+.btnNavy:hover {
+  background: var(--blue-400);
+}
+
+.btnQuiet {
+  border: 1px solid var(--blue-50);
+  background: var(--white);
+  color: var(--blue-400);
+}
+
+.btnQuiet:hover:not(:disabled) {
+  border-color: var(--blue-100);
+  color: var(--blue-500);
+}
+
+.btnDangerOutline {
+  border-radius: 12px;
+  min-height: 42px;
+}
+
+.btnSolidTeal:disabled,
+.btnNavy:disabled,
+.btnQuiet:disabled,
+.btnDangerOutline:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+  transform: none;
+}
+
+/* Inline notices: page-level messages (review status, confirmations, feedback) */
+.notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 16px 20px;
+  border: 1px solid transparent;
+  border-radius: 16px;
+  font-size: 14px;
+  line-height: 1.5;
+  animation: rise-in 0.4s var(--ease-out) both;
+}
+
+.notice svg {
+  flex-shrink: 0;
+}
+
+.noticeBody {
+  flex: 1;
+  min-width: 0;
+}
+
+.noticeTitle {
+  display: block;
+  margin-bottom: 2px;
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.noticeText {
+  margin: 0;
+}
+
+.noticeQuote {
+  margin: 8px 0;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.7);
+  font-style: italic;
+}
+
+.noticeDismiss {
+  flex-shrink: 0;
+  display: inline-flex;
+  padding: 2px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: currentColor;
+  opacity: 0.7;
+  cursor: pointer;
+}
+
+.noticeDismiss:hover {
+  opacity: 1;
+}
+
+.noticeInfo {
+  background: var(--green-50);
+  border-color: rgba(27, 138, 138, 0.35);
+  color: var(--blue-500);
+}
+
+.noticeInfo .noticeTitle,
+.noticeInfo > svg {
+  color: var(--green-500);
+}
+
+.noticeSuccess {
+  background: #ecfdf5;
+  border-color: #a7f3d0;
+  color: #065f46;
+}
+
+.noticeWarning {
+  background: #fffbeb;
+  border-color: #fde68a;
+  color: #92400e;
+}
+
+.noticeDanger {
+  background: #fef2f2;
+  border-color: #fecaca;
+  color: #991b1b;
+}
+
+/* Status badges: a coloured dot and sentence-case text (no emoji) */
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 16px;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+.badge::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  flex-shrink: 0;
+}
+
+.badgeNeutral {
+  background: var(--blue-50);
+  color: var(--blue-300);
+}
+
+.badgeInfo {
+  background: #eff6ff;
+  color: #1d4ed8;
+}
+
+.badgeWarning {
+  background: #ffece0;
+  color: #b54600;
+}
+
+.badgeSuccess {
+  background: var(--green-50);
+  color: var(--green-500);
+}
+
+.badgeDanger {
+  background: #fee2e2;
+  color: #b91c1c;
+}
+
+/* Status pills (Figma 430:3541): 6px 12px padding, sentence case */
+.statusPill {
+  padding: 6px 12px;
+  text-transform: none;
+}
+
+.statusHireRequested {
+  background: #eff6ff;
+  color: #1d4ed8;
+}
+
+.statusMuted {
+  background: #f1f5f9;
+  color: #64748b;
+}
+
+/* Doctor consent requests */
+.consentSection {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.consentCard {
+  padding: 24px;
+  border: 1px solid var(--blue-50);
+  border-radius: 16px;
+  background: var(--white);
+  box-shadow: 0 4px 6px rgba(10, 38, 71, 0.03);
+}
+
+.consentCardActive {
+  border-color: rgba(27, 138, 138, 0.5);
+  box-shadow: 0 0 0 3px rgba(27, 138, 138, 0.08);
+}
+
+.consentHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.consentTitleRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.consentRef {
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: var(--green-50);
+  color: var(--green-500);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.consentTitle {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 700;
+  color: var(--blue-500);
+}
+
+.consentMeta {
+  font-size: 13px;
+  color: var(--blue-300);
+}
+
+.consentBody {
+  margin: 14px 0 0;
+  font-size: 14px;
+  line-height: 1.6;
+  color: var(--blue-400);
+}
+
+.consentActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-top: 18px;
+}
+
+/* Loading, error and empty states */
+.loadingStateWrap,
+.errorStateWrap,
+.emptyStateWrap {
+  gap: 10px;
+}
+
+.stateIcon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 56px;
+  height: 56px;
+  margin-bottom: 4px;
+  border-radius: 50%;
+  background: var(--green-50);
+  color: var(--green-500);
+}
+
+.stateIconDanger {
+  background: #fef2f2;
+  color: #b91c1c;
+}
+
+.stateTitle {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--blue-500);
+}
+
+.stateText {
+  max-width: 460px;
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.6;
+  color: var(--blue-300);
+}
+
+.stateAction {
+  margin-top: 8px;
+}
+
+/* Compact empty state inside panels and sections */
+.emptyInline {
+  padding: 24px 16px;
+  border: 1px dashed var(--blue-50);
+  border-radius: 12px;
+  font-size: 14px;
+  line-height: 1.6;
+  color: var(--blue-300);
+  text-align: center;
+}
+
+.emptyInline a {
+  font-weight: 700;
+  color: var(--green-500);
+}
+
+.mutedText {
+  font-size: 14px;
+  color: var(--blue-200);
+}
+
+.loadingStateWrap .stateText {
+  color: var(--blue-300);
+}
+
+/* Dialogs: always centred, never taller than the viewport; only the body scrolls */
+.modalBackdrop {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.modalCard {
+  max-height: calc(100dvh - 40px);
+  overflow-y: auto;
+}
+
+.modalHeader {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.modalCloseBtn {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--page-bg);
+  color: var(--blue-300);
+  font-size: 16px;
+  cursor: pointer;
+  transition:
+    background-color var(--duration-fast) ease,
+    color var(--duration-fast) ease;
+}
+
+.modalCloseBtn:hover {
+  background: var(--blue-50);
+  color: var(--blue-500);
+}
+
+.modalSubtitle {
+  margin: 4px 0 0;
+  font-size: 14px;
+  color: var(--blue-300);
+}
+
+/* Revealed candidate dialog (facility) */
+.candidateDialog {
+  max-width: 700px;
+  gap: 20px;
+}
+
+.dialogSection {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.dialogSectionTitle {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--blue-500);
+}
+
+.detailGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px 20px;
+  padding: 16px;
+  border-radius: 12px;
+  background: var(--page-bg);
+  font-size: 13px;
+}
+
+.detailLabel {
+  display: block;
+  color: var(--blue-300);
+}
+
+.detailValue {
+  display: block;
+  font-weight: 700;
+  color: var(--blue-500);
+  overflow-wrap: anywhere;
+}
+
+.detailList {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.detailList li {
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: var(--page-bg);
+  font-size: 13px;
+  color: var(--blue-400);
+}
+
+.detailList strong {
+  color: var(--blue-500);
+}
+
+.dialogFooter {
+  padding-top: 16px;
+  border-top: 1px solid var(--blue-50);
+}
+
+/* Facility profile map card (classes referenced by the page; illustration as in Figma 430:4258) */
+.mapIllustration {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.mapMarkerWrap {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.mapMarkerPulse {
+  position: absolute;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: rgba(27, 138, 138, 0.25);
+  animation: map-pulse 2s ease-out infinite;
+}
+
+@keyframes map-pulse {
+  from {
+    transform: scale(0.6);
+    opacity: 1;
+  }
+  to {
+    transform: scale(1.8);
+    opacity: 0;
+  }
+}
+
+.mapLocationBadge {
+  position: absolute;
+  left: 16px;
+  bottom: 16px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: calc(100% - 32px);
+  padding: 6px 12px;
+  border-radius: 12px;
+  background: var(--white);
+  box-shadow: 0 4px 12px rgba(10, 38, 71, 0.1);
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--blue-500);
+}
+
+.mapCardFooter {
+  width: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 16px;
+  font-size: 14px;
+  color: var(--blue-300);
+}
+
+.mapDirectionsLink {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 700;
+  color: var(--green-500);
+}
+
+.mapDirectionsLink:hover {
+  color: #157070;
+}
+
+/* Profile columns: 40px between cards (Figma 430:2811, 430:4258) */
+.profileColumn {
+  display: flex;
+  flex-direction: column;
+  gap: 40px;
+}
+
+/* Cards respond to hover; job cards and applicant rows already lift */
+.statCard,
+.profileCard,
+.panelCard {
+  transition:
+    box-shadow var(--duration) var(--ease-out),
+    border-color var(--duration) ease;
+}
+
+.profileCard:hover {
+  border-color: rgba(27, 138, 138, 0.3);
+}
+
+.sectionActionLink {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.sectionActionLink svg,
+.jobActionLink svg {
+  transition: transform var(--duration-fast) var(--ease-out);
+}
+
+.sectionActionLink:hover svg,
+.jobActionLink:hover svg {
+  transform: translateX(4px);
+}
+
+@media (max-width: 640px) {
+  .profileColumn {
+    gap: 24px;
+  }
+
+  .detailGrid {
+    grid-template-columns: 1fr;
+  }
+
+  .consentCard {
+    padding: 20px;
+  }
+
+  .consentActions > * {
+    flex: 1 1 auto;
+  }
+
+  .notice {
+    padding: 14px 16px;
+  }
+
+  .modalCard {
+    padding: 24px 20px;
+  }
+}
+
+/* Facility dashboard pieces (Figma 440:2294) */
+.chartPanel {
+  padding: 28px;
+}
+
+.chartPanelHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+
+.chartSubtitle {
+  font-size: 14px;
+  color: var(--blue-200);
+}
+
+.barChartEmpty {
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+}
+
+.jobStatusRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.noticeCompact {
+  margin-top: 8px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  font-size: 13px;
+  animation: none;
+}
+
+.jobStateText {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--blue-300);
+}
+
+.panelHint {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--blue-200);
+}
+
+.applicantGroups {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.candidateDialog .modalTitle {
+  margin-top: 8px;
+}
+
+/* Profile pages (Figma 430:2811 / 430:4258) */
+.portalStateWrap {
+  width: min(600px, calc(100% - 2 * var(--gutter)));
+  margin: 60px auto;
+}
+
+/* Review notices sit above the hero, aligned with the page container */
+.profileNotices {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 24px;
+  margin-bottom: 24px;
+}
+
+.profileHeroMetaItem {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.avatarImage {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.profileMain {
+  padding-top: 80px;
+}
+
+.currentPositionText {
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--blue-500);
+}
+
+@media (max-width: 1024px) {
+  .profileMain {
+    padding-top: 40px;
+  }
+}
+
+@media (max-width: 640px) {
+  .profileMain {
+    padding-top: 24px;
+  }
+}
+
+/* Facility profile: 40px between cards and columns (Figma 430:4258) */
+.profileStack {
+  gap: 40px;
+}
+
+.profileTwoCol {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  gap: 40px;
+}
+
+.modalCardWide {
+  max-width: 680px;
+}
+
+@media (max-width: 640px) {
+  .profileStack,
+  .profileTwoCol {
+    gap: 24px;
+  }
+
+  .profileTwoCol {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Settings (Figma 564:9584) */
+.formSelect {
+  appearance: none;
+  padding-right: 44px;
+  background-image: url("data:image/svg+xml;charset=UTF-8,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%235b6e84' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3e%3cpolyline points='6 9 12 15 18 9'%3e%3c/polyline%3e%3c/svg%3e");
+  background-repeat: no-repeat;
+  background-position: right 16px center;
+  background-size: 18px;
+  cursor: pointer;
+}
+
+.modalTitleDanger {
+  color: #dc2626;
+}
+
+.inputIconBtn {
+  display: inline-flex;
+  border-radius: 8px;
+  transition: color var(--duration-fast) ease;
+}
+
+.inputIconBtn:hover {
+  color: var(--blue-500);
+}

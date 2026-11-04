@@ -17,8 +17,11 @@ const limitOf = (req: Request, max = 100, def = 25) => Math.min(max, Math.max(1,
 // ---------------------------------------------------------------------------
 adminPlatformRouter.get("/badge-counts", async (_req: Request, res: Response) => {
   try {
-    const [pendingAccounts, doctorChanges, facilityChanges, jobsPending, releasesToDecide, placementsReady, contactNew, deletionOpen] = await Promise.all([
+    const [pendingAccounts, pendingHealthcare, pendingHospitals, pendingSubscriptions, doctorChanges, facilityChanges, jobsPending, releasesToDecide, placementsReady, contactNew, deletionOpen] = await Promise.all([
       prisma.user.count({ where: { role: { in: ["DOCTOR", "FACILITY"] }, status: "PENDING_REVIEW" } }),
+      prisma.user.count({ where: { role: "DOCTOR", status: "PENDING_REVIEW" } }),
+      prisma.user.count({ where: { role: "FACILITY", status: "PENDING_REVIEW" } }),
+      prisma.facilitySubscription.count({ where: { status: "PENDING_ACTIVATION" } }),
       prisma.doctorProfileChangeRequest.count({ where: { status: "PENDING" } }),
       prisma.facilityProfileChangeRequest.count({ where: { status: "PENDING" } }),
       prisma.job.count({ where: { status: "PENDING_REVIEW" } }),
@@ -29,7 +32,7 @@ adminPlatformRouter.get("/badge-counts", async (_req: Request, res: Response) =>
       prisma.contactSubmission.count({ where: { status: "NEW" } }),
       prisma.accountDeletionRequest.count({ where: { status: { in: ["REQUESTED", "IN_REVIEW"] } } }),
     ]);
-    res.json({ status: "success", counts: { pendingAccounts, doctorChanges, facilityChanges, jobsPending, releasesToDecide, placementsReady, contactNew, deletionOpen } });
+    res.json({ status: "success", counts: { pendingAccounts, pendingHealthcare, pendingHospitals, pendingSubscriptions, doctorChanges, facilityChanges, jobsPending, releasesToDecide, placementsReady, contactNew, deletionOpen } });
   } catch (error) {
     console.error("Admin badge counts error:", error);
     res.status(500).json({ status: "error", message: "Failed to load counts." });
