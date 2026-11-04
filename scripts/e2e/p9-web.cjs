@@ -1,6 +1,6 @@
 /**
  * P9 web check: hospital candidate list, hire request, request more candidates, close job;
- * professional statuses and consent card; neutral apply message for a recommended professional.
+ * professional statuses and consent card; a recommended professional can still apply.
  * Needs: API on :4000, web dev server on :3000.
  * Run: node scripts/e2e/p9-web.cjs
  */
@@ -150,7 +150,7 @@ async function openFacility(page, jobId) {
     await current.screenshot({ path: path.join(ROOT, "scripts/e2e/p9-web-failure.png"), fullPage: true }).catch(() => {});
   }
 
-  // 6. Recommended professional sees nothing until selected; neutral apply message (fresh fixtures)
+  // 6. Recommended professional sees nothing until selected; applying then works normally (fresh fixtures)
   try {
     const s2 = seed();
     const pro = await pageAs(browser, s2.tokenR);
@@ -162,7 +162,10 @@ async function openFacility(page, jobId) {
     await pro.evaluate(() => document.querySelectorAll("form").forEach((f) => (f.noValidate = true)));
     await pro.getByLabel(/I confirm that all medical qualifications/).check();
     await pro.getByRole("button", { name: /Submit Application Anonymously/ }).click();
-    check(await visible(pro.getByText("You can't apply to this job right now.", { exact: true })), "apply shows the neutral 409 message");
+    // Fix wave (finding 5): applying after a hidden recommendation succeeds and shows a normal application.
+    check(await visible(pro.getByText("Application Submitted Successfully!")), "recommended professional can apply (normal success)");
+    await openDoctor(pro);
+    check(await visible(appCard(pro, s2.jobTitle).getByText("Under review", { exact: true })), "after applying, the professional sees 'Under review'");
   } catch (err) {
     console.log(`FAIL: unexpected error: ${err.message.split("\n")[0]}`);
     failed += 1;

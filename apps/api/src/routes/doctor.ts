@@ -2,14 +2,22 @@ import { Router, type Request, type Response, type NextFunction } from "express"
 import { prisma } from "../lib/prisma";
 import { getAuthenticatedUser } from "./auth";
 import { legacyCountryIdForIso, worldCountryOptions } from "../lib/world-countries";
-import { doctorFacingStatus, syncCandidateFromItem } from "../lib/candidates";
-import type { CandidateSource, CandidateStatus } from "../generated/prisma/client";
+import { doctorFacingStatus, generateCandidateCode, syncCandidateFromItem, withCandidateCodeRetry } from "../lib/candidates";
+import type { CandidateSource, CandidateStatus, Prisma } from "../generated/prisma/client";
+
+/** Grant/Decline allowed: item open, release and consent both PENDING (mirrors CONSENT_PENDING_WHERE). */
+function consentIsOpen(item: { closedAt: Date | null; identityRelease: { status: string; doctorConsentStatus: string } | null }) {
+  const r = item.identityRelease;
+  return item.closedAt === null && !!r && r.status === "PENDING" && r.doctorConsentStatus === "PENDING";
+}
 
 export const doctorRouter = Router();
 
 const CONFIDENTIAL_FACILITY = "Confidential Client Institution";
 
 // Neutral wording: must not reveal that the platform recommended the professional.
+class CandidacyChanged extends Error {}
+
 const alreadyCandidateBody = {
   status: "error",
   code: "ALREADY_CANDIDATE",
@@ -474,12 +482,16 @@ doctorRouter.post("/jobs/:id/apply", async (req: Request, res: Response) => {
       return;
     }
 
-    // The platform may already have put this professional forward for the job.
+    // The platform may already have put this professional forward for the job. A hidden recommendation
+    // (no application yet) is followed by this application: the candidacy keeps its status and code, gets
+    // linked to the new Application and becomes APPLIED, so the hospital sees no change. Any other
+    // existing candidacy is a 409.
     const existingCandidate = await prisma.jobCandidate.findUnique({
       where: { jobId_doctorId: { jobId: job.id, doctorId: doctorProfile.id } },
-      select: { id: true },
+      select: { id: true, source: true, applicationId: true, candidateCode: true, status: true },
     });
-    if (existingCandidate) {
+    const followed = existingCandidate && existingCandidate.source === "RECOMMENDED" && !existingCandidate.applicationId ? existingCandidate : null;
+    if (existingCandidate && !followed) {
       res.status(409).json(alreadyCandidateBody);
       return;
     }
@@ -511,12 +523,11 @@ doctorRouter.post("/jobs/:id/apply", async (req: Request, res: Response) => {
     const cvId = body.cvId || doctorProfile.cvId || null;
     const documentIds = Array.isArray(body.documentIds) ? body.documentIds.map(String) : [];
 
-    // Generate unique candidate tracking code
-    const candidateCode = "CAND-" + Math.random().toString(36).substring(2, 8).toUpperCase();
-
     let application;
     try {
-      application = await prisma.$transaction(async (tx) => {
+      application = await withCandidateCodeRetry(() => prisma.$transaction(async (tx) => {
+        // Same code format for every source (see generateCandidateCode); a followed recommendation keeps its code.
+        const candidateCode = followed?.candidateCode ?? generateCandidateCode();
         const app = await tx.application.create({
           data: {
             jobId: job.id,
@@ -529,20 +540,37 @@ doctorRouter.post("/jobs/:id/apply", async (req: Request, res: Response) => {
           },
         });
 
-        await tx.jobCandidate.create({
-          data: {
-            jobId: job.id,
-            facilityId: job.facilityId,
-            doctorId: doctorProfile.id,
-            source: "APPLIED",
-            status: "PLATFORM_REVIEW",
-            applicationId: app.id,
-            candidateCode: app.candidateCode,
-            anonymousJobTitle: app.anonymousJobTitle,
-            anonymousSpecialtyId: app.anonymousSpecialtyId,
-            anonymousYearsOfExperience: app.anonymousYearsOfExperience,
-          },
-        });
+        if (followed) {
+          const linked = await tx.jobCandidate.updateMany({
+            where: { id: followed.id, source: "RECOMMENDED", applicationId: null },
+            data: { applicationId: app.id, source: "APPLIED" },
+          });
+          if (linked.count === 0) throw new CandidacyChanged();
+          await tx.auditLog.create({
+            data: {
+              actorId: user.id,
+              action: "RECOMMENDATION_FOLLOWED_BY_APPLICATION",
+              entityType: "JobCandidate",
+              entityId: followed.id,
+              metadata: { jobId: job.id, applicationId: app.id, candidateStatus: followed.status, note: "The recommended professional applied to the job themselves." },
+            },
+          });
+        } else {
+          await tx.jobCandidate.create({
+            data: {
+              jobId: job.id,
+              facilityId: job.facilityId,
+              doctorId: doctorProfile.id,
+              source: "APPLIED",
+              status: "PLATFORM_REVIEW",
+              applicationId: app.id,
+              candidateCode: app.candidateCode,
+              anonymousJobTitle: app.anonymousJobTitle,
+              anonymousSpecialtyId: app.anonymousSpecialtyId,
+              anonymousYearsOfExperience: app.anonymousYearsOfExperience,
+            },
+          });
+        }
 
         await tx.applicationSubmission.create({
           data: {
@@ -612,7 +640,9 @@ doctorRouter.post("/jobs/:id/apply", async (req: Request, res: Response) => {
               type: "APPLICATION_UPDATE" as const,
               data: {
                 title: `New application: ${job.title}`,
-                body: `Candidate ${app.candidateCode} applied and is waiting for platform review.`,
+                body: followed
+                  ? `Candidate ${app.candidateCode}, already recommended for this job, applied to it as well.`
+                  : `Candidate ${app.candidateCode} applied and is waiting for platform review.`,
                 applicationId: app.id,
                 jobId: job.id,
               },
@@ -621,8 +651,12 @@ doctorRouter.post("/jobs/:id/apply", async (req: Request, res: Response) => {
         }
 
         return app;
-      });
+      }));
     } catch (err) {
+      if (err instanceof CandidacyChanged) {
+        res.status(409).json(alreadyCandidateBody);
+        return;
+      }
       if ((err as { code?: string })?.code !== "P2002") throw err;
       // Lost a race with a concurrent apply or recommendation for the same job.
       const raced = await prisma.application.findUnique({

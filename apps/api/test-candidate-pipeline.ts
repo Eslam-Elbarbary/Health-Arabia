@@ -176,15 +176,7 @@ export async function sectionProfessionalApply(ctx: Ctx) {
   assert(formA.json.alreadyApplied === true, "job detail: applicant shows alreadyApplied true");
   assert(formA.json.existingApplication?.status === "UNDER_REVIEW", `job detail: applicant status UNDER_REVIEW (got ${formA.json.existingApplication?.status})`);
 
-  const dup = await api(ctx.doctorB.token, "POST", `/doctor/jobs/${ctx.job.id}/apply`, {
-    currentJobTitle: "ZZ P9 Consultant",
-    yearsOfExperience: 7,
-  });
-  assert(dup.status === 409, `apply after recommendation returns 409 (got ${dup.status})`);
-  assert(dup.json?.code === "ALREADY_CANDIDATE", `code ALREADY_CANDIDATE (got ${dup.json?.code})`);
-  assert(!/recommend/i.test(String(dup.json?.message)), "ALREADY_CANDIDATE message does not reveal the recommendation");
-  const appB = await prisma.application.findFirst({ where: { jobId: ctx.job.id, doctorId: ctx.doctorB.profile.id } });
-  assert(!appB, "no Application row left behind for the rejected apply");
+  // Applying after a hidden recommendation is covered by sectionFixApplyAfterRecommend.
 }
 
 // ---------------------------------------------------------------------------
