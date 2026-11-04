@@ -353,7 +353,8 @@ export async function getAdminApplications(params: {
   limit?: number;
 }): Promise<import("./types").AdminApplicationsResponse> {
   const q = new URLSearchParams();
-  if (params.status && params.status !== "ALL") q.set("status", params.status);
+  // The API defaults to PLATFORM_REVIEW, so ALL is sent explicitly
+  if (params.status) q.set("status", params.status);
   if (params.search) q.set("search", params.search);
   if (params.jobId) q.set("jobId", params.jobId);
   if (params.facilityId) q.set("facilityId", params.facilityId);
@@ -370,6 +371,44 @@ export async function getAdminApplicationDetail(id: string): Promise<import("./t
 
 export async function completePlacement(id: string, note?: string): Promise<{ message: string; hireRequestCompleted: boolean }> {
   return request(`/admin/applications/${id}/complete-placement`, { method: "POST", body: JSON.stringify({ note }) });
+}
+
+// ---------------------------------------------------------------------------
+// Candidate pipeline: platform screening, recommendations, close job
+// ---------------------------------------------------------------------------
+import type { AdminCandidate, CandidateStatus, CandidateSuggestion } from "./types";
+
+export async function getJobCandidates(
+  jobId: string,
+  status?: CandidateStatus,
+): Promise<{ items: AdminCandidate[]; moreCandidatesRequestedAt: string | null }> {
+  const qs = status ? `?status=${status}` : "";
+  const data = await request<{ items: AdminCandidate[]; moreCandidatesRequestedAt: string | null }>(`/admin/jobs/${jobId}/candidates${qs}`);
+  return { items: data.items, moreCandidatesRequestedAt: data.moreCandidatesRequestedAt };
+}
+
+export async function getCandidateSuggestions(
+  jobId: string,
+  page = 1,
+): Promise<{ items: CandidateSuggestion[]; page: number; hasMore: boolean }> {
+  const data = await request<{ items: CandidateSuggestion[]; page: number; hasMore: boolean }>(`/admin/jobs/${jobId}/candidate-suggestions?page=${page}`);
+  return { items: data.items, page: data.page, hasMore: data.hasMore };
+}
+
+export async function recommendCandidates(jobId: string, doctorIds: string[]): Promise<{ created: number }> {
+  return request(`/admin/jobs/${jobId}/candidates/recommend`, { method: "POST", body: JSON.stringify({ doctorIds }) });
+}
+
+export async function forwardCandidates(candidateIds: string[]): Promise<{ forwarded: number }> {
+  return request("/admin/candidates/forward", { method: "POST", body: JSON.stringify({ candidateIds }) });
+}
+
+export async function rejectCandidate(candidateId: string, note?: string): Promise<void> {
+  await request(`/admin/candidates/${candidateId}/reject`, { method: "POST", body: JSON.stringify(note ? { note } : {}) });
+}
+
+export async function closeJob(jobId: string): Promise<void> {
+  await request(`/admin/jobs/${jobId}/close`, { method: "POST" });
 }
 
 // ---------------------------------------------------------------------------

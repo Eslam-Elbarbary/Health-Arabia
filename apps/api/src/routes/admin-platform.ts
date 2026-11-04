@@ -76,7 +76,7 @@ adminPlatformRouter.get("/overview", async (req: Request, res: Response) => {
       prisma.user.count({ where: { role: "FACILITY", status: "APPROVED" } }),
       prisma.job.count({ where: { status: "PENDING_REVIEW" } }),
       prisma.job.count({ where: { status: "PUBLISHED" } }),
-      prisma.application.groupBy({ by: ["status"], _count: { _all: true } }),
+      prisma.jobCandidate.groupBy({ by: ["status"], where: { source: "APPLIED" }, _count: { _all: true } }),
       prisma.application.count({ where: { NOT: { candidate: { hireRequestItems: { some: {} } } } } }),
       prisma.hireRequest.groupBy({ by: ["status"], _count: { _all: true } }),
       prisma.identityRelease.count({ where: { status: "PENDING", doctorConsentStatus: "PENDING" } }),

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "../router";
-import { getFileDownloadUrl, getHcProfile, removeFromHcList } from "../api";
-import type { HcAddResult, HcProfile } from "../types";
+import { getFileDownloadUrl, getHcProfile, getJobSubmissions, recommendCandidates, removeFromHcList } from "../api";
+import type { HcAddResult, HcProfile, JobSubmissionItem } from "../types";
 import { dataflowLabel, formatBytes, formatDate, safeBack, statusLabel } from "../healthcare";
 import { StatusPill } from "../components/HcResults";
 import { HcAddToListDialog } from "../components/HcAddToListDialog";
@@ -14,6 +14,118 @@ const Field = ({ label, children }: { label: string; children: React.ReactNode }
   </div>
 );
 
+// Picks a PUBLISHED job and recommends this professional to it (sent to the hospital right away).
+function RecommendForJobDialog({
+  profileId,
+  name,
+  onClose,
+  onDone,
+}: {
+  profileId: string;
+  name: string;
+  onClose: () => void;
+  onDone: (jobTitle: string) => void;
+}) {
+  const [query, setQuery] = useState("");
+  const [jobs, setJobs] = useState<JobSubmissionItem[] | null>(null);
+  const [choice, setChoice] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const searchJobs = useCallback((q: string) => {
+    setJobs(null);
+    setError(null);
+    getJobSubmissions({ status: "PUBLISHED", search: q, limit: 50 })
+      .then((r) => {
+        setJobs(r.jobs);
+        setChoice(r.jobs[0]?.id ?? "");
+      })
+      .catch((e) => setError(e.message || "Could not load published jobs."));
+  }, []);
+  useEffect(() => searchJobs(""), [searchJobs]);
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const job = jobs?.find((j) => j.id === choice);
+    if (!job) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await recommendCandidates(job.id, [profileId]);
+      onDone(job.title);
+    } catch (err: any) {
+      setError(err.message || "Could not recommend this professional.");
+      setBusy(false);
+    }
+  };
+
+  return (
+    <HcDialog title="Recommend for a job" onClose={onClose} labelledBy="hc-recommend-title">
+      <p className="modalSubtitle" style={{ marginTop: 8 }}>
+        {name} will be sent to the hospital as a candidate. The hospital is not told the platform recommended them.
+      </p>
+      {error && (
+        <div className="modalErrorMessage" role="alert">
+          {error}
+        </div>
+      )}
+      <div className="formGroup">
+        <label className="formLabel" htmlFor="hc-recommend-search">
+          Search published jobs
+        </label>
+        <div style={{ display: "flex", gap: 8 }}>
+          <input
+            id="hc-recommend-search"
+            className="formInput"
+            style={{ minWidth: 0, flex: 1 }}
+            placeholder="Job title or hospital"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                searchJobs(query.trim());
+              }
+            }}
+            data-autofocus
+          />
+          <button type="button" className="secondaryButton" onClick={() => searchJobs(query.trim())}>
+            Search
+          </button>
+        </div>
+      </div>
+      <form onSubmit={submit}>
+        <div className="formGroup">
+          <label className="formLabel" htmlFor="hc-recommend-job">
+            Job
+          </label>
+          {jobs === null && !error ? (
+            <p className="hcMuted">Loading jobs…</p>
+          ) : jobs && jobs.length === 0 ? (
+            <p className="hcMuted">No published jobs match.</p>
+          ) : (
+            <select id="hc-recommend-job" className="filterSelect hcFull" value={choice} onChange={(e) => setChoice(e.target.value)}>
+              {(jobs ?? []).map((j) => (
+                <option key={j.id} value={j.id}>
+                  {j.title} · {j.facility.name} ({j.referenceNumber})
+                </option>
+              ))}
+            </select>
+          )}
+        </div>
+        <div className="hcDialogActions">
+          <button type="button" className="secondaryButton" onClick={onClose} disabled={busy}>
+            Cancel
+          </button>
+          <button type="submit" className="confirmApproveBtn" disabled={busy || !choice}>
+            {busy ? "Sending…" : "Recommend and send"}
+          </button>
+        </div>
+      </form>
+    </HcDialog>
+  );
+}
+
 export function HealthcareProfilePage({ profileId }: { profileId: string }) {
   const { search, navigate } = useRouter();
   const back = safeBack(new URLSearchParams(search).get("back"), "/healthcare-database");
@@ -21,6 +133,7 @@ export function HealthcareProfilePage({ profileId }: { profileId: string }) {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [addOpen, setAddOpen] = useState(false);
+  const [recommendOpen, setRecommendOpen] = useState(false);
   const [removing, setRemoving] = useState<{ id: string; name: string } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -95,6 +208,9 @@ export function HealthcareProfilePage({ profileId }: { profileId: string }) {
           </button>
           <button type="button" className="confirmApproveBtn" onClick={() => setAddOpen(true)} disabled={!approved} title={approved ? undefined : "Only approved professionals can be added to a list"}>
             Add to list
+          </button>
+          <button type="button" className="confirmApproveBtn" onClick={() => setRecommendOpen(true)} disabled={!approved} title={approved ? undefined : "Only approved professionals can be recommended"}>
+            Recommend for a job
           </button>
         </div>
       </header>
@@ -292,6 +408,17 @@ export function HealthcareProfilePage({ profileId }: { profileId: string }) {
             setAddOpen(false);
             setNotice(r.added ? `Added to "${listName}".` : r.alreadyInList ? `Already in "${listName}".` : "Not added: registration is not approved.");
             load();
+          }}
+        />
+      )}
+      {recommendOpen && (
+        <RecommendForJobDialog
+          profileId={profile.id}
+          name={profile.name}
+          onClose={() => setRecommendOpen(false)}
+          onDone={(jobTitle) => {
+            setRecommendOpen(false);
+            setNotice(`Recommended for "${jobTitle}" and sent to the hospital.`);
           }}
         />
       )}

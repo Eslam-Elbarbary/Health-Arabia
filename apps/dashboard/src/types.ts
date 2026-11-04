@@ -571,10 +571,36 @@ export interface ContactSubmissionDetail {
 // ---------------------------------------------------------------------------
 export type ApplicationStatus = "SUBMITTED" | "UNDER_REVIEW" | "HIRE_REQUESTED" | "HIRED" | "NOT_SELECTED" | "WITHDRAWN";
 
-export interface AdminApplicationItem {
+// JobCandidate.status: the screening pipeline (platform review -> hospital -> decision)
+export type CandidateStatus = "PLATFORM_REVIEW" | "FORWARDED" | "SELECTED" | "HIRED" | "NOT_SELECTED" | "WITHDRAWN";
+
+// GET /api/admin/jobs/:jobId/candidates
+export interface AdminCandidate {
   id: string;
   candidateCode: string;
-  status: ApplicationStatus;
+  source: "APPLIED" | "RECOMMENDED";
+  status: CandidateStatus;
+  doctor: { id: string; fullName: string; specialty: string; yearsOfExperience: number | null };
+  forwardedAt: string | null;
+  decisionNote: string | null;
+  createdAt: string;
+}
+
+// GET /api/admin/jobs/:jobId/candidate-suggestions
+export interface CandidateSuggestion {
+  doctorId: string;
+  fullName: string;
+  specialty: string | null;
+  yearsOfExperience: number | null;
+  matchedOn: Array<"primary" | "additional" | "experience" | "country">;
+}
+
+// List rows are APPLIED candidates: `id` is the application id, `candidateId` drives forward/reject.
+export interface AdminApplicationItem {
+  id: string;
+  candidateId: string;
+  candidateCode: string;
+  status: CandidateStatus;
   submittedAt: string;
   anonymous: { jobTitle: string; specialty: string; yearsOfExperience: number };
   doctor: { id: string; accountId: string; fullName: string; email: string | null; mobileE164: string | null; accountStatus: string };
@@ -636,7 +662,8 @@ export interface AdminApplicationDetail extends Omit<AdminApplicationItem, "hire
 export interface AdminOverview {
   accounts: { pendingDoctors: number; pendingFacilities: number; approvedDoctors: number; approvedFacilities: number };
   jobs: { pendingReview: number; published: number };
-  applications: { byStatus: Record<string, number>; withoutHireRequest: number };
+  // keys are CandidateStatus values of APPLIED candidates
+  applications: { byStatus: Partial<Record<CandidateStatus, number>>; withoutHireRequest: number };
   hireRequests: { byStatus: Record<string, number>; releasesAwaitingConsent: number; releasesAwaitingDecision: number; placementsReadyToComplete: number };
   profileChanges: { doctorPending: number; facilityPending: number };
   directory: { listed: number; approvedUnlisted: number };
