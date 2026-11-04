@@ -16,6 +16,8 @@ test("doctorFacingStatus", () => {
   assert.equal(doctorFacingStatus({ status: "NOT_SELECTED", source: "RECOMMENDED" }, false), null);
   assert.equal(doctorFacingStatus({ status: "NOT_SELECTED", source: "RECOMMENDED" }, false, true), "NOT_SELECTED");
   assert.equal(doctorFacingStatus({ status: "NOT_SELECTED", source: "APPLIED" }, false), "NOT_SELECTED");
+  // Once selected, a RECOMMENDED candidate behaves like APPLIED (e.g. back to FORWARDED after a cancelled item).
+  assert.equal(doctorFacingStatus({ status: "FORWARDED", source: "RECOMMENDED" }, false, true), "UNDER_REVIEW");
 });
 
 test("facilityCandidateView exposes only the anonymous keys", () => {

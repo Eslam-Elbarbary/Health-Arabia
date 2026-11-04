@@ -102,7 +102,8 @@ export function doctorFacingStatus(
     case "PLATFORM_REVIEW":
       return "UNDER_REVIEW";
     case "FORWARDED":
-      return c.source === "RECOMMENDED" ? null : "UNDER_REVIEW";
+      // Reached only by APPLIED, or by RECOMMENDED once ever selected (then it behaves like APPLIED).
+      return "UNDER_REVIEW";
     case "SELECTED":
       return consentPending ? "CONSENT_NEEDED" : "UNDER_REVIEW";
     case "HIRED":

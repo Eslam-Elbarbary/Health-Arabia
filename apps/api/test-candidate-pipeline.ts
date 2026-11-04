@@ -167,6 +167,14 @@ export async function sectionProfessionalApply(ctx: Ctx) {
   const dashB = await api(ctx.doctorB.token, "GET", "/doctor/dashboard");
   const hidden = (dashB.json.applications || []).find((a: any) => a.jobId === ctx.job.id);
   assert(!hidden, "recommended (not yet selected) candidate is hidden from the professional");
+  const formB = await api(ctx.doctorB.token, "GET", `/doctor/jobs/${ctx.job.id}/application-form`);
+  assert(formB.status === 200, `job detail 200 for hidden recommended doctor (got ${formB.status})`);
+  assert(formB.json.alreadyApplied === false, "job detail: hidden recommended doctor shows alreadyApplied false");
+  assert(formB.json.existingApplication === null, "job detail: hidden recommended doctor gets no status");
+
+  const formA = await api(ctx.doctorA.token, "GET", `/doctor/jobs/${ctx.job.id}/application-form`);
+  assert(formA.json.alreadyApplied === true, "job detail: applicant shows alreadyApplied true");
+  assert(formA.json.existingApplication?.status === "UNDER_REVIEW", `job detail: applicant status UNDER_REVIEW (got ${formA.json.existingApplication?.status})`);
 
   const dup = await api(ctx.doctorB.token, "POST", `/doctor/jobs/${ctx.job.id}/apply`, {
     currentJobTitle: "ZZ P9 Consultant",
@@ -174,6 +182,7 @@ export async function sectionProfessionalApply(ctx: Ctx) {
   });
   assert(dup.status === 409, `apply after recommendation returns 409 (got ${dup.status})`);
   assert(dup.json?.code === "ALREADY_CANDIDATE", `code ALREADY_CANDIDATE (got ${dup.json?.code})`);
+  assert(!/recommend/i.test(String(dup.json?.message)), "ALREADY_CANDIDATE message does not reveal the recommendation");
   const appB = await prisma.application.findFirst({ where: { jobId: ctx.job.id, doctorId: ctx.doctorB.profile.id } });
   assert(!appB, "no Application row left behind for the rejected apply");
 }
@@ -214,6 +223,11 @@ export async function sectionProfessionalConsent(ctx: Ctx) {
   const dashAfter = await api(ctx.doctorB.token, "GET", "/doctor/dashboard");
   const entryAfter = (dashAfter.json.applications || []).find((a: any) => a.jobId === ctx.job.id);
   assert(entryAfter?.displayStatus === "NOT_SELECTED", `dashboard shows NOT_SELECTED after decline (got ${entryAfter?.displayStatus})`);
+
+  const formAfter = await api(ctx.doctorB.token, "GET", `/doctor/jobs/${ctx.job.id}/application-form`);
+  assert(formAfter.json.alreadyApplied === true, "job detail after decline: alreadyApplied true");
+  assert(formAfter.json.existingApplication?.status === "NOT_SELECTED", `job detail after decline shows NOT_SELECTED (got ${formAfter.json.existingApplication?.status})`);
+  assert(!("hireRequestStatus" in (req || {})), "consent request does not expose hireRequestStatus");
 }
 
 async function main() {

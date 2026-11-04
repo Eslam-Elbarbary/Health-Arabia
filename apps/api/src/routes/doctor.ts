@@ -3,16 +3,30 @@ import { prisma } from "../lib/prisma";
 import { getAuthenticatedUser } from "./auth";
 import { legacyCountryIdForIso, worldCountryOptions } from "../lib/world-countries";
 import { doctorFacingStatus, syncCandidateFromItem } from "../lib/candidates";
+import type { CandidateSource, CandidateStatus } from "../generated/prisma/client";
 
 export const doctorRouter = Router();
 
 const CONFIDENTIAL_FACILITY = "Confidential Client Institution";
 
+// Neutral wording: must not reveal that the platform recommended the professional.
 const alreadyCandidateBody = {
   status: "error",
   code: "ALREADY_CANDIDATE",
-  message: "You are already being considered for this opportunity. We will contact you about next steps.",
+  message: "You can't apply to this job right now.",
 };
+
+/** Status the professional sees for a candidacy; null = hidden. */
+function candidateDisplayStatus(c: {
+  status: CandidateStatus;
+  source: CandidateSource;
+  hireRequestItems: { closedAt: Date | null; identityRelease: { doctorConsentStatus: string } | null }[];
+}) {
+  const consentPending = c.hireRequestItems.some(
+    (item) => !item.closedAt && item.identityRelease?.doctorConsentStatus === "PENDING",
+  );
+  return doctorFacingStatus(c, consentPending, c.hireRequestItems.length > 0);
+}
 
 // Middleware: Require DOCTOR role
 export async function requireDoctor(req: Request, res: Response, next: NextFunction) {
@@ -96,10 +110,7 @@ doctorRouter.get("/dashboard", async (req: Request, res: Response) => {
 
     // Candidacies the professional may see, with the derived status (RECOMMENDED ones stay hidden until selected).
     const visibleCandidacies = doctorProfile.candidacies.flatMap((c) => {
-      const consentPending = c.hireRequestItems.some(
-        (item) => !item.closedAt && item.identityRelease?.doctorConsentStatus === "PENDING",
-      );
-      const displayStatus = doctorFacingStatus(c, consentPending, c.hireRequestItems.length > 0);
+      const displayStatus = candidateDisplayStatus(c);
       return displayStatus ? [{ c, displayStatus }] : [];
     });
 
@@ -258,7 +269,6 @@ doctorRouter.get("/dashboard", async (req: Request, res: Response) => {
                 city: c.job.city.nameEn,
               },
               location: `${c.job.city.nameEn}, ${c.job.country.nameEn}`,
-              hireRequestStatus: item.status,
               doctorConsentStatus: item.identityRelease?.doctorConsentStatus || "PENDING",
               doctorConsentAt: item.identityRelease?.doctorConsentAt || null,
               doctorConsentRevokedAt: item.identityRelease?.doctorConsentRevokedAt || null,
@@ -327,17 +337,24 @@ doctorRouter.get("/jobs/:id/application-form", async (req: Request, res: Respons
       return;
     }
 
-    const existingApplication = await prisma.application.findUnique({
-      where: {
-        jobId_doctorId: {
-          jobId: job.id,
-          doctorId: doctorProfile.id,
-        },
-      },
+    const candidacy = await prisma.jobCandidate.findUnique({
+      where: { jobId_doctorId: { jobId: job.id, doctorId: doctorProfile.id } },
       include: {
-        submission: true,
+        application: { select: { id: true, submittedAt: true } },
+        hireRequestItems: { select: { closedAt: true, identityRelease: { select: { doctorConsentStatus: true } } } },
       },
     });
+    // A hidden RECOMMENDED candidacy (null status) is treated as "not applied" so it is not revealed.
+    const candidacyStatus = candidacy ? candidateDisplayStatus(candidacy) : null;
+    const existingApplication =
+      candidacy && candidacyStatus
+        ? {
+            id: candidacy.application?.id ?? candidacy.id,
+            candidateCode: candidacy.candidateCode,
+            status: candidacyStatus,
+            submittedAt: candidacy.application?.submittedAt ?? candidacy.createdAt,
+          }
+        : null;
 
     const nameParts = (doctorProfile.fullName || "").trim().split(/\s+/);
     const firstName = nameParts[0] || "";
@@ -348,14 +365,7 @@ doctorRouter.get("/jobs/:id/application-form", async (req: Request, res: Respons
       accountStatus: user.status,
       isApproved: user.status === "APPROVED",
       alreadyApplied: Boolean(existingApplication),
-      existingApplication: existingApplication
-        ? {
-            id: existingApplication.id,
-            candidateCode: existingApplication.candidateCode,
-            status: existingApplication.status,
-            submittedAt: existingApplication.submittedAt,
-          }
-        : null,
+      existingApplication,
       job: {
         id: job.id,
         ref: `JO${String(job.referenceNumber).padStart(10, "0")}`,
@@ -713,7 +723,6 @@ doctorRouter.get("/consent-requests", async (req: Request, res: Response) => {
           city: job.city.nameEn,
         },
         location: `${job.city.nameEn}, ${job.country.nameEn}`,
-        hireRequestStatus: item.status,
         doctorConsentStatus: release?.doctorConsentStatus || "PENDING",
         doctorConsentAt: release?.doctorConsentAt || null,
         doctorConsentRevokedAt: release?.doctorConsentRevokedAt || null,
