@@ -94,7 +94,7 @@ INSERT INTO "JobCandidate" (
     "status", "forwardedAt", "closedAt", "createdAt", "updatedAt"
 )
 SELECT
-    uuidv7(),
+    gen_random_uuid(),
     a."jobId",
     j."facilityId",
     a."doctorId",
@@ -131,6 +131,18 @@ SET "jobCandidateId" = c."id"
 FROM "JobCandidate" c
 WHERE c."applicationId" = i."applicationId";
 
+-- Check: every item must resolve a candidate before the column becomes NOT NULL.
+DO $$
+DECLARE
+    orphan_items INTEGER;
+BEGIN
+    SELECT count(*) INTO orphan_items FROM "HireRequestItem" WHERE "jobCandidateId" IS NULL;
+    IF orphan_items > 0 THEN
+        RAISE EXCEPTION 'JobCandidate backfill left % hire request items without a candidate', orphan_items;
+    END IF;
+END;
+$$;
+
 ALTER TABLE "HireRequestItem" ALTER COLUMN "jobCandidateId" SET NOT NULL;
 
 -- DropForeignKey
@@ -160,21 +172,16 @@ ALTER TABLE "HireRequestItem" ADD CONSTRAINT "HireRequestItem_jobCandidateId_job
 -- AlterTable
 ALTER TABLE "HireRequestItem" DROP COLUMN "applicationId";
 
--- Check: abort unless every application has a candidate and every item resolves one.
+-- Check: abort unless every application has a candidate.
 DO $$
 DECLARE
     app_count INTEGER;
     cand_count INTEGER;
-    orphan_items INTEGER;
 BEGIN
     SELECT count(*) INTO app_count FROM "Application";
     SELECT count(*) INTO cand_count FROM "JobCandidate";
-    SELECT count(*) INTO orphan_items FROM "HireRequestItem" WHERE "jobCandidateId" IS NULL;
     IF cand_count <> app_count THEN
         RAISE EXCEPTION 'JobCandidate backfill mismatch: % candidates for % applications', cand_count, app_count;
-    END IF;
-    IF orphan_items > 0 THEN
-        RAISE EXCEPTION 'JobCandidate backfill left % hire request items without a candidate', orphan_items;
     END IF;
 END;
 $$;
