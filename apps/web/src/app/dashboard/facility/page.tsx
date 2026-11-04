@@ -68,6 +68,7 @@ interface FacilityDashboardData {
     employmentType: string;
     isUrgent: boolean;
     applicantsCount: number;
+    moreCandidatesRequestedAt?: string | null;
   }>;
   // Candidates the platform sent to this hospital (FORWARDED / SELECTED / HIRED), anonymous fields only.
   availableApplicants: Array<{
@@ -222,7 +223,10 @@ export default function FacilityDashboardPage() {
 
   // When the job can next ask for more candidates (ISO), or null when it can ask now.
   const moreCandidatesRetryAt = (jobId: string): string | null => {
-    const requestedAt = data?.jobsWithApplicants.find((g) => g.jobId === jobId)?.moreCandidatesRequestedAt;
+    // Jobs with no candidates are not in jobsWithApplicants; fall back to the jobs list.
+    const requestedAt =
+      data?.jobsWithApplicants.find((g) => g.jobId === jobId)?.moreCandidatesRequestedAt ??
+      data?.lastAddedJobs.find((j) => j.id === jobId)?.moreCandidatesRequestedAt;
     const fromServer = requestedAt ? new Date(requestedAt).getTime() + MORE_CANDIDATES_COOLDOWN_MS : 0;
     const fromSession = moreRetryAt[jobId] ? new Date(moreRetryAt[jobId]).getTime() : 0;
     const retryAt = Math.max(fromServer, fromSession);

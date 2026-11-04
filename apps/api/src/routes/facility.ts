@@ -214,6 +214,8 @@ facilityRouter.get("/dashboard", async (req: Request, res: Response) => {
         employmentType: j.employmentType.nameEn,
         isUrgent: j.isUrgent,
         applicantsCount: isApproved ? j.candidates.length : 0,
+        // Request-more cooldown also applies to jobs with no candidates yet.
+        moreCandidatesRequestedAt: j.moreCandidatesRequestedAt,
       })),
       availableApplicants: isApproved ? availableApplicants : [],
       jobsWithApplicants: isApproved ? jobsWithApplicants : [],
