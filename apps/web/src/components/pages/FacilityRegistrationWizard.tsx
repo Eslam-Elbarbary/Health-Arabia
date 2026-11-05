@@ -4,13 +4,14 @@ import { useState, useRef, useEffect } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { Eye, EyeSlash, ArrowRight2, ArrowDown2 } from "iconsax-react";
-import type { ManagedCity } from "@/lib/public-content";
+import type { ManagedCity, PublicPlan } from "@/lib/public-content";
+import { PlanOptionList } from "@/components/plans/PlanOptionList";
 import styles from "./pages.module.css";
 
 const STEPS = [
   { id: 1, label: "Hospital Details" },
   { id: 2, label: "Officer information" },
-  { id: 3, label: "Verification" },
+  { id: 3, label: "Choose your plan" },
 ];
 
 const ORGANIZATION_TYPES = [
@@ -24,15 +25,18 @@ const ORGANIZATION_TYPES = [
 
 interface FacilityRegistrationWizardProps {
   initialCities?: ManagedCity[];
+  initialPlans?: PublicPlan[];
+  initialPlanSlug?: string;
 }
 
-export function FacilityRegistrationWizard({ initialCities = [] }: FacilityRegistrationWizardProps) {
+export function FacilityRegistrationWizard({ initialCities = [], initialPlans = [], initialPlanSlug }: FacilityRegistrationWizardProps) {
   const [currentStep, setCurrentStep] = useState(1);
   const [highestStep, setHighestStep] = useState(1);
   const [loading, setLoading] = useState(false);
   const [uploadingLogo, setUploadingLogo] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [showSuccessModal, setShowSuccessModal] = useState(false);
+  const [registeredPlan, setRegisteredPlan] = useState<{ slug: string; name: string; isFree: boolean } | null>(null);
 
   // Managed Cities list
   const [cities, setCities] = useState<ManagedCity[]>(initialCities);
@@ -49,6 +53,25 @@ export function FacilityRegistrationWizard({ initialCities = [] }: FacilityRegis
         .catch(() => {});
     }
   }, [cities.length]);
+
+  // Plans (step 3). Hospitals are not free: they pick the plan they will work under. Preselect from ?plan= or the free plan.
+  const [plans, setPlans] = useState<PublicPlan[]>(initialPlans);
+  const pickDefaultPlan = (list: PublicPlan[], wanted?: string) =>
+    list.find((p) => p.slug === wanted)?.slug ?? list.find((p) => p.isFree)?.slug ?? list[0]?.slug ?? "";
+  const [planSlug, setPlanSlug] = useState(() => pickDefaultPlan(initialPlans, initialPlanSlug));
+
+  useEffect(() => {
+    if (plans.length > 0) return;
+    fetch("/api/public/plans")
+      .then((res) => res.json())
+      .then((data) => {
+        if (data && Array.isArray(data.plans)) {
+          setPlans(data.plans);
+          setPlanSlug((current) => current || pickDefaultPlan(data.plans, initialPlanSlug));
+        }
+      })
+      .catch(() => {});
+  }, [plans.length, initialPlanSlug]);
 
   // Password visibility toggles
   const [showPassword, setShowPassword] = useState(false);
@@ -159,25 +182,48 @@ export function FacilityRegistrationWizard({ initialCities = [] }: FacilityRegis
 
   const handleBack = () => {
     setErrorMessage(null);
-    setCurrentStep(1);
+    setCurrentStep((step) => Math.max(1, step - 1));
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
-  const handleSubmitRegistration = async () => {
+  // Step 2 -> step 3 (plan)
+  const handleStep2Next = () => {
     setErrorMessage(null);
+    if (!validateOfficer()) return;
+    setCurrentStep(3);
+    setHighestStep((prev) => Math.max(prev, 3));
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
 
+  const validateOfficer = () => {
     if (!officerName.trim()) {
       setErrorMessage("Please enter the Recruitment Officer Name.");
-      return;
+      return false;
     }
 
     if (!officerEmail.trim() || !officerEmail.includes("@")) {
       setErrorMessage("Please enter a valid Recruitment Officer Email (used for account login).");
-      return;
+      return false;
     }
 
     if (!officerPhoneNumber.trim()) {
       setErrorMessage("Please enter the Recruitment Officer Phone Number.");
+      return false;
+    }
+    return true;
+  };
+
+  const selectedPlan = plans.find((p) => p.slug === planSlug) ?? null;
+
+  const handleSubmitRegistration = async () => {
+    setErrorMessage(null);
+
+    if (!validateOfficer()) {
+      setCurrentStep(2);
+      return;
+    }
+    if (plans.length > 0 && !selectedPlan) {
+      setErrorMessage("Please choose a plan.");
       return;
     }
 
@@ -201,6 +247,7 @@ export function FacilityRegistrationWizard({ initialCities = [] }: FacilityRegis
         organizationType: organizationType || null,
         message: message.trim() || null,
         logoAssetId: logoAssetId || null,
+        planSlug: planSlug || undefined,
       };
 
       const res = await fetch("/api/auth/register/facility", {
@@ -213,9 +260,12 @@ export function FacilityRegistrationWizard({ initialCities = [] }: FacilityRegis
 
       if (!res.ok) {
         setErrorMessage(data.message || "Registration failed. Please try again.");
+        if (data.code === "INVALID_PLAN") setCurrentStep(3);
         setLoading(false);
         return;
       }
+
+      setRegisteredPlan(data.facility?.plan ?? (selectedPlan ? { slug: selectedPlan.slug, name: selectedPlan.name, isFree: selectedPlan.isFree } : null));
 
       setLoading(false);
       setShowSuccessModal(true);
@@ -281,12 +331,14 @@ export function FacilityRegistrationWizard({ initialCities = [] }: FacilityRegis
         <div className={styles.wizardContainer}>
           <div className={styles.wizardHeaderBlock}>
             <h1 className={styles.wizardTitle}>
-              {currentStep === 1 ? "Hospital Information" : "Recruitment Officer information"}
+              {currentStep === 1 ? "Hospital Information" : currentStep === 2 ? "Recruitment Officer information" : "Choose your plan"}
             </h1>
             <p className={styles.wizardSubtitle}>
               {currentStep === 1
                 ? "Tell us about yourself to customize your clinical placement preferences"
-                : "Who should we reach out to regarding applications and updates?"}
+                : currentStep === 2
+                ? "Who should we reach out to regarding applications and updates?"
+                : "Healthcare professionals join for free. Hospitals and clinics work on the platform under a plan."}
             </p>
           </div>
 
@@ -696,13 +748,49 @@ export function FacilityRegistrationWizard({ initialCities = [] }: FacilityRegis
                   <button type="button" className={styles.wizardBackBtn} onClick={handleBack}>
                     Back
                   </button>
-                  <button
-                    type="button"
-                    className={styles.wizardNextBtn}
-                    onClick={handleSubmitRegistration}
-                    disabled={loading}
-                  >
-                    <span>{loading ? "Submitting..." : "Send Inquiry"}</span>
+                  <button type="button" className={styles.wizardNextBtn} onClick={handleStep2Next}>
+                    <span>Save &amp; Continue</span>
+                    <ArrowRight2 size={18} color="currentColor" />
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* STEP 3: Plan. Not in Figma; it reuses the card, button and field styling of the other steps. */}
+            {currentStep === 3 && (
+              <div>
+                {plans.length === 0 ? (
+                  <p className={styles.wizardSubtitle} style={{ textAlign: "center" }}>
+                    Plans are being updated. You can still send your registration and the platform team will help you choose a plan.
+                  </p>
+                ) : (
+                  <PlanOptionList plans={plans} value={planSlug} onChange={setPlanSlug} name="facility-plan" legend="Choose your plan" />
+                )}
+
+                {selectedPlan ? (
+                  selectedPlan.isFree ? (
+                    <p style={{ margin: "16px 0 0", padding: "12px 14px", borderRadius: 12, background: "#e8f3f3", color: "#0f5f60", fontSize: 13, lineHeight: 1.5 }}>
+                      The free plan is active as soon as you register. You can post jobs once the platform has approved your hospital account.
+                    </p>
+                  ) : (
+                    <p style={{ margin: "16px 0 0", padding: "12px 14px", borderRadius: 12, background: "#fffbeb", border: "1px solid #fde68a", color: "#92400e", fontSize: 13, lineHeight: 1.5 }}>
+                      The platform team will contact you to confirm payment and activate this plan. You can post jobs once your account is approved and the plan is active.
+                    </p>
+                  )
+                ) : null}
+
+                <p style={{ margin: "14px 0 0", fontSize: 13, textAlign: "center" }}>
+                  <Link href="/plans" target="_blank" rel="noopener noreferrer" style={{ color: "#1b8a8a", fontWeight: 700 }}>
+                    Compare plans in detail
+                  </Link>
+                </p>
+
+                <div className={styles.wizardActionsRow}>
+                  <button type="button" className={styles.wizardBackBtn} onClick={handleBack}>
+                    Back
+                  </button>
+                  <button type="button" className={styles.wizardNextBtn} onClick={handleSubmitRegistration} disabled={loading}>
+                    <span>{loading ? "Submitting..." : "Register hospital"}</span>
                     <ArrowRight2 size={18} color="currentColor" />
                   </button>
                 </div>
@@ -724,8 +812,14 @@ export function FacilityRegistrationWizard({ initialCities = [] }: FacilityRegis
             </div>
             <h2 className={styles.modalHeading}>Sent Successfully</h2>
             <p className={styles.modalBodyText}>
-              Thank you for submitting your information. We will contact you soon.
+              Thank you for submitting your information. The platform team will review your hospital account.
+              {registeredPlan
+                ? registeredPlan.isFree
+                  ? ` Your ${registeredPlan.name} plan (free) is active after the review, and you can then start posting jobs.`
+                  : ` You chose the ${registeredPlan.name} plan: the platform team will contact you to confirm payment and activate the plan.`
+                : " We will contact you soon."}
             </p>
+
             <Link
               href="/login/facility"
               className={styles.modalActionBtn}

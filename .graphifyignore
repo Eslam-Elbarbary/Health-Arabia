@@ -1,0 +1,4 @@
+apps/web/public
+node_modules
+.next
+dist

@@ -331,6 +331,10 @@ export default function ApplyJobPage({
       });
 
       const resJson = await res.json();
+      if (res.status === 409 && resJson.code === "ALREADY_CANDIDATE") {
+        // Neutral by design: shown as-is, never explains why.
+        throw new Error(resJson.message || "You can't apply to this job right now.");
+      }
       if (!res.ok) {
         throw new Error(resJson.message || "Failed to submit job application.");
       }
@@ -549,6 +553,7 @@ export default function ApplyJobPage({
 
                   {submitError && (
                     <div
+                      role="alert"
                       style={{
                         background: "#fff1f2",
                         border: "1px solid #fecaca",

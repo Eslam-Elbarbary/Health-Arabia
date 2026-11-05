@@ -79,6 +79,121 @@
   transform: scaleX(1);
 }
 
+/* Countries menu: Figma 441:3788 (200 wide, 1px #e0e5eb border, two-layer shadow, 10/16 rows) */
+.navMenu {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.navMenuToggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--blue-200);
+  cursor: pointer;
+  transition: color var(--duration-fast) ease;
+}
+
+.navMenuToggle:hover,
+.navMenu:hover .navMenuToggle,
+.navMenuToggle[aria-expanded="true"] {
+  color: var(--green-500);
+}
+
+.navMenuToggle svg {
+  transition: transform var(--duration) var(--ease-out);
+}
+
+.navMenuToggle[aria-expanded="true"] svg {
+  transform: rotate(180deg);
+}
+
+.navMenuList,
+.navMenuInline {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.navMenuList {
+  position: absolute;
+  top: calc(100% + 12px);
+  left: 0;
+  z-index: 50;
+  width: 200px;
+  max-height: min(70vh, 480px);
+  overflow-y: auto;
+  background: var(--white);
+  border: 1px solid #e0e5eb;
+  box-shadow:
+    0 2px 4px rgba(0, 0, 0, 0.05),
+    0 4px 12px rgba(0, 0, 0, 0.1);
+  visibility: hidden;
+  opacity: 0;
+  transform: translateY(-6px);
+  transition:
+    opacity var(--duration-fast) ease,
+    transform var(--duration-fast) ease,
+    visibility 0s linear var(--duration-fast);
+}
+
+.navMenuList[data-open="true"] {
+  visibility: visible;
+  opacity: 1;
+  transform: none;
+  transition-delay: 0s;
+}
+
+/* Hover bridge across the gap between the link and the panel */
+.navMenuList::before {
+  content: "";
+  position: absolute;
+  inset: -13px 0 auto;
+  height: 12px;
+}
+
+.navMenuItem {
+  display: flex;
+  align-items: center;
+  padding: 10px 16px;
+  font-size: 14px;
+  color: var(--blue-300);
+  white-space: nowrap;
+  transition:
+    background-color var(--duration-fast) ease,
+    color var(--duration-fast) ease;
+}
+
+.navMenuItem:hover,
+.navMenuItem:focus-visible {
+  background: #f0f5fa;
+  color: var(--blue-500);
+}
+
+/* Current page: Figma marks it Bold on #f0f5fa */
+.navMenuItemActive {
+  background: #f0f5fa;
+  color: var(--blue-500);
+  font-weight: 700;
+}
+
+.navMenuInline {
+  display: none;
+  grid-column: 1 / -1;
+}
+
+.navMenuInline[data-open="true"] {
+  display: block;
+}
+
 .headerActions {
   display: flex;
   align-items: center;
@@ -96,40 +211,165 @@
   position: relative;
 }
 
+/* "Apply For Free": the most important action in the header. A teal gradient with a soft glow, a light sweep
+   and two staggered rings radiating outwards. Motion is decorative and is removed for reduced motion. */
 .joinButton {
+  position: relative;
+  z-index: 1;
+  overflow: hidden;
   display: inline-flex;
   align-items: center;
   gap: 8px;
   height: 48px;
-  padding: 0 20px;
+  padding: 0 20px 0 16px;
   border-radius: 16px;
-  background: var(--green-500);
+  background: linear-gradient(135deg, #25b0b0 0%, #1b8a8a 48%, #136b6b 100%);
+  box-shadow:
+    0 8px 22px rgba(27, 138, 138, 0.42),
+    0 0 0 1px rgba(255, 255, 255, 0.22) inset;
   color: var(--white);
   font-size: 16px;
-  font-weight: 700;
+  font-weight: 800;
+  letter-spacing: 0.01em;
   cursor: pointer;
   white-space: nowrap;
   text-decoration: none;
   transition:
-    background-color var(--duration-fast) ease,
-    transform var(--duration-fast) ease;
+    box-shadow var(--duration-fast) ease,
+    transform var(--duration-fast) ease,
+    filter var(--duration-fast) ease;
+}
+
+.joinButton::after {
+  content: "";
+  position: absolute;
+  inset: -20% auto -20% -45%;
+  width: 38%;
+  background: linear-gradient(100deg, rgba(255, 255, 255, 0), rgba(255, 255, 255, 0.55), rgba(255, 255, 255, 0));
+  transform: skewX(-22deg) translateX(-160%);
+  animation: join-sweep 4.8s ease-in-out 1.6s infinite;
+  pointer-events: none;
 }
 
 .joinButton:hover {
-  background: #157070;
+  transform: translateY(-1px) scale(1.04);
+  filter: saturate(1.15);
+  box-shadow:
+    0 12px 30px rgba(27, 138, 138, 0.55),
+    0 0 0 1px rgba(255, 255, 255, 0.3) inset;
 }
 
 .joinButton:active {
   transform: scale(0.97);
 }
 
-.joinButton svg {
+.joinButton:focus-visible {
+  outline: 3px solid var(--blue-500);
+  outline-offset: 3px;
+}
+
+.joinSpark {
+  flex-shrink: 0;
+  animation: join-twinkle 2.6s ease-in-out infinite;
+}
+
+.joinButtonChevron {
   transition: transform var(--duration) var(--ease-out);
 }
 
-.joinMenu:hover .joinButton svg,
-.joinMenu:focus-within .joinButton svg {
+.joinMenu:hover .joinButtonChevron,
+.joinMenu:focus-within .joinButtonChevron {
   transform: rotate(180deg);
+}
+
+/* Halo rings behind the button */
+.joinHalo {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  border-radius: 16px;
+  pointer-events: none;
+}
+
+.joinHalo::before,
+.joinHalo::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: radial-gradient(closest-side, rgba(37, 176, 176, 0.5), rgba(27, 138, 138, 0.22) 70%, rgba(27, 138, 138, 0));
+  border: 2px solid rgba(27, 138, 138, 0.5);
+  opacity: 0;
+  animation: join-ring 3s ease-out infinite;
+}
+
+.joinHalo::after {
+  animation-delay: 1.5s;
+}
+
+@keyframes join-ring {
+  0% {
+    opacity: 0.7;
+    transform: scale(1);
+  }
+  70%,
+  100% {
+    opacity: 0;
+    transform: scale(1.42, 1.7);
+  }
+}
+
+@keyframes join-sweep {
+  0%,
+  55% {
+    transform: skewX(-22deg) translateX(-160%);
+  }
+  100% {
+    transform: skewX(-22deg) translateX(620%);
+  }
+}
+
+@keyframes join-twinkle {
+  0%,
+  100% {
+    transform: scale(1) rotate(0deg);
+  }
+  50% {
+    transform: scale(1.22) rotate(14deg);
+  }
+}
+
+:global(html[data-mo-hidden-tab]) .joinHalo::before,
+:global(html[data-mo-hidden-tab]) .joinHalo::after,
+:global(html[data-mo-hidden-tab]) .joinButton::after,
+:global(html[data-mo-hidden-tab]) .joinSpark {
+  animation-play-state: paused;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .joinHalo::before,
+  .joinHalo::after,
+  .joinButton::after,
+  .joinSpark {
+    animation: none;
+  }
+
+  /* Static glow instead of moving rings */
+  .joinHalo::before {
+    opacity: 1;
+    inset: -4px;
+    background: transparent;
+    border: 0;
+    box-shadow: 0 0 0 4px rgba(27, 138, 138, 0.2);
+  }
+
+  .joinHalo::after {
+    display: none;
+  }
+
+  .joinButton:hover {
+    transform: none;
+  }
 }
 
 /* Figma "Join as" overlay 480:2254 (274 x 82) */
@@ -144,7 +384,7 @@
   position: absolute;
   top: calc(100% + 4px);
   right: 0;
-  width: 274px;
+  width: 312px;
   background: var(--white);
   box-shadow: 0 8px 24px rgba(10, 38, 71, 0.12);
   border-radius: 8px;
@@ -187,8 +427,8 @@
   border-radius: 8px 8px 0 0;
 }
 
-.joinList li:last-child .joinItem {
-  border-radius: 0 0 8px 8px;
+.joinList li:nth-last-child(2) .joinItem {
+  border-radius: 0;
 }
 
 .joinItem:hover {
@@ -212,6 +452,78 @@
 
 .joinItem span {
   flex: 1;
+}
+
+.joinRow {
+  display: flex;
+  align-items: stretch;
+}
+
+.joinRow .joinItem {
+  flex: 1;
+  min-width: 0;
+}
+
+.joinFree {
+  padding: 2px 8px;
+  border-radius: 100px;
+  background: var(--green-500);
+  color: var(--white);
+  font-size: 11px;
+  font-style: normal;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+
+.joinPlans {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  padding: 0 12px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--green-500);
+  border-left: 1px solid var(--blue-50);
+  transition:
+    background-color var(--duration-fast) ease,
+    color var(--duration-fast) ease;
+}
+
+.joinPlans:hover,
+.joinPlans:focus-visible {
+  background: var(--green-50);
+  color: #157070;
+  text-decoration: underline;
+}
+
+.joinList li:first-child .joinPlans {
+  border-radius: 0 8px 0 0;
+}
+
+.joinNote {
+  padding: 10px 12px;
+  border-top: 1px solid var(--blue-50);
+  border-radius: 0 0 8px 8px;
+  background: var(--page-bg);
+  font-size: 12px;
+  line-height: 17px;
+  color: var(--blue-300);
+}
+
+.mobileApply {
+  color: var(--green-500) !important;
+  font-weight: 800;
+}
+
+.mobileApply svg {
+  animation: join-twinkle 2.6s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mobileApply svg {
+    animation: none;
+  }
 }
 
 .joinChevron {
@@ -285,6 +597,47 @@
 .mobileNav > .navLinkActive {
   background: var(--green-50);
   color: var(--green-500);
+}
+
+/* Mobile drawer: Countries row with a 44px disclosure button and an inline list */
+.navMenuMobile {
+  display: grid;
+  grid-template-columns: 1fr 44px;
+  align-items: center;
+}
+
+.navMenuMobile .navMenuLinkMobile {
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: 10px;
+  font-size: 16px;
+  color: var(--blue-400);
+}
+
+.navMenuMobile .navMenuLinkMobile:hover {
+  background: var(--page-bg);
+}
+
+.navMenuMobile .navMenuLinkMobile.navLinkActive {
+  background: var(--green-50);
+  color: var(--green-500);
+}
+
+.navMenuMobile .navMenuToggle {
+  width: 44px;
+  height: 44px;
+  border-radius: 10px;
+}
+
+.navMenuMobile .navMenuInline {
+  margin: 2px 0 4px 12px;
+  border-left: 2px solid var(--green-50);
+}
+
+.navMenuMobile .navMenuItem {
+  min-height: 44px;
+  padding: 0 14px;
+  font-size: 15px;
 }
 
 /* Reserved space during auth check to prevent layout jump */
@@ -572,6 +925,13 @@
   }
 }
 
+@media (max-width: 480px) {
+  .logo img {
+    width: 138px !important;
+    height: auto;
+  }
+}
+
 @media (max-width: 640px) {
   .headerInner {
     height: 72px;
@@ -593,12 +953,21 @@
 
   .joinButton {
     height: 44px;
-    padding: 0 14px;
-    font-size: 14px;
+    padding: 0 12px;
+    gap: 6px;
+    font-size: 13px;
+  }
+
+  .joinButtonChevron {
+    display: none;
+  }
+
+  .joinHalo {
+    border-radius: 14px;
   }
 
   .joinList {
-    width: min(274px, calc(100vw - 40px));
+    width: min(312px, calc(100vw - 40px));
   }
 }
 

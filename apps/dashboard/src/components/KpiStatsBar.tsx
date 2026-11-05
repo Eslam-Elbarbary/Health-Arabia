@@ -1,13 +1,50 @@
 import type { ReviewQueueMeta } from "../types";
 
+import type { QueueScope } from "./FilterBar";
+
 interface KpiStatsBarProps {
+  scope?: QueueScope;
   counts: ReviewQueueMeta["counts"];
   activeRole: string;
   activeStatus: string;
   onSelectFilter: (role: "ALL" | "DOCTOR" | "FACILITY", status: "ALL" | "PENDING_REVIEW" | "APPROVED" | "REJECTED") => void;
 }
 
-export function KpiStatsBar({ counts, activeRole, activeStatus, onSelectFilter }: KpiStatsBarProps) {
+export function KpiStatsBar({ scope = "all", counts, activeRole, activeStatus, onSelectFilter }: KpiStatsBarProps) {
+  // Each registration queue shows only its own pending count (approved and rejected totals are not split by account type).
+  if (scope !== "all") {
+    const healthcare = scope === "healthcare";
+    return (
+      <section className="kpiGrid" aria-label="Review summary metrics">
+        <div
+          className={`kpiCard ${activeStatus === "PENDING_REVIEW" ? "kpiCardActive" : ""}`}
+          onClick={() => onSelectFilter(healthcare ? "DOCTOR" : "FACILITY", "PENDING_REVIEW")}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
+              onSelectFilter(healthcare ? "DOCTOR" : "FACILITY", "PENDING_REVIEW");
+            }
+          }}
+          role="button"
+          tabIndex={0}
+        >
+          <div className="kpiLabelRow">
+            <span className="kpiLabel">Pending Review</span>
+            <div className="kpiIconWrapper" style={{ backgroundColor: "#fef3c7", color: "#d97706" }}>
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <circle cx="12" cy="12" r="10" />
+                <polyline points="12 6 12 12 16 14" />
+              </svg>
+            </div>
+          </div>
+          <div className="kpiValue">{healthcare ? counts.doctorsPending : counts.facilitiesPending}</div>
+          <div className="kpiSubtitle">
+            {healthcare ? "Healthcare registrations awaiting review" : "Hospital registrations awaiting review"}
+          </div>
+        </div>
+      </section>
+    );
+  }
   return (
     <section className="kpiGrid" aria-label="Review summary metrics">
       {/* 1. All Pending */}

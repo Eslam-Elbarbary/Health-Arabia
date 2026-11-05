@@ -1,6 +1,9 @@
 import { Router, type Request, type Response } from "express";
 import { prisma } from "../lib/prisma";
 import { recordAdminContentChange } from "../lib/admin-audit";
+import { CONTENT_IMAGE_MAX_BYTES, publicImageUrl, verifiedImageType } from "../lib/public-images";
+import { uploadRateLimiter } from "../lib/rate-limit";
+import { savePrivateFile } from "../lib/storage";
 import { requirePlatformAdmin } from "./admin-accounts";
 
 // Admin-only editing of public site content and managed reference data.
@@ -20,7 +23,8 @@ type Spec = { type: "text" | "optText" | "bool" | "int" | "json"; max?: number; 
 
 const FIELD_LABELS: Record<string, string> = {
   question: "Question", answer: "Answer", title: "Title", body: "Text", data: "Content", sortOrder: "Position", isPublished: "Visibility", isActive: "Availability",
-  isGuidePublished: "Guide visibility", isGcc: "GCC setting", isoCode: "Country code", slug: "Web address name", nameEn: "English name", nameAr: "Arabic name", summaryEn: "English summary", summaryAr: "Arabic summary", symbol: "Symbol", code: "Reference", locale: "Language",
+  isGuidePublished: "Guide visibility", isGcc: "GCC setting", showInDirectory: "Countries page listing",
+  populationEn: "English population text", populationAr: "Arabic population text", currencyEn: "English currency text", currencyAr: "Arabic currency text", isoCode: "Country code", slug: "Web address name", nameEn: "English name", nameAr: "Arabic name", summaryEn: "English summary", summaryAr: "Arabic summary", symbol: "Symbol", code: "Reference", locale: "Language",
 };
 
 function readField(name: string, value: unknown, spec: Spec): unknown {
@@ -196,24 +200,35 @@ const COUNTRY_SPECS: Record<string, Spec> = {
   summaryAr: { type: "optText", max: 2000 },
   isActive: { type: "bool" },
   isGuidePublished: { type: "bool" },
+  showInDirectory: { type: "bool" },
   sortOrder: { type: "int" },
+  // Optional key facts for the country page hero (Figma 358:1360). Empty clears the value.
+  populationEn: { type: "optText", max: 200 },
+  populationAr: { type: "optText", max: 200 },
+  currencyEn: { type: "optText", max: 200 },
+  currencyAr: { type: "optText", max: 200 },
 };
 const SECTION_SPECS: Record<string, Spec> = {
   title: { type: "text", max: 200 },
   body: { type: "text", max: 10000 },
   sortOrder: { type: "int" },
+  isPublished: { type: "bool" },
 };
 
 adminContentRouter.get("/countries", async (_req: Request, res: Response) => {
   try {
-    const countries = await prisma.country.findMany({ orderBy: { sortOrder: "asc" }, include: { guideSections: { orderBy: [{ locale: "asc" }, { sortOrder: "asc" }] }, cities: { orderBy: { sortOrder: "asc" } }, _count: { select: { jobs: true, facilities: true } } } });
+    const countries = await prisma.country.findMany({ orderBy: { sortOrder: "asc" }, include: { heroImage: { select: { id: true, storageKey: true, originalName: true } }, guideSections: { orderBy: [{ locale: "asc" }, { sortOrder: "asc" }] }, cities: { orderBy: { sortOrder: "asc" } }, _count: { select: { jobs: true, facilities: true } } } });
     res.json({
       status: "success",
       countries: countries.map((c) => ({
         id: c.id, slug: c.slug, isoCode: c.isoCode, isGcc: c.isGcc, nameEn: c.nameEn, nameAr: c.nameAr, summaryEn: c.summaryEn, summaryAr: c.summaryAr,
-        isActive: c.isActive, isGuidePublished: c.isGuidePublished, sortOrder: c.sortOrder, usedBy: { jobs: c._count.jobs, hospitals: c._count.facilities },
+        isActive: c.isActive, isGuidePublished: c.isGuidePublished, showInDirectory: c.showInDirectory, sortOrder: c.sortOrder,
+        populationEn: c.populationEn, populationAr: c.populationAr, currencyEn: c.currencyEn, currencyAr: c.currencyAr,
+        // Site-relative URL: "/images/..." is served by the website, "/api/files/..." by the API
+        heroImage: c.heroImage ? { url: publicImageUrl(c.heroImage), name: c.heroImage.originalName } : null,
+        usedBy: { jobs: c._count.jobs, hospitals: c._count.facilities },
         cities: c.cities.map((ci) => ({ id: ci.id, nameEn: ci.nameEn, nameAr: ci.nameAr, isActive: ci.isActive, sortOrder: ci.sortOrder })),
-        sections: c.guideSections.map((s) => ({ id: s.id, locale: s.locale, title: s.title, body: s.body, sortOrder: s.sortOrder })),
+        sections: c.guideSections.map((s) => ({ id: s.id, locale: s.locale, title: s.title, body: s.body, sortOrder: s.sortOrder, isPublished: s.isPublished })),
       })),
     });
   } catch (e) {
@@ -240,6 +255,7 @@ adminContentRouter.post("/countries", async (req: Request, res: Response) => {
       isGcc: b.isGcc === undefined ? false : (readField("isGcc", b.isGcc, COUNTRY_SPECS.isGcc) as boolean),
       isActive: false,
       isGuidePublished: false,
+      showInDirectory: false,
       sortOrder: ((await prisma.country.aggregate({ _max: { sortOrder: true } }))._max.sortOrder ?? 0) + 1,
     };
     const taken = await prisma.country.findFirst({ where: { OR: [{ isoCode }, { slug }] }, select: { isoCode: true } });
@@ -277,6 +293,49 @@ adminContentRouter.patch("/countries/:id", async (req: Request, res: Response) =
     res.json({ status: "success", changed: true, message: "Country saved." });
   } catch (e) {
     handle(res, e, "save country");
+  }
+});
+
+// Country image: stored with the existing private file storage as a CONTENT_IMAGE, which the file route
+// serves publicly. Only JPEG, PNG or WebP whose bytes match the declared type, up to 5MB.
+// Replacing or removing an image only changes the country's reference; earlier files are kept.
+adminContentRouter.post("/countries/:id/image", uploadRateLimiter, async (req: Request, res: Response) => {
+  try {
+    const country = await prisma.country.findUnique({ where: { id: idOf(req) } });
+    if (!country) return void res.status(404).json({ status: "error", code: "NOT_FOUND", message: "Country not found." });
+    const { filename, mimeType, base64Data } = req.body ?? {};
+    if (typeof filename !== "string" || !filename.trim() || typeof mimeType !== "string" || typeof base64Data !== "string") {
+      throw new Invalid("Choose an image file to upload.", "image");
+    }
+    const buffer = Buffer.from(base64Data.replace(/^data:[^;]+;base64,/, ""), "base64");
+    if (buffer.length === 0) throw new Invalid("The image file is empty.", "image");
+    if (buffer.length > CONTENT_IMAGE_MAX_BYTES) throw new Invalid("The image is larger than 5MB. Choose a smaller file.", "image");
+    const mime = verifiedImageType(buffer, mimeType);
+    if (!mime) throw new Invalid("Use a JPEG, PNG or WebP image.", "image");
+
+    const file = await savePrivateFile({ buffer, originalName: filename.trim().slice(0, 200), mimeType: mime, kind: "CONTENT_IMAGE", ownerId: actor(req) });
+    await prisma.$transaction(async (tx) => {
+      await tx.country.update({ where: { id: country.id }, data: { heroImageId: file.id } });
+      await recordAdminContentChange(tx, { actorId: actor(req), action: "COUNTRY_IMAGE_UPDATED", entityType: "Country", entityId: country.id, changedFields: ["heroImageId"], extra: { slug: country.slug, previousImageId: country.heroImageId, imageId: file.id } });
+    });
+    res.status(201).json({ status: "success", image: { url: publicImageUrl(file), name: file.originalName }, message: "Country image updated." });
+  } catch (e) {
+    handle(res, e, "upload country image");
+  }
+});
+
+adminContentRouter.post("/countries/:id/image/remove", async (req: Request, res: Response) => {
+  try {
+    const country = await prisma.country.findUnique({ where: { id: idOf(req) } });
+    if (!country) return void res.status(404).json({ status: "error", code: "NOT_FOUND", message: "Country not found." });
+    if (!country.heroImageId) return void res.json({ status: "success", changed: false, message: "This country has no image." });
+    await prisma.$transaction(async (tx) => {
+      await tx.country.update({ where: { id: country.id }, data: { heroImageId: null } });
+      await recordAdminContentChange(tx, { actorId: actor(req), action: "COUNTRY_IMAGE_REMOVED", entityType: "Country", entityId: country.id, changedFields: ["heroImageId"], extra: { slug: country.slug, previousImageId: country.heroImageId } });
+    });
+    res.json({ status: "success", changed: true, message: "Country image removed. The website shows the branded background instead." });
+  } catch (e) {
+    handle(res, e, "remove country image");
   }
 });
 

@@ -56,7 +56,7 @@ export function ApplicationDetailPage({ applicationId, onActionComplete }: { app
           <div className="profileField"><span className="fieldLabel">Email</span><span className="fieldValue">{app.doctor.email ?? "—"}</span></div>
           <div className="profileField"><span className="fieldLabel">Anonymous profile shown to facility</span><span className="fieldValue">{app.anonymous.jobTitle} · {app.anonymous.specialty} · {app.anonymous.yearsOfExperience} yrs</span></div>
         </div>
-        <div style={{ marginTop: 12 }}><button type="button" className="btnReviewAction" onClick={() => navigate(`/accounts/${app.doctor.accountId}`)}>Open doctor account</button></div>
+        <div style={{ marginTop: 12 }}><button type="button" className="btnReviewAction" onClick={() => navigate(`/healthcare-registrations/${app.doctor.accountId}`)}>Open doctor account</button></div>
       </div>
 
       <div className="contentCard">

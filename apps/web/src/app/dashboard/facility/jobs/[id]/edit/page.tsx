@@ -5,8 +5,8 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, InfoCircle, TickCircle } from "iconsax-react";
 import { SiteHeader } from "@/components/site/SiteHeader";
-import { SimpleAuthFooter } from "@/components/site/SimpleAuthFooter";
-import { defaultHeaderContent } from "@/lib/home-content";
+import { SiteFooter } from "@/components/site/SiteFooter";
+import { defaultFooterContent, portalHeaderContent } from "@/lib/home-content";
 import styles from "@/components/portal/portal.module.css";
 
 export const dynamic = "force-dynamic";
@@ -146,7 +146,7 @@ export default function EditJobPage({ params }: { params: Promise<{ id: string }
 
   return (
     <div className={styles.portalContainer}>
-      <SiteHeader content={defaultHeaderContent as any} activeHref="/dashboard/facility" />
+      <SiteHeader content={portalHeaderContent} activeHref="/dashboard/facility" />
       <main className={styles.portalMain} style={{ backgroundColor: "#f8fafc", padding: "40px 16px 64px 16px" }}>
         <div style={{ maxWidth: "780px", margin: "0 auto" }}>
           <div style={{ marginBottom: "20px" }}>
@@ -281,7 +281,7 @@ export default function EditJobPage({ params }: { params: Promise<{ id: string }
           ) : null}
         </div>
       </main>
-      <SimpleAuthFooter />
+      <SiteFooter content={defaultFooterContent} />
     </div>
   );
 }

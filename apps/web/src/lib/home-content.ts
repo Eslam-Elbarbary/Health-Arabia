@@ -106,6 +106,13 @@ export const defaultHeaderContent: HeaderContent = {
   },
 };
 
+// Signed-in portal pages: the portal frames (430:3164, 440:2294, 430:2811, 430:4258, 564:9584)
+// show no "Nursing Services for Homes" item.
+export const portalHeaderContent: HeaderContent = {
+  ...defaultHeaderContent,
+  secondaryLink: null,
+};
+
 export const defaultFooterContent: FooterContent = {
   tagline:
     "Connecting great clinicians to the practices that need them. Trusted partner across the Kingdom of Saudi Arabia and the wider GCC region.",

@@ -1,4 +1,4 @@
-import { ArrowDown2, ArrowRight, Briefcase, Export, Hospital, Location, Moneys } from "iconsax-react";
+import { ArrowDown2, ArrowRight, Briefcase, Building4, Export, Flash, Health, Hospital, Location, Moneys, People, ShieldTick, Verify } from "iconsax-react";
 import Link from "next/link";
 import type {
   CtaData,
@@ -13,6 +13,7 @@ import type {
   SectionIntro,
   StatsData,
 } from "@/lib/home-content";
+import { FloatingShapes } from "@/components/motion/FloatingShapes";
 import styles from "./home.module.css";
 
 function SeeMore({ link }: { link: LinkItem }) {
@@ -84,14 +85,17 @@ export function Hero({
   return (
     <section className={styles.heroFrame} data-surface="dark">
       <div className={styles.hero}>
+        <FloatingShapes />
         {bgImage ? (
-          <div className={styles.heroBgWrap} aria-hidden="true">
+          <div className={styles.heroBgWrap} aria-hidden="true" data-parallax="bg">
             <img src={bgImage} alt="" className={styles.heroBgImg} />
             <div className={styles.heroBgOverlay} />
           </div>
         ) : null}
         <div className={`container ${styles.heroContent}`}>
-          <h1 className={styles.heroTitle}>{section.title}</h1>
+          <h1 className={styles.heroTitle} data-split>
+            {section.title}
+          </h1>
           <p className={styles.heroText}>{section.body}</p>
           <div className={styles.heroActions}>
             {section.data.actions.map((action) => (
@@ -140,7 +144,7 @@ export function Hero({
 export function Stats({ section }: { section: Section<StatsData> }) {
   return (
     <section className={styles.stats}>
-      <div className={`container ${styles.statsGrid}`} data-reveal-stagger>
+      <div className={`container ${styles.statsGrid}`} data-reveal-stagger="scale">
         {section.data.items.map((item, index) => (
           <div key={`${item.label}-${index}`} className={styles.statItem}>
             {item.icon === "hospital" ? (
@@ -148,7 +152,9 @@ export function Stats({ section }: { section: Section<StatsData> }) {
             ) : (
               <Briefcase size={48} color="var(--green-500)" variant="Linear" />
             )}
-            <p className={styles.statValue}>{item.value}</p>
+            <p className={styles.statValue} data-countup>
+              {item.value}
+            </p>
             <p className={styles.statLabel}>{item.label}</p>
           </div>
         ))}
@@ -167,35 +173,50 @@ function formatSalary(salary: NonNullable<JobSummary["salary"]>) {
 function JobCard({ job, labels }: { job: JobSummary; labels: LatestJobsData }) {
   const location = [job.city, job.country].filter(Boolean).join(", ");
   return (
-    <article className={styles.jobCard}>
+    <article className={`${styles.jobCard} ${job.isUrgent ? styles.jobCardUrgent : ""}`}>
+      <span className={styles.jobAccent} aria-hidden="true" />
       <div className={styles.jobTop}>
-        <span className={styles.jobRef}>
-          {labels.referencePrefix} JO{String(job.referenceNumber).padStart(10, "0")}
+        <span className={styles.jobAvatar} aria-hidden="true">
+          <Hospital size={26} color="currentColor" variant="Bold" />
         </span>
-        {job.employmentType ? <span className={styles.jobBadge}>{job.employmentType}</span> : null}
+        <div className={styles.jobBadges}>
+          {job.isUrgent ? (
+            <span className={styles.jobUrgentBadge}>
+              <Flash size={14} color="currentColor" variant="Bold" />
+              {labels.urgentLabel}
+            </span>
+          ) : null}
+          {job.employmentType ? <span className={styles.jobBadge}>{job.employmentType}</span> : null}
+        </div>
       </div>
       <h3 className={styles.jobTitle}>{job.title}</h3>
-      <p className={styles.jobFacility}>{job.facilityName}</p>
+      <p className={styles.jobFacility}>
+        <Building4 size={16} color="currentColor" variant="Outline" />
+        {job.facilityName}
+      </p>
       <p className={styles.jobDescription}>{job.description}</p>
       <div className={styles.jobMeta}>
         {location ? (
-          <span className={styles.jobMetaItem}>
-            <Location size={20} color="currentColor" variant="Outline" />
+          <span className={styles.jobChip}>
+            <Location size={18} color="currentColor" variant="Outline" />
             {location}
           </span>
         ) : null}
         {job.salary ? (
-          <span className={styles.jobMetaItem}>
-            <Moneys size={20} color="currentColor" variant="Outline" />
+          <span className={`${styles.jobChip} ${styles.jobChipSalary}`}>
+            <Moneys size={18} color="currentColor" variant="Bold" />
             {formatSalary(job.salary)}
           </span>
         ) : null}
       </div>
       <div className={styles.jobFooter}>
-        {job.isUrgent ? <span className={styles.jobUrgent}>🔥 {labels.urgentLabel}</span> : <span />}
+        <span className={styles.jobRef}>
+          {labels.referencePrefix} JO{String(job.referenceNumber).padStart(10, "0")}
+        </span>
+        {/* The whole card is clickable through this one link (its ::after covers the card) */}
         <Link href={`/jobs/${job.id}`} className={styles.jobDetails}>
           {labels.viewDetailsLabel}
-          <ArrowRight size={20} color="currentColor" variant="Outline" />
+          <ArrowRight size={18} color="currentColor" variant="Outline" />
         </Link>
       </div>
     </article>
@@ -203,34 +224,113 @@ function JobCard({ job, labels }: { job: JobSummary; labels: LatestJobsData }) {
 }
 
 export function LatestJobs({ section, jobs }: { section: Section<LatestJobsData>; jobs: JobSummary[] }) {
+  const seeMore = section.data.seeMore ?? { label: "See all jobs", href: "/jobs" };
   return (
     <section className={styles.latestJobs}>
       <div className="container">
-        <SectionHeader intro={section.data} title={section.title} />
-        <div className={styles.jobList} data-reveal-stagger>
-          {jobs.map((job) => (
-            <JobCard key={job.id} job={job} labels={section.data} />
-          ))}
-        </div>
+        <SectionHeader
+          intro={section.data}
+          title={section.title}
+          aside={
+            <div className={styles.jobsAside}>
+              {jobs.length > 0 ? (
+                <span className={styles.jobsCount}>
+                  <span className={styles.liveDot} aria-hidden="true" />
+                  {jobs.length} open {jobs.length === 1 ? "position" : "positions"}
+                </span>
+              ) : null}
+              <SeeMore link={seeMore} />
+            </div>
+          }
+        />
+        {jobs.length > 0 ? (
+          <div className={styles.jobList} data-reveal-stagger="blur">
+            {jobs.map((job) => (
+              <JobCard key={job.id} job={job} labels={section.data} />
+            ))}
+          </div>
+        ) : (
+          <div className={styles.jobsEmpty} data-reveal>
+            <span className={styles.jobAvatar} aria-hidden="true">
+              <Briefcase size={26} color="currentColor" variant="Bold" />
+            </span>
+            <h3>No open positions right now</h3>
+            <p>New roles are published regularly. Browse all jobs, or upload your CV and our consultants will contact you.</p>
+            <Link href={seeMore.href ?? "/jobs"} className={styles.jobDetails}>
+              {seeMore.label}
+              <ArrowRight size={18} color="currentColor" variant="Outline" />
+            </Link>
+          </div>
+        )}
       </div>
     </section>
+  );
+}
+
+// Decorative layers shared by both banners: plus-sign pattern, glow orbs and a drawn ECG line (no images)
+function BannerDeco() {
+  return (
+    <div className={styles.bannerDeco} aria-hidden="true">
+      <span className={styles.bannerPattern} />
+      <span className={`${styles.bannerOrb} ${styles.bannerOrbA}`} />
+      <span className={`${styles.bannerOrb} ${styles.bannerOrbB}`} />
+      <svg className={styles.bannerEcg} viewBox="0 0 1200 120" preserveAspectRatio="none" fill="none">
+        <path
+          d="M0 62 H250 l16 -8 l14 8 H372 l12 0 l10 -46 l16 92 l12 -66 l8 20 H610 l16 -8 l14 8 H764 l12 0 l10 -52 l16 100 l12 -64 l8 16 H1200"
+          pathLength="100"
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          vectorEffect="non-scaling-stroke"
+        />
+      </svg>
+    </div>
   );
 }
 
 export function CvBanner({ section }: { section: Section<CtaData> }) {
   const { action } = section.data;
   return (
-    <section className={styles.cvBanner} data-surface="dark">
-      <div className={`container ${styles.cvBannerInner}`} data-reveal>
+    <section className={styles.cvBanner} data-surface="dark" data-mo-gradient="navy">
+      <BannerDeco />
+      <div className={`container ${styles.cvBannerInner}`} data-reveal="left">
         <div className={styles.cvBannerText}>
-          {section.data.eyebrow ? <p className={styles.eyebrow}>{section.data.eyebrow}</p> : null}
+          {section.data.eyebrow ? (
+            <p className={styles.bannerEyebrow}>
+              <Health size={18} color="currentColor" variant="Bold" />
+              {section.data.eyebrow}
+            </p>
+          ) : null}
           <h2 className={styles.cvBannerTitle}>{section.title}</h2>
           <p className={styles.cvBannerBody}>{section.body}</p>
+          <ul className={styles.bannerPoints} data-reveal-stagger="scale">
+            <li>
+              <span aria-hidden="true">
+                <Verify size={18} color="currentColor" variant="Bold" />
+              </span>
+              Free for healthcare professionals
+            </li>
+            <li>
+              <span aria-hidden="true">
+                <People size={18} color="currentColor" variant="Bold" />
+              </span>
+              Reviewed by our recruitment consultants
+            </li>
+            <li>
+              <span aria-hidden="true">
+                <ShieldTick size={18} color="currentColor" variant="Bold" />
+              </span>
+              Complete confidentiality
+            </li>
+          </ul>
         </div>
-        <Link href={action.href ?? "#"} className={styles.cvBannerButton}>
-          <Export size={24} color="currentColor" variant="Linear" />
-          {action.label}
-        </Link>
+        <div className={styles.cvBannerAction}>
+          <Link href={action.href ?? "#"} className={styles.cvBannerButton} data-mo-pulse>
+            <Export size={26} color="currentColor" variant="Linear" />
+            {action.label}
+          </Link>
+        </div>
       </div>
     </section>
   );
@@ -241,7 +341,7 @@ export function Partners({ section }: { section: Section<PartnersData> }) {
     <section className={styles.partners}>
       <div className="container">
         <SectionHeader intro={section.data} title={section.title} />
-        <ul className={styles.partnerGrid} data-reveal-stagger>
+        <ul className={styles.partnerGrid} data-reveal-stagger="scale">
           {section.data.items.map((item) => (
             <li key={item.label}>
               <Link href={item.href ?? "#"} className={styles.partnerCard}>
@@ -264,13 +364,44 @@ export function Partners({ section }: { section: Section<PartnersData> }) {
 export function TeamCta({ section }: { section: Section<CtaData> }) {
   const { action } = section.data;
   return (
-    <section className={styles.teamCta} data-surface="dark">
-      <div className={`container ${styles.teamCtaInner}`} data-reveal>
+    <section className={styles.teamCta} data-surface="dark" data-mo-gradient="green">
+      <BannerDeco />
+      <div className={`container ${styles.teamCtaInner}`} data-reveal="scale">
+        <p className={styles.bannerEyebrow}>
+          <Hospital size={18} color="currentColor" variant="Bold" />
+          For hospitals &amp; clinics
+        </p>
         <h2 className={styles.teamCtaTitle}>{section.title}</h2>
         <p className={styles.teamCtaBody}>{section.body}</p>
-        <Link href={action.href ?? "#"} className={styles.teamCtaButton}>
-          {action.label}
-        </Link>
+        <ul className={`${styles.bannerPoints} ${styles.bannerPointsCenter}`} data-reveal-stagger="scale">
+          <li>
+            <span aria-hidden="true">
+              <Verify size={18} color="currentColor" variant="Bold" />
+            </span>
+            Clinical consultants
+          </li>
+          <li>
+            <span aria-hidden="true">
+              <People size={18} color="currentColor" variant="Bold" />
+            </span>
+            Administrative staff
+          </li>
+          <li>
+            <span aria-hidden="true">
+              <ShieldTick size={18} color="currentColor" variant="Bold" />
+            </span>
+            Plans for every hospital
+          </li>
+        </ul>
+        <div className={styles.teamCtaActions}>
+          <Link href={action.href ?? "#"} className={styles.teamCtaButton} data-mo-pulse>
+            {action.label}
+            <ArrowRight size={20} color="currentColor" variant="Outline" />
+          </Link>
+          <Link href="/plans" className={styles.teamCtaSecondary}>
+            View plans
+          </Link>
+        </div>
       </div>
     </section>
   );
@@ -281,7 +412,7 @@ export function PartnerWithUs({ section }: { section: Section<PartnerWithUsData>
     <section className={styles.partnerWithUs}>
       <div className="container">
         <SectionHeader intro={section.data} title={section.title} />
-        <div className={styles.solutionGrid} data-reveal-stagger>
+        <div className={styles.solutionGrid} data-reveal-stagger="blur">
           {section.data.cards.map((card) => (
             <article key={card.title} className={styles.solutionCard}>
               {card.image ? (
@@ -306,3 +437,6 @@ export function PartnerWithUs({ section }: { section: Section<PartnerWithUsData>
     </section>
   );
 }
+
+// Moving strip of destination countries with their images (real data from the Countries API; see motion/DestinationTicker).
+export { DestinationTicker } from "@/components/motion/DestinationTicker";

@@ -190,8 +190,10 @@ async function main() {
   const facilityBToken = await createTestSession(facilityBUser.id);
 
   // 6. Create Published Job under Facility A
+  const employmentType = await prisma.employmentTypeOption.findFirstOrThrow();
   const job = await prisma.job.create({
     data: {
+      employmentTypeId: employmentType.id,
       facilityId: facilityA.id,
       title: "Senior Consultant Cardiologist",
       description: "Experienced cardiologist for advanced catheterization lab.",
@@ -255,10 +257,13 @@ async function main() {
   });
   const applyJson2 = await applyRes2.json();
   assert(applyRes2.status === 201, `Expected status 201, got ${applyRes2.status}`);
-  assert(Boolean(applyJson2.application?.candidateCode), "Candidate code was generated");
-  const candidateCode = applyJson2.application.candidateCode;
-  const applicationId = applyJson2.application.id;
-  console.log(`Generated candidateCode: ${candidateCode}, applicationId: ${applicationId}`);
+  assert(Boolean(applyJson2.candidateCode), "Candidate code was generated");
+  const candidateCode = applyJson2.candidateCode;
+  const applicationId = applyJson2.applicationId;
+  const candidateRow = await prisma.jobCandidate.findUniqueOrThrow({ where: { applicationId } });
+  const candidateId = candidateRow.id;
+  assert(candidateRow.status === "PLATFORM_REVIEW", `New candidate starts in PLATFORM_REVIEW, got ${candidateRow.status}`);
+  console.log(`Generated candidateCode: ${candidateCode}, applicationId: ${applicationId}, candidateId: ${candidateId}`);
 
   // ===========================================================================
   // TEST 3: Duplicate application blocked
@@ -288,26 +293,44 @@ async function main() {
   // ===========================================================================
   // TEST 4: Facility cannot access identifying data before release
   // ===========================================================================
-  logStep("TEST 4: Facility cannot access identifying data before identity release");
-  const facDashRes = await fetch(`${API_BASE}/facility/dashboard`, {
+  logStep("TEST 4: Admin forwards candidate; facility sees it anonymously and cannot access identity before release");
+  const loadDash = async () => {
+    const r = await fetch(`${API_BASE}/facility/dashboard`, {
+      headers: { Authorization: `Bearer ${facilityAToken}` },
+    });
+    assert(r.status === 200, "Facility dashboard loaded");
+    return r.json();
+  };
+  const dashBefore = await loadDash();
+  assert(
+    !(dashBefore.availableApplicants || []).some((a: any) => a.candidateId === candidateId),
+    "Candidate in PLATFORM_REVIEW is NOT visible to the facility"
+  );
+  const hiddenRevealRes = await fetch(`${API_BASE}/facility/candidates/${candidateId}/revealed-profile`, {
     headers: { Authorization: `Bearer ${facilityAToken}` },
   });
-  const facDashJson = await facDashRes.json();
-  assert(facDashRes.status === 200, "Facility dashboard loaded");
+  assert(hiddenRevealRes.status === 404, `Unforwarded candidate reveal blocked with 404, got ${hiddenRevealRes.status}`);
 
-  const jobGroup = facDashJson.applicantGroups.find((g: any) => g.jobId === job.id);
-  assert(Boolean(jobGroup), "Job group found in facility dashboard");
-  const applicantInDash = jobGroup.applicants.find((a: any) => a.applicationId === applicationId);
-  assert(Boolean(applicantInDash), "Applicant found in dashboard group");
+  const forwardRes = await fetch(`${API_BASE}/admin/candidates/forward`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${adminToken}` },
+    body: JSON.stringify({ candidateIds: [candidateId] }),
+  });
+  const forwardJson = await forwardRes.json();
+  assert(forwardRes.status === 200 && forwardJson.forwarded === 1, `Admin forwarded candidate, got ${forwardRes.status} ${JSON.stringify(forwardJson)}`);
+
+  const facDashJson = await loadDash();
+  const applicantInDash = (facDashJson.availableApplicants || []).find((a: any) => a.candidateId === candidateId);
+  assert(Boolean(applicantInDash), "Forwarded candidate found in facility dashboard");
   assert(applicantInDash.candidateCode === candidateCode, "Candidate code matches anonymous code");
-  assert(applicantInDash.isIdentityReleased === false, "isIdentityReleased is false");
   assert(!applicantInDash.fullName, "Anonymous list does NOT expose doctor full name");
   assert(!applicantInDash.email, "Anonymous list does NOT expose doctor email");
   assert(!applicantInDash.phone, "Anonymous list does NOT expose doctor phone");
   assert(!applicantInDash.cv, "Anonymous list does NOT expose CV");
+  assert(!("applicationId" in applicantInDash) && !("doctorId" in applicantInDash), "Anonymous list does NOT expose applicationId/doctorId");
 
   // Attempt direct call to revealed-profile endpoint before release
-  const earlyRevealRes = await fetch(`${API_BASE}/facility/candidates/${applicationId}/revealed-profile`, {
+  const earlyRevealRes = await fetch(`${API_BASE}/facility/candidates/${candidateId}/revealed-profile`, {
     headers: { Authorization: `Bearer ${facilityAToken}` },
   });
   assert(earlyRevealRes.status === 403, `Revealed profile blocked with 403, got ${earlyRevealRes.status}`);
@@ -330,21 +353,25 @@ async function main() {
     },
     body: JSON.stringify({
       jobId: job.id,
-      applicationIds: [applicationId],
+      candidateIds: [candidateId],
       notes: "Candidate has strong cath lab background.",
     }),
   });
   const hireReqJson = await hireReqRes.json();
   assert(hireReqRes.status === 201, `Hire request created with status 201, got ${hireReqRes.status}`);
-  const hireRequestId = hireReqJson.hireRequest.id;
-  const hireItem = hireReqJson.hireRequest.items[0];
-  const identityReleaseId = hireItem.identityRelease.id;
+  const hireRequestId = hireReqJson.hireRequestId;
+  assert(hireReqJson.itemsCount === 1, `Hire request has 1 item, got ${hireReqJson.itemsCount}`);
+  const hireItem = await prisma.hireRequestItem.findFirstOrThrow({
+    where: { hireRequestId, jobCandidateId: candidateId },
+    include: { identityRelease: true },
+  });
+  const identityReleaseId = hireItem.identityRelease!.id;
   assert(Boolean(identityReleaseId), "IdentityRelease was created with hire item");
   assert(
-    hireItem.identityRelease.doctorConsentStatus === "PENDING",
+    hireItem.identityRelease!.doctorConsentStatus === "PENDING",
     "doctorConsentStatus is initially PENDING"
   );
-  assert(hireItem.identityRelease.status === "PENDING", "IdentityRelease status is initially PENDING");
+  assert(hireItem.identityRelease!.status === "PENDING", "IdentityRelease status is initially PENDING");
 
   // ===========================================================================
   // TEST 6: Platform approval blocked if doctor consent has not been granted
@@ -367,27 +394,85 @@ async function main() {
     `Approval blocked with 400 when consent is not granted, got ${earlyApproveRes.status}`
   );
   assert(
-    earlyApproveJson.code === "CONSENT_NOT_GRANTED",
-    `Expected CONSENT_NOT_GRANTED, got ${earlyApproveJson.code}`
+    earlyApproveJson.code === "DOCTOR_CONSENT_REQUIRED",
+    `Expected DOCTOR_CONSENT_REQUIRED, got ${earlyApproveJson.code}`
   );
 
   // ===========================================================================
   // TEST 7: Consent declined blocks release
   // ===========================================================================
-  logStep("TEST 7: Consent declined blocks release");
-  const declineRes = await fetch(`${API_BASE}/doctor/consent/${identityReleaseId}/decline`, {
+  logStep("TEST 7: Consent declined blocks release (second candidate; decline is terminal)");
+  const declineDoctorUser = await prisma.user.create({
+    data: {
+      email: `decline_doc_${timestamp}@test.com`,
+      passwordHash: pwHash,
+      displayName: "Dr. Declining Doctor",
+      role: "DOCTOR",
+      status: "APPROVED",
+      mobileE164: `+9665${String(timestamp + 7).slice(-8)}`,
+    },
+  });
+  await prisma.doctorProfile.create({
+    data: {
+      userId: declineDoctorUser.id,
+      fullName: "Dr. Declining Doctor",
+      primarySpecialtyId: specialty.id,
+      yearsOfExperience: 6,
+      jobTitle: "Cardiologist",
+    },
+  });
+  const declineDoctorToken = await createTestSession(declineDoctorUser.id);
+  const declineApplyRes = await fetch(`${API_BASE}/doctor/jobs/${job.id}/apply`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${declineDoctorToken}` },
+    body: JSON.stringify({
+      yearsOfExperience: 6,
+      currentJobTitle: "Cardiologist",
+      currentLocation: "Jeddah",
+      highestDegree: "MD",
+      graduationYear: 2016,
+      medicalSchool: "KAU",
+      preferredNoticePeriod: "1 month",
+      salaryExpectation: "30000 SAR",
+    }),
+  });
+  const declineApplyJson = await declineApplyRes.json();
+  assert(declineApplyRes.status === 201, `Second doctor applied, got ${declineApplyRes.status}`);
+  const declineCand = await prisma.jobCandidate.findUniqueOrThrow({ where: { applicationId: declineApplyJson.applicationId } });
+  const fwd2 = await fetch(`${API_BASE}/admin/candidates/forward`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${adminToken}` },
+    body: JSON.stringify({ candidateIds: [declineCand.id] }),
+  });
+  assert(fwd2.status === 200, `Second candidate forwarded, got ${fwd2.status}`);
+  const hire2 = await fetch(`${API_BASE}/facility/hire-requests`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${facilityAToken}` },
+    body: JSON.stringify({ jobId: job.id, candidateIds: [declineCand.id] }),
+  });
+  const hire2Json = await hire2.json();
+  assert(hire2.status === 201, `Second hire request created, got ${hire2.status}`);
+  const declineItem = await prisma.hireRequestItem.findFirstOrThrow({
+    where: { hireRequestId: hire2Json.hireRequestId, jobCandidateId: declineCand.id },
+    include: { identityRelease: true },
+  });
+  const declineReleaseId = declineItem.identityRelease!.id;
+
+  const declineRes = await fetch(`${API_BASE}/doctor/consent/${declineReleaseId}/decline`, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
-      Authorization: `Bearer ${approvedDoctorToken}`,
+      Authorization: `Bearer ${declineDoctorToken}`,
     },
     body: JSON.stringify({ reason: "Not interested in relocating currently" }),
   });
   assert(declineRes.status === 200, `Consent declined successfully, got ${declineRes.status}`);
+  const declinedCand = await prisma.jobCandidate.findUniqueOrThrow({ where: { id: declineCand.id } });
+  assert(declinedCand.status === "NOT_SELECTED", `Declined candidate becomes NOT_SELECTED, got ${declinedCand.status}`);
 
   // Confirm platform admin cannot approve a declined release
   const approveDeclinedRes = await fetch(
-    `${API_BASE}/admin/hire-requests/releases/${identityReleaseId}/approve`,
+    `${API_BASE}/admin/hire-requests/releases/${declineReleaseId}/approve`,
     {
       method: "POST",
       headers: {
@@ -430,13 +515,15 @@ async function main() {
   );
   const adminApproveJson = await adminApproveRes.json();
   assert(adminApproveRes.status === 200, `Release approved with 200, got ${adminApproveRes.status}`);
-  assert(adminApproveJson.release.status === "APPROVED", "IdentityRelease is APPROVED");
-  const conversationId = adminApproveJson.conversation.id;
+  assert(adminApproveJson.identityReleaseId === identityReleaseId, "Approve response references the IdentityRelease");
+  const approvedRelease = await prisma.identityRelease.findUniqueOrThrow({ where: { id: identityReleaseId } });
+  assert(approvedRelease.status === "APPROVED", "IdentityRelease is APPROVED");
+  const conversationId = adminApproveJson.conversationId;
   assert(Boolean(conversationId), "Conversation was automatically created");
 
   // Authorized Facility A accesses revealed candidate profile
   const revealedProfileRes = await fetch(
-    `${API_BASE}/facility/candidates/${applicationId}/revealed-profile`,
+    `${API_BASE}/facility/candidates/${candidateId}/revealed-profile`,
     {
       headers: { Authorization: `Bearer ${facilityAToken}` },
     }
@@ -474,14 +561,14 @@ async function main() {
   // ===========================================================================
   logStep("TEST 9: Unauthorized Facility B blocked from revealed profile and CV");
   const facBRevealRes = await fetch(
-    `${API_BASE}/facility/candidates/${applicationId}/revealed-profile`,
+    `${API_BASE}/facility/candidates/${candidateId}/revealed-profile`,
     {
       headers: { Authorization: `Bearer ${facilityBToken}` },
     }
   );
   assert(
-    facBRevealRes.status === 403,
-    `Unauthorized facility B blocked with 403, got ${facBRevealRes.status}`
+    facBRevealRes.status === 404,
+    `Unauthorized facility B blocked with 404 (another facility's candidate), got ${facBRevealRes.status}`
   );
 
   const facBCvRes = await fetch(`${API_BASE}/files/${docFile.id}/download`, {
@@ -504,9 +591,9 @@ async function main() {
 
   const participants = convDetailJson.conversation.participants;
   assert(participants.length === 3, `Expected 3 participants, got ${participants.length}`);
-  const roles = participants.map((p: any) => p.user.role).sort();
+  const roles = participants.map((p: any) => p.role).sort();
   assert(
-    roles.join(",") === "DOCTOR,FACILITY,PLATFORM_ADMIN",
+    roles.join(",") === "DOCTOR,FACILITY,PLATFORM",
     `Participants contain exactly DOCTOR, FACILITY, PLATFORM_ADMIN (got: ${roles.join(",")})`
   );
 
@@ -605,8 +692,8 @@ async function main() {
   });
   const postInReadOnlyJson = await postInReadOnlyRes.json();
   assert(
-    postInReadOnlyRes.status === 400,
-    `Sending message in revoked/read-only conversation blocked with 400, got ${postInReadOnlyRes.status}`
+    postInReadOnlyRes.status === 403,
+    `Sending message in revoked/read-only conversation blocked with 403, got ${postInReadOnlyRes.status}`
   );
   assert(
     postInReadOnlyJson.code === "CONVERSATION_READ_ONLY",
@@ -615,14 +702,14 @@ async function main() {
 
   // Facility tries to access revealed profile after revocation
   const profileAfterRevoke = await fetch(
-    `${API_BASE}/facility/candidates/${applicationId}/revealed-profile`,
+    `${API_BASE}/facility/candidates/${candidateId}/revealed-profile`,
     {
       headers: { Authorization: `Bearer ${facilityAToken}` },
     }
   );
   assert(
-    profileAfterRevoke.status === 403,
-    `Revealed profile blocked after revocation with 403, got ${profileAfterRevoke.status}`
+    profileAfterRevoke.status === 404,
+    `Revealed profile blocked after revocation with 404 (candidate left the hospital view), got ${profileAfterRevoke.status}`
   );
 
   console.log("\n🎉 ALL 11 VERIFICATION TESTS PASSED WITH 100% SUCCESS!\n");

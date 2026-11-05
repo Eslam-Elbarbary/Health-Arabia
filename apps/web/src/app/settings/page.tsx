@@ -11,7 +11,9 @@ import {
   Trash,
 } from "iconsax-react";
 import { SiteHeader } from "@/components/site/SiteHeader";
-import { SimpleAuthFooter } from "@/components/site/SimpleAuthFooter";
+import { PortalError, PortalLoading } from "@/components/portal/PortalStates";
+import { defaultFooterContent, portalHeaderContent } from "@/lib/home-content";
+import { SiteFooter } from "@/components/site/SiteFooter";
 import styles from "@/components/portal/portal.module.css";
 
 interface AccountSettingsData {
@@ -48,6 +50,16 @@ export default function SettingsPage() {
 
   // Deletion Modal
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
+
+  // Escape closes the deletion dialog
+  useEffect(() => {
+    if (!isDeleteModalOpen) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setIsDeleteModalOpen(false);
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [isDeleteModalOpen]);
   const [deletionReason, setDeletionReason] = useState("");
   const [submittingDeletion, setSubmittingDeletion] = useState(false);
 
@@ -166,44 +178,16 @@ export default function SettingsPage() {
     }
   };
 
-  const headerContent = {
-    nav: [
-      { label: "Home", href: "/" },
-      { label: "About", href: "/about" },
-      { label: "Countries", href: "/countries", hasMenu: true },
-      { label: "Hospitals", href: "/hospitals" },
-      { label: "FAQ’s", href: "/faqs" },
-      { label: "Contact Us", href: "/contact" },
-    ],
-    jobsLink: { label: "Available Jobs", href: "/jobs" },
-    secondaryLink: null,
-    joinMenu: {
-      label: "Join Us",
-      items: [
-        { label: "Join as Healthcare Professional", href: "/login/doctor", icon: "doctor" as const },
-        { label: "Join as Hospital / Clinic", href: "/login/facility", icon: "facility" as const },
-      ],
-    },
-  };
 
   return (
     <div className={styles.portalContainer}>
-      <SiteHeader content={headerContent} activeHref="/settings" />
+      <SiteHeader content={portalHeaderContent} activeHref="/settings" />
 
       <main className={styles.portalMain}>
         {loading ? (
-          <div className={styles.loadingStateWrap}>
-            <div className={styles.spinner} />
-            <p style={{ color: "#5b6e84", fontSize: "15px" }}>Loading account settings...</p>
-          </div>
+          <PortalLoading label="Loading account settings..." />
         ) : error ? (
-          <div className={styles.errorStateWrap}>
-            <h2 style={{ color: "#0a2647", fontSize: "20px" }}>Unable to load settings</h2>
-            <p style={{ color: "#5b6e84", fontSize: "14px" }}>{error}</p>
-            <button onClick={() => window.location.reload()} className={styles.btnSolidTeal} style={{ marginTop: "12px" }}>
-              Try Again
-            </button>
-          </div>
+          <PortalError title="Unable to load settings" message={error} />
         ) : settings ? (
           <>
             {/* Header matching Figma 564:9584 */}
@@ -310,7 +294,7 @@ export default function SettingsPage() {
                       className={styles.inputIconBtn}
                       aria-label="Toggle password visibility"
                     >
-                      {showCurrentPassword ? <EyeSlash size={18} /> : <Eye size={18} />}
+                      {showCurrentPassword ? <EyeSlash color="currentColor" size={18} /> : <Eye color="currentColor" size={18} />}
                     </button>
                   </div>
                 </div>
@@ -332,7 +316,7 @@ export default function SettingsPage() {
                         className={styles.inputIconBtn}
                         aria-label="Toggle password visibility"
                       >
-                        {showNewPassword ? <EyeSlash size={18} /> : <Eye size={18} />}
+                        {showNewPassword ? <EyeSlash color="currentColor" size={18} /> : <Eye color="currentColor" size={18} />}
                       </button>
                     </div>
                   </div>
@@ -353,7 +337,7 @@ export default function SettingsPage() {
                         className={styles.inputIconBtn}
                         aria-label="Toggle password visibility"
                       >
-                        {showConfirmPassword ? <EyeSlash size={18} /> : <Eye size={18} />}
+                        {showConfirmPassword ? <EyeSlash color="currentColor" size={18} /> : <Eye color="currentColor" size={18} />}
                       </button>
                     </div>
                   </div>
@@ -370,7 +354,7 @@ export default function SettingsPage() {
                 <div className={styles.formField}>
                   <label className={styles.formLabel}>Language</label>
                   <select
-                    className={styles.formInput}
+                    className={`${styles.formInput} ${styles.formSelect}`}
                     value={preferredLocale}
                     onChange={(e) => setPreferredLocale(e.target.value as "EN" | "AR")}
                     style={{ cursor: "pointer" }}
@@ -388,7 +372,7 @@ export default function SettingsPage() {
                   onClick={() => setIsDeleteModalOpen(true)}
                   className={styles.btnDangerOutline}
                 >
-                  <Trash size={16} style={{ display: "inline", verticalAlign: "middle", marginRight: "6px" }} />
+                  <Trash color="currentColor" size={16} style={{ display: "inline", verticalAlign: "middle", marginRight: "6px" }} />
                   Request Account Deletion
                 </button>
 
@@ -405,16 +389,24 @@ export default function SettingsPage() {
 
             {/* Account Deletion Request Modal */}
             {isDeleteModalOpen && (
-              <div className={styles.modalBackdrop}>
-                <div className={styles.modalCard}>
-                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-                    <h2 className={styles.modalTitle} style={{ color: "#dc2626" }}>
+              <div className={styles.modalBackdrop} onClick={() => setIsDeleteModalOpen(false)}>
+                <div
+                  className={styles.modalCard}
+                  role="dialog"
+                  aria-modal="true"
+                  aria-labelledby="delete-account-title"
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  <div className={styles.modalHeader}>
+                    <h2 className={`${styles.modalTitle} ${styles.modalTitleDanger}`} id="delete-account-title">
                       Request Account Deletion
                     </h2>
                     <button
                       type="button"
                       onClick={() => setIsDeleteModalOpen(false)}
-                      style={{ background: "none", border: "none", cursor: "pointer", color: "#8e9baa" }}
+                      className={styles.modalCloseBtn}
+                      aria-label="Close deletion request dialog"
+                      autoFocus
                     >
                       <CloseCircle size={22} color="currentColor" />
                     </button>
@@ -461,7 +453,7 @@ export default function SettingsPage() {
         ) : null}
       </main>
 
-      <SimpleAuthFooter />
+      <SiteFooter content={defaultFooterContent} />
     </div>
   );
 }

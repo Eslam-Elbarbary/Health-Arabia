@@ -20,137 +20,110 @@ const DEFAULT_META: ReviewQueueMeta = {
   },
 };
 
-export function ReviewQueuePage() {
-  const { search: currentSearchQuery, navigate } = useRouter();
+type Status = "ALL" | "PENDING_REVIEW" | "APPROVED" | "REJECTED" | "SUSPENDED" | "DRAFT";
 
-  // Parse query params from URL
+// "healthcare": healthcare professional registrations only (role DOCTOR); "hospitals": hospital/clinic registrations only.
+export function ReviewQueuePage({ scope = "hospitals" }: { scope?: "healthcare" | "hospitals" }) {
+  const { search: currentSearchQuery, navigate } = useRouter();
+  const basePath = scope === "healthcare" ? "/healthcare-registrations" : "/accounts";
+  const lockedRole: "DOCTOR" | "FACILITY" = scope === "healthcare" ? "DOCTOR" : "FACILITY";
+
   const queryParams = useMemo(() => new URLSearchParams(currentSearchQuery), [currentSearchQuery]);
 
-  const initialRole = (queryParams.get("role") as any) || "ALL";
-  const initialStatus = (queryParams.get("status") as any) || "PENDING_REVIEW";
-  const initialSearch = queryParams.get("q") || "";
-  const initialPage = parseInt(queryParams.get("page") || "1", 10) || 1;
-
-  const [role, setRole] = useState<"ALL" | "DOCTOR" | "FACILITY">(initialRole);
-  const [status, setStatus] = useState<"ALL" | "PENDING_REVIEW" | "APPROVED" | "REJECTED" | "SUSPENDED" | "DRAFT">(initialStatus);
-  const [search, setSearch] = useState(initialSearch);
-  const [page, setPage] = useState(initialPage);
-
-  // Sync state when URL search query changes (e.g. from sidebar clicks or browser back/forward)
+  // Old links to the combined doctor queue (/accounts?role=DOCTOR) now open the healthcare registrations queue
   useEffect(() => {
-    const qParams = new URLSearchParams(currentSearchQuery);
-    const urlRole = (qParams.get("role") as any) || "ALL";
-    const urlStatus = (qParams.get("status") as any) || "PENDING_REVIEW";
-    const urlSearch = qParams.get("q") || "";
-    const urlPage = parseInt(qParams.get("page") || "1", 10) || 1;
+    if (scope === "hospitals" && queryParams.get("role") === "DOCTOR") {
+      const next = new URLSearchParams(queryParams);
+      next.delete("role");
+      const qs = next.toString();
+      navigate(qs ? `/healthcare-registrations?${qs}` : "/healthcare-registrations", { replace: true });
+    }
+  }, [scope, queryParams, navigate]);
 
-    setRole(urlRole);
-    setStatus(urlStatus);
-    setSearch(urlSearch);
-    setPage(urlPage);
+  const [status, setStatus] = useState<Status>((queryParams.get("status") as Status) || "PENDING_REVIEW");
+  const [healthcareType, setHealthcareType] = useState(queryParams.get("healthcareType") || "all");
+  const [search, setSearch] = useState(queryParams.get("q") || "");
+  const [page, setPage] = useState(parseInt(queryParams.get("page") || "1", 10) || 1);
+
+  // Sync state when the URL changes (sidebar clicks, browser back/forward)
+  useEffect(() => {
+    const q = new URLSearchParams(currentSearchQuery);
+    setStatus((q.get("status") as Status) || "PENDING_REVIEW");
+    setHealthcareType(q.get("healthcareType") || "all");
+    setSearch(q.get("q") || "");
+    setPage(parseInt(q.get("page") || "1", 10) || 1);
   }, [currentSearchQuery]);
 
-  // Queue state
   const [accounts, setAccounts] = useState<ReviewQueueAccount[]>([]);
   const [meta, setMeta] = useState<ReviewQueueMeta>(DEFAULT_META);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // Update URL helper
-  const updateUrl = (newRole: string, newStatus: string, newSearch: string, newPage: number) => {
+  const updateUrl = (next: { status: string; healthcareType: string; search: string; page: number }) => {
     const params = new URLSearchParams();
-    if (newRole !== "ALL") params.set("role", newRole);
-    if (newStatus !== "PENDING_REVIEW") params.set("status", newStatus);
-    if (newSearch.trim()) params.set("q", newSearch.trim());
-    if (newPage > 1) params.set("page", String(newPage));
-
+    if (next.status !== "PENDING_REVIEW") params.set("status", next.status);
+    if (scope === "healthcare" && next.healthcareType !== "all") params.set("healthcareType", next.healthcareType);
+    if (next.search.trim()) params.set("q", next.search.trim());
+    if (next.page > 1) params.set("page", String(next.page));
     const qs = params.toString();
-    navigate(qs ? `/accounts?${qs}` : "/accounts");
+    navigate(qs ? `${basePath}?${qs}` : basePath);
   };
 
   const fetchQueue = useCallback(async () => {
     setLoading(true);
     setError(null);
-
     try {
       const res = await getReviewAccounts({
-        role,
+        role: lockedRole,
         status,
         search: search.trim() || undefined,
+        healthcareType: scope === "healthcare" ? healthcareType : undefined,
         page,
         limit: 10,
       });
-
       setAccounts(res.data);
       setMeta(res.meta);
     } catch (err: any) {
-      setError(err.message || "Failed to load account review queue");
+      setError(err.message || "Failed to load the review queue");
     } finally {
       setLoading(false);
     }
-  }, [role, status, search, page]);
+  }, [lockedRole, scope, status, search, healthcareType, page]);
 
   useEffect(() => {
     fetchQueue();
   }, [fetchQueue]);
 
-  const handleFilterSelect = (newRole: "ALL" | "DOCTOR" | "FACILITY", newStatus: any) => {
-    setRole(newRole);
-    setStatus(newStatus);
-    setPage(1);
-    updateUrl(newRole, newStatus, search, 1);
-  };
-
-  const handleRoleChange = (newRole: "ALL" | "DOCTOR" | "FACILITY") => {
-    setRole(newRole);
-    setPage(1);
-    updateUrl(newRole, status, search, 1);
-  };
-
-  const handleStatusChange = (newStatus: any) => {
-    setStatus(newStatus);
-    setPage(1);
-    updateUrl(role, newStatus, search, 1);
-  };
-
-  const handleSearchChange = (txt: string) => {
-    setSearch(txt);
-    setPage(1);
-    updateUrl(role, status, txt, 1);
-  };
-
-  const handlePageChange = (newPage: number) => {
-    setPage(newPage);
-    updateUrl(role, status, search, newPage);
-  };
+  const current = { status, healthcareType, search, page };
 
   const handleResetFilters = () => {
-    setRole("ALL");
     setStatus("PENDING_REVIEW");
+    setHealthcareType("all");
     setSearch("");
     setPage(1);
-    navigate("/accounts");
+    navigate(basePath);
   };
+
+  const pendingHere = scope === "healthcare" ? meta.counts.doctorsPending : meta.counts.facilitiesPending;
 
   return (
     <div className="queuePageWrapper">
-      {/* Page Header */}
       <div className="queueHeaderRow">
         <div>
-          <h1 className="queueTitle">Account Review Queue</h1>
+          <h1 className="queueTitle">{scope === "healthcare" ? "Healthcare registrations" : "Hospital registrations"}</h1>
           <p className="queueSubtitle">
-            Evaluate submitted registrations, review professional credentials and institutional inquiry notes,
-            and decide approvals.
+            {scope === "healthcare"
+              ? "Review submitted professional profiles and their private documents, then approve or reject each registration."
+              : "Review submitted hospital and clinic registrations, then approve or reject each one."}
           </p>
         </div>
 
         <div className="queueHeaderStatsPill">
           <span className="liveBadgeDot" />
-          <span>{meta.counts.pending} Awaiting Review</span>
+          <span>{pendingHere} Awaiting Review</span>
         </div>
       </div>
 
-      {/* Error state banner */}
       {error && (
         <div className="alertBox" role="alert" style={{ marginBottom: "20px" }}>
           <div className="alertContentWithRetry">
@@ -162,33 +135,54 @@ export function ReviewQueuePage() {
         </div>
       )}
 
-      {/* KPI Stats Bar */}
       <KpiStatsBar
+        scope={scope}
         counts={meta.counts}
-        activeRole={role}
+        activeRole={lockedRole}
         activeStatus={status}
-        onSelectFilter={handleFilterSelect}
+        onSelectFilter={(_role, newStatus) => {
+          setStatus(newStatus);
+          setPage(1);
+          updateUrl({ ...current, status: newStatus, page: 1 });
+        }}
       />
 
-      {/* Filter and Search Bar */}
       <FilterBar
-        role={role}
+        scope={scope}
+        role={lockedRole}
         status={status}
         search={search}
         loading={loading}
-        onRoleChange={handleRoleChange}
-        onStatusChange={handleStatusChange}
-        onSearchChange={handleSearchChange}
+        healthcareType={healthcareType}
+        onHealthcareTypeChange={(slug) => {
+          setHealthcareType(slug);
+          setPage(1);
+          updateUrl({ ...current, healthcareType: slug, page: 1 });
+        }}
+        onRoleChange={() => {}}
+        onStatusChange={(newStatus) => {
+          setStatus(newStatus);
+          setPage(1);
+          updateUrl({ ...current, status: newStatus, page: 1 });
+        }}
+        onSearchChange={(txt) => {
+          setSearch(txt);
+          setPage(1);
+          updateUrl({ ...current, search: txt, page: 1 });
+        }}
         onRefresh={fetchQueue}
       />
 
-      {/* Accounts Table */}
       <ReviewQueueTable
+        scope={scope}
         accounts={accounts}
         meta={meta}
         loading={loading}
-        onPageChange={handlePageChange}
-        onSelectAccount={(acc) => navigate(`/accounts/${acc.id}`)}
+        onPageChange={(newPage) => {
+          setPage(newPage);
+          updateUrl({ ...current, page: newPage });
+        }}
+        onSelectAccount={(acc) => navigate(`${basePath}/${acc.id}`)}
         onResetFilters={handleResetFilters}
       />
     </div>

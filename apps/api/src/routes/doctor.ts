@@ -1,8 +1,40 @@
 import { Router, type Request, type Response, type NextFunction } from "express";
 import { prisma } from "../lib/prisma";
 import { getAuthenticatedUser } from "./auth";
+import { legacyCountryIdForIso, worldCountryOptions } from "../lib/world-countries";
+import { doctorFacingStatus, generateCandidateCode, syncCandidateFromItem, withCandidateCodeRetry } from "../lib/candidates";
+import type { CandidateSource, CandidateStatus, Prisma } from "../generated/prisma/client";
+
+/** Grant/Decline allowed: item open, release and consent both PENDING (mirrors CONSENT_PENDING_WHERE). */
+function consentIsOpen(item: { closedAt: Date | null; identityRelease: { status: string; doctorConsentStatus: string } | null }) {
+  const r = item.identityRelease;
+  return item.closedAt === null && !!r && r.status === "PENDING" && r.doctorConsentStatus === "PENDING";
+}
 
 export const doctorRouter = Router();
+
+const CONFIDENTIAL_FACILITY = "Confidential Client Institution";
+
+// Neutral wording: must not reveal that the platform recommended the professional.
+class CandidacyChanged extends Error {}
+
+const alreadyCandidateBody = {
+  status: "error",
+  code: "ALREADY_CANDIDATE",
+  message: "You can't apply to this job right now.",
+};
+
+/** Status the professional sees for a candidacy; null = hidden. */
+function candidateDisplayStatus(c: {
+  status: CandidateStatus;
+  source: CandidateSource;
+  hireRequestItems: { closedAt: Date | null; identityRelease: { doctorConsentStatus: string } | null }[];
+}) {
+  const consentPending = c.hireRequestItems.some(
+    (item) => !item.closedAt && item.identityRelease?.doctorConsentStatus === "PENDING",
+  );
+  return doctorFacingStatus(c, consentPending, c.hireRequestItems.length > 0);
+}
 
 // Middleware: Require DOCTOR role
 export async function requireDoctor(req: Request, res: Response, next: NextFunction) {
@@ -39,15 +71,15 @@ doctorRouter.get("/dashboard", async (req: Request, res: Response) => {
       include: {
         photo: { select: { id: true, originalName: true, storageKey: true } },
         primarySpecialty: true,
-        applications: {
+        candidacies: {
           include: {
             job: {
               include: {
-                facility: { select: { name: true, slug: true } },
                 city: { select: { nameEn: true, nameAr: true } },
                 country: { select: { nameEn: true, nameAr: true } },
               },
             },
+            application: { select: { submittedAt: true } },
             hireRequestItems: {
               include: {
                 identityRelease: {
@@ -56,9 +88,10 @@ doctorRouter.get("/dashboard", async (req: Request, res: Response) => {
                   },
                 },
               },
+              orderBy: { createdAt: "desc" },
             },
           },
-          orderBy: { submittedAt: "desc" },
+          orderBy: { createdAt: "desc" },
         },
         savedJobs: {
           include: {
@@ -82,6 +115,12 @@ doctorRouter.get("/dashboard", async (req: Request, res: Response) => {
       res.status(404).json({ status: "error", message: "Doctor profile not found." });
       return;
     }
+
+    // Candidacies the professional may see, with the derived status (RECOMMENDED ones stay hidden until selected).
+    const visibleCandidacies = doctorProfile.candidacies.flatMap((c) => {
+      const displayStatus = candidateDisplayStatus(c);
+      return displayStatus ? [{ c, displayStatus }] : [];
+    });
 
     // Recommended Opportunities: active published jobs matching doctor's specialty or general top jobs
     const recommendedJobs = await prisma.job.findMany({
@@ -170,17 +209,22 @@ doctorRouter.get("/dashboard", async (req: Request, res: Response) => {
       canAccessJobFeatures: isApproved,
       stats: {
         savedJobs: isApproved ? doctorProfile.savedJobs.length : 0,
-        applications: isApproved ? doctorProfile.applications.length : 0,
+        applications: isApproved ? visibleCandidacies.length : 0,
       },
       applications: isApproved
-        ? doctorProfile.applications.map((app) => ({
-            id: app.id,
-            jobId: app.jobId,
-            jobTitle: app.job.title,
-            facilityName: "Confidential Client Institution",
-            location: `${app.job.city.nameEn}, ${app.job.country.nameEn}`,
-            appliedAt: app.submittedAt,
-            status: app.status,
+        ? visibleCandidacies.map(({ c, displayStatus }) => ({
+            id: c.applicationId ?? c.id,
+            candidateId: c.id,
+            applicationId: c.applicationId,
+            candidateCode: c.candidateCode,
+            jobId: c.jobId,
+            jobTitle: c.job.title,
+            facilityName: CONFIDENTIAL_FACILITY,
+            location: `${c.job.city.nameEn}, ${c.job.country.nameEn}`,
+            appliedAt: c.application?.submittedAt ?? c.createdAt,
+            displayStatus,
+            // Kept for the current web client; carries the derived status, never the raw pipeline status.
+            status: displayStatus,
           }))
         : [],
       recommendedOpportunities: isApproved
@@ -216,17 +260,23 @@ doctorRouter.get("/dashboard", async (req: Request, res: Response) => {
           }))
         : [],
       consentRequests: isApproved
-        ? doctorProfile.applications.flatMap((app) =>
-            app.hireRequestItems.map((item) => ({
+        ? doctorProfile.candidacies.flatMap((c) =>
+            c.hireRequestItems.map((item) => ({
               id: item.identityRelease?.id || item.id,
               hireRequestItemId: item.id,
-              applicationId: app.id,
-              candidateCode: app.candidateCode,
-              jobId: app.job.id,
-              jobRef: `JO${String(app.job.referenceNumber).padStart(10, "0")}`,
-              jobTitle: app.job.title,
-              location: `${app.job.city.nameEn}, ${app.job.country.nameEn}`,
-              hireRequestStatus: item.status,
+              candidateId: c.id,
+              applicationId: c.applicationId,
+              candidateCode: c.candidateCode,
+              jobId: c.job.id,
+              jobRef: `JO${String(c.job.referenceNumber).padStart(10, "0")}`,
+              jobTitle: c.job.title,
+              job: {
+                title: c.job.title,
+                facilityName: CONFIDENTIAL_FACILITY,
+                country: c.job.country.nameEn,
+                city: c.job.city.nameEn,
+              },
+              location: `${c.job.city.nameEn}, ${c.job.country.nameEn}`,
               doctorConsentStatus: item.identityRelease?.doctorConsentStatus || "PENDING",
               doctorConsentAt: item.identityRelease?.doctorConsentAt || null,
               doctorConsentRevokedAt: item.identityRelease?.doctorConsentRevokedAt || null,
@@ -235,6 +285,8 @@ doctorRouter.get("/dashboard", async (req: Request, res: Response) => {
               requestedAt: item.createdAt,
               conversationId: item.identityRelease?.conversation?.id || null,
               conversationStatus: item.identityRelease?.conversation?.status || null,
+              isOpen: consentIsOpen(item),
+              itemClosed: item.closedAt !== null,
             }))
           )
         : [],
@@ -295,17 +347,24 @@ doctorRouter.get("/jobs/:id/application-form", async (req: Request, res: Respons
       return;
     }
 
-    const existingApplication = await prisma.application.findUnique({
-      where: {
-        jobId_doctorId: {
-          jobId: job.id,
-          doctorId: doctorProfile.id,
-        },
-      },
+    const candidacy = await prisma.jobCandidate.findUnique({
+      where: { jobId_doctorId: { jobId: job.id, doctorId: doctorProfile.id } },
       include: {
-        submission: true,
+        application: { select: { id: true, submittedAt: true } },
+        hireRequestItems: { select: { closedAt: true, identityRelease: { select: { doctorConsentStatus: true } } } },
       },
     });
+    // A hidden RECOMMENDED candidacy (null status) is treated as "not applied" so it is not revealed.
+    const candidacyStatus = candidacy ? candidateDisplayStatus(candidacy) : null;
+    const existingApplication =
+      candidacy && candidacyStatus
+        ? {
+            id: candidacy.application?.id ?? candidacy.id,
+            candidateCode: candidacy.candidateCode,
+            status: candidacyStatus,
+            submittedAt: candidacy.application?.submittedAt ?? candidacy.createdAt,
+          }
+        : null;
 
     const nameParts = (doctorProfile.fullName || "").trim().split(/\s+/);
     const firstName = nameParts[0] || "";
@@ -316,14 +375,7 @@ doctorRouter.get("/jobs/:id/application-form", async (req: Request, res: Respons
       accountStatus: user.status,
       isApproved: user.status === "APPROVED",
       alreadyApplied: Boolean(existingApplication),
-      existingApplication: existingApplication
-        ? {
-            id: existingApplication.id,
-            candidateCode: existingApplication.candidateCode,
-            status: existingApplication.status,
-            submittedAt: existingApplication.submittedAt,
-          }
-        : null,
+      existingApplication,
       job: {
         id: job.id,
         ref: `JO${String(job.referenceNumber).padStart(10, "0")}`,
@@ -432,6 +484,28 @@ doctorRouter.post("/jobs/:id/apply", async (req: Request, res: Response) => {
       return;
     }
 
+    // The platform may already have put this professional forward for the job. A hidden recommendation
+    // (no application yet) is followed by this application: the candidacy keeps its status and code, gets
+    // linked to the new Application and becomes APPLIED, so the hospital sees no change.
+    // Privacy rule: if an Admin had rejected that recommendation (NOT_SELECTED, never in a hire request),
+    // the application starts fresh in PLATFORM_REVIEW with a new code and snapshot, so neither the
+    // professional nor the hospital can tell an earlier nomination existed. The old values stay in the audit log.
+    // Any other existing candidacy is a 409.
+    const existingCandidate = await prisma.jobCandidate.findUnique({
+      where: { jobId_doctorId: { jobId: job.id, doctorId: doctorProfile.id } },
+      select: {
+        id: true, source: true, applicationId: true, candidateCode: true, status: true,
+        decidedAt: true, decidedById: true, decisionNote: true, recommendedById: true, forwardedAt: true,
+        _count: { select: { hireRequestItems: true } },
+      },
+    });
+    const followed = existingCandidate && existingCandidate.source === "RECOMMENDED" && !existingCandidate.applicationId ? existingCandidate : null;
+    const reopensRejected = !!followed && followed.status === "NOT_SELECTED" && followed._count.hireRequestItems === 0;
+    if (existingCandidate && !followed) {
+      res.status(409).json(alreadyCandidateBody);
+      return;
+    }
+
     const body = req.body || {};
     const firstName = body.firstName ? String(body.firstName).trim() : doctorProfile.fullName.split(" ")[0] || "Doctor";
     const lastName = body.lastName !== undefined ? String(body.lastName).trim() : doctorProfile.fullName.split(" ").slice(1).join(" ") || null;
@@ -459,81 +533,209 @@ doctorRouter.post("/jobs/:id/apply", async (req: Request, res: Response) => {
     const cvId = body.cvId || doctorProfile.cvId || null;
     const documentIds = Array.isArray(body.documentIds) ? body.documentIds.map(String) : [];
 
-    // Generate unique candidate tracking code
-    const candidateCode = "CAND-" + Math.random().toString(36).substring(2, 8).toUpperCase();
-
-    const application = await prisma.$transaction(async (tx) => {
-      const app = await tx.application.create({
-        data: {
-          jobId: job.id,
-          doctorId: doctorProfile.id,
-          candidateCode,
-          status: "SUBMITTED",
-          anonymousJobTitle: currentJobTitle,
-          anonymousSpecialtyId: specialtyId,
-          anonymousYearsOfExperience: yearsOfExperience,
-        },
-      });
-
-      await tx.applicationSubmission.create({
-        data: {
-          applicationId: app.id,
-          firstName,
-          lastName,
-          email,
-          phoneCountryCode,
-          phoneNumber,
-          dateOfBirth,
-          gender,
-          nationalityId,
-          currentLocation,
-          currentJobTitle,
-          specialtyId,
-          mainQualification,
-          qualificationDate,
-          yearsOfExperience,
-          preferredCityId,
-          acceptableLocations,
-          preferredEmploymentTypeId,
-          noticePeriodId,
-          expectedSalary,
-          expectedSalaryCurrencyCode,
-          openToPrivateSector,
-          referralSourceId,
-          additionalNotes,
-          cvId,
-          termsAcceptedAt: new Date(),
-        },
-      });
-
-      if (documentIds.length > 0) {
-        await Promise.all(
-          documentIds.map((fileId: string) =>
-            tx.applicationDocument.create({
-              data: {
-                applicationId: app.id,
-                fileId,
-              },
-            })
-          )
-        );
-      }
-
-      await tx.notification.create({
-        data: {
-          userId: user.id,
-          type: "APPLICATION_UPDATE",
+    let application;
+    try {
+      application = await withCandidateCodeRetry(() => prisma.$transaction(async (tx) => {
+        // Same code format for every source (see generateCandidateCode); a followed recommendation keeps its code.
+        const candidateCode = followed && !reopensRejected ? followed.candidateCode : generateCandidateCode();
+        const app = await tx.application.create({
           data: {
-            title: `Application Submitted: ${job.title}`,
-            body: `Your application has been anonymously submitted with candidate code ${candidateCode}.`,
-            applicationId: app.id,
             jobId: job.id,
+            doctorId: doctorProfile.id,
+            candidateCode,
+            status: "SUBMITTED",
+            anonymousJobTitle: currentJobTitle,
+            anonymousSpecialtyId: specialtyId,
+            anonymousYearsOfExperience: yearsOfExperience,
           },
-        },
-      });
+        });
 
-      return app;
-    });
+        if (followed && reopensRejected) {
+          // Same row (no duplicate candidacy), reset to the normal review flow. Only a still-rejected,
+          // never-selected recommendation is reopened; anything that changed meanwhile is a 409.
+          const reopened = await tx.jobCandidate.updateMany({
+            where: { id: followed.id, source: "RECOMMENDED", applicationId: null, status: "NOT_SELECTED", hireRequestItems: { none: {} } },
+            data: {
+              applicationId: app.id,
+              source: "APPLIED",
+              status: "PLATFORM_REVIEW",
+              candidateCode: app.candidateCode,
+              anonymousJobTitle: app.anonymousJobTitle,
+              anonymousSpecialtyId: app.anonymousSpecialtyId,
+              anonymousYearsOfExperience: app.anonymousYearsOfExperience,
+              forwardedAt: null,
+              forwardedById: null,
+              decidedAt: null,
+              decidedById: null,
+              decisionNote: null,
+              closedAt: null,
+            },
+          });
+          if (reopened.count === 0) throw new CandidacyChanged();
+          await tx.auditLog.create({
+            data: {
+              actorId: user.id,
+              action: "REJECTED_RECOMMENDATION_REOPENED_BY_APPLICATION",
+              entityType: "JobCandidate",
+              entityId: followed.id,
+              metadata: {
+                jobId: job.id,
+                applicationId: app.id,
+                previous: {
+                  status: followed.status,
+                  candidateCode: followed.candidateCode,
+                  recommendedById: followed.recommendedById,
+                  forwardedAt: followed.forwardedAt?.toISOString() ?? null,
+                  decidedAt: followed.decidedAt?.toISOString() ?? null,
+                  decidedById: followed.decidedById,
+                  decisionNote: followed.decisionNote,
+                },
+                note: "An Admin had rejected this recommendation; the professional's own application starts a fresh platform review.",
+              },
+            },
+          });
+        } else if (followed) {
+          const linked = await tx.jobCandidate.updateMany({
+            where: { id: followed.id, source: "RECOMMENDED", applicationId: null },
+            data: { applicationId: app.id, source: "APPLIED" },
+          });
+          if (linked.count === 0) throw new CandidacyChanged();
+          await tx.auditLog.create({
+            data: {
+              actorId: user.id,
+              action: "RECOMMENDATION_FOLLOWED_BY_APPLICATION",
+              entityType: "JobCandidate",
+              entityId: followed.id,
+              metadata: { jobId: job.id, applicationId: app.id, candidateStatus: followed.status, note: "The recommended professional applied to the job themselves." },
+            },
+          });
+        } else {
+          await tx.jobCandidate.create({
+            data: {
+              jobId: job.id,
+              facilityId: job.facilityId,
+              doctorId: doctorProfile.id,
+              source: "APPLIED",
+              status: "PLATFORM_REVIEW",
+              applicationId: app.id,
+              candidateCode: app.candidateCode,
+              anonymousJobTitle: app.anonymousJobTitle,
+              anonymousSpecialtyId: app.anonymousSpecialtyId,
+              anonymousYearsOfExperience: app.anonymousYearsOfExperience,
+            },
+          });
+        }
+
+        await tx.applicationSubmission.create({
+          data: {
+            applicationId: app.id,
+            firstName,
+            lastName,
+            email,
+            phoneCountryCode,
+            phoneNumber,
+            dateOfBirth,
+            gender,
+            nationalityId,
+            currentLocation,
+            currentJobTitle,
+            specialtyId,
+            mainQualification,
+            qualificationDate,
+            yearsOfExperience,
+            preferredCityId,
+            acceptableLocations,
+            preferredEmploymentTypeId,
+            noticePeriodId,
+            expectedSalary,
+            expectedSalaryCurrencyCode,
+            openToPrivateSector,
+            referralSourceId,
+            additionalNotes,
+            cvId,
+            termsAcceptedAt: new Date(),
+          },
+        });
+
+        if (documentIds.length > 0) {
+          await Promise.all(
+            documentIds.map((fileId: string) =>
+              tx.applicationDocument.create({
+                data: {
+                  applicationId: app.id,
+                  fileId,
+                },
+              })
+            )
+          );
+        }
+
+        await tx.notification.create({
+          data: {
+            userId: user.id,
+            type: "APPLICATION_UPDATE",
+            data: {
+              title: `Application Submitted: ${job.title}`,
+              body: `Your application has been anonymously submitted with candidate code ${candidateCode}.`,
+              applicationId: app.id,
+              jobId: job.id,
+            },
+          },
+        });
+
+        const admins = await tx.user.findMany({
+          where: { role: "PLATFORM_ADMIN", status: "APPROVED" },
+          select: { id: true },
+        });
+        if (admins.length > 0) {
+          await tx.notification.createMany({
+            data: admins.map((admin) => ({
+              userId: admin.id,
+              type: "APPLICATION_UPDATE" as const,
+              data: {
+                title: `New application: ${job.title}`,
+                body: reopensRejected
+                  ? `Candidate ${app.candidateCode} applied and is waiting for platform review (an earlier recommendation for this job was rejected; see the audit log).`
+                  : followed
+                  ? `Candidate ${app.candidateCode}, already recommended for this job, applied to it as well.`
+                  : `Candidate ${app.candidateCode} applied and is waiting for platform review.`,
+                applicationId: app.id,
+                jobId: job.id,
+              },
+            })),
+          });
+        }
+
+        return app;
+      }));
+    } catch (err) {
+      if (err instanceof CandidacyChanged) {
+        res.status(409).json(alreadyCandidateBody);
+        return;
+      }
+      if ((err as { code?: string })?.code !== "P2002") throw err;
+      // Lost a race with a concurrent apply or recommendation for the same job.
+      const raced = await prisma.application.findUnique({
+        where: { jobId_doctorId: { jobId: job.id, doctorId: doctorProfile.id } },
+        select: { candidateCode: true },
+      });
+      if (raced) {
+        res.status(409).json({
+          status: "error",
+          code: "ALREADY_APPLIED",
+          message: "You have already submitted an application for this opportunity.",
+          candidateCode: raced.candidateCode,
+        });
+        return;
+      }
+      const racedCandidate = await prisma.jobCandidate.findUnique({
+        where: { jobId_doctorId: { jobId: job.id, doctorId: doctorProfile.id } },
+        select: { id: true },
+      });
+      if (!racedCandidate) throw err;
+      res.status(409).json(alreadyCandidateBody);
+      return;
+    }
 
     res.status(201).json({
       status: "success",
@@ -566,7 +768,7 @@ doctorRouter.get("/consent-requests", async (req: Request, res: Response) => {
 
     const items = await prisma.hireRequestItem.findMany({
       where: {
-        application: { doctorId: doctorProfile.id },
+        jobCandidate: { doctorId: doctorProfile.id },
       },
       include: {
         hireRequest: {
@@ -579,7 +781,7 @@ doctorRouter.get("/consent-requests", async (req: Request, res: Response) => {
             },
           },
         },
-        application: true,
+        jobCandidate: { select: { id: true, applicationId: true, candidateCode: true } },
         identityRelease: {
           include: {
             conversation: {
@@ -597,13 +799,20 @@ doctorRouter.get("/consent-requests", async (req: Request, res: Response) => {
       return {
         id: release?.id || item.id,
         hireRequestItemId: item.id,
-        applicationId: item.applicationId,
-        candidateCode: item.application.candidateCode,
+        candidateId: item.jobCandidate.id,
+        applicationId: item.jobCandidate.applicationId,
+        candidateCode: item.jobCandidate.candidateCode,
         jobId: job.id,
         jobRef: `JO${String(job.referenceNumber).padStart(10, "0")}`,
         jobTitle: job.title,
+        // Recommended professionals first see the job here.
+        job: {
+          title: job.title,
+          facilityName: CONFIDENTIAL_FACILITY,
+          country: job.country.nameEn,
+          city: job.city.nameEn,
+        },
         location: `${job.city.nameEn}, ${job.country.nameEn}`,
-        hireRequestStatus: item.status,
         doctorConsentStatus: release?.doctorConsentStatus || "PENDING",
         doctorConsentAt: release?.doctorConsentAt || null,
         doctorConsentRevokedAt: release?.doctorConsentRevokedAt || null,
@@ -613,6 +822,9 @@ doctorRouter.get("/consent-requests", async (req: Request, res: Response) => {
         facilityNote: item.hireRequest.facilityNote,
         conversationId: release?.conversation?.id || null,
         conversationStatus: release?.conversation?.status || null,
+        // Grant/Decline are allowed only while this is true (same guard as the POST routes).
+        isOpen: consentIsOpen(item),
+        itemClosed: item.closedAt !== null,
       };
     });
 
@@ -625,6 +837,16 @@ doctorRouter.get("/consent-requests", async (req: Request, res: Response) => {
     res.status(500).json({ status: "error", message: "Failed to retrieve consent requests." });
   }
 });
+
+// Grant/decline are one-shot: the release and consent must both still be PENDING and the item open.
+// Checked with a conditional update inside the transaction so double submits and races write nothing.
+class ConsentNotPending extends Error {}
+const CONSENT_NOT_PENDING_MESSAGE = "This request is no longer waiting for your answer.";
+const CONSENT_PENDING_WHERE = {
+  status: "PENDING",
+  doctorConsentStatus: "PENDING",
+  hireRequestItem: { is: { closedAt: null } },
+} satisfies Prisma.IdentityReleaseWhereInput;
 
 // ---------------------------------------------------------------------------
 // POST /api/doctor/consent/:id/grant
@@ -649,14 +871,14 @@ doctorRouter.post("/consent/:id/grant", async (req: Request, res: Response) => {
       include: {
         hireRequestItem: {
           include: {
-            application: true,
+            jobCandidate: { select: { doctorId: true, applicationId: true } },
             hireRequest: { include: { job: true, facility: true } },
           },
         },
       },
     });
 
-    if (!release || release.hireRequestItem.application.doctorId !== doctorProfile.id) {
+    if (!release || release.hireRequestItem.jobCandidate.doctorId !== doctorProfile.id) {
       res.status(404).json({ status: "error", message: "Consent request not found or does not belong to you." });
       return;
     }
@@ -672,13 +894,14 @@ doctorRouter.post("/consent/:id/grant", async (req: Request, res: Response) => {
 
     const now = new Date();
     await prisma.$transaction(async (tx) => {
-      await tx.identityRelease.update({
-        where: { id: release.id },
+      const claimed = await tx.identityRelease.updateMany({
+        where: { id: release.id, ...CONSENT_PENDING_WHERE },
         data: {
           doctorConsentStatus: "GRANTED",
           doctorConsentAt: now,
         },
       });
+      if (claimed.count === 0) throw new ConsentNotPending();
 
       await tx.hireRequestItem.update({
         where: { id: release.hireRequestItemId },
@@ -695,7 +918,8 @@ doctorRouter.post("/consent/:id/grant", async (req: Request, res: Response) => {
           entityId: release.id,
           metadata: {
             hireRequestItemId: release.hireRequestItemId,
-            applicationId: release.hireRequestItem.applicationId,
+            jobCandidateId: release.hireRequestItem.jobCandidateId,
+            applicationId: release.hireRequestItem.jobCandidate.applicationId,
           },
         },
       });
@@ -718,6 +942,10 @@ doctorRouter.post("/consent/:id/grant", async (req: Request, res: Response) => {
       message: "Consent granted successfully. Platform administrators have been notified to review the release.",
     });
   } catch (error) {
+    if (error instanceof ConsentNotPending) {
+      res.status(409).json({ status: "error", code: "CONSENT_NOT_PENDING", message: CONSENT_NOT_PENDING_MESSAGE });
+      return;
+    }
     console.error("Grant consent error:", error);
     res.status(500).json({ status: "error", message: "Failed to grant consent." });
   }
@@ -746,22 +974,22 @@ doctorRouter.post("/consent/:id/decline", async (req: Request, res: Response) =>
       include: {
         hireRequestItem: {
           include: {
-            application: true,
+            jobCandidate: { select: { doctorId: true, applicationId: true } },
             hireRequest: { include: { job: true } },
           },
         },
       },
     });
 
-    if (!release || release.hireRequestItem.application.doctorId !== doctorProfile.id) {
+    if (!release || release.hireRequestItem.jobCandidate.doctorId !== doctorProfile.id) {
       res.status(404).json({ status: "error", message: "Consent request not found." });
       return;
     }
 
     const now = new Date();
     await prisma.$transaction(async (tx) => {
-      await tx.identityRelease.update({
-        where: { id: release.id },
+      const claimed = await tx.identityRelease.updateMany({
+        where: { id: release.id, ...CONSENT_PENDING_WHERE },
         data: {
           doctorConsentStatus: "DECLINED",
           doctorConsentAt: now,
@@ -770,6 +998,7 @@ doctorRouter.post("/consent/:id/decline", async (req: Request, res: Response) =>
           decisionNote: "Doctor declined identity release consent.",
         },
       });
+      if (claimed.count === 0) throw new ConsentNotPending();
 
       await tx.hireRequestItem.update({
         where: { id: release.hireRequestItemId },
@@ -779,10 +1008,7 @@ doctorRouter.post("/consent/:id/decline", async (req: Request, res: Response) =>
         },
       });
 
-      await tx.application.update({
-        where: { id: release.hireRequestItem.applicationId },
-        data: { status: "NOT_SELECTED" },
-      });
+      await syncCandidateFromItem(tx, release.hireRequestItemId);
 
       await tx.auditLog.create({
         data: {
@@ -792,7 +1018,8 @@ doctorRouter.post("/consent/:id/decline", async (req: Request, res: Response) =>
           entityId: release.id,
           metadata: {
             hireRequestItemId: release.hireRequestItemId,
-            applicationId: release.hireRequestItem.applicationId,
+            jobCandidateId: release.hireRequestItem.jobCandidateId,
+            applicationId: release.hireRequestItem.jobCandidate.applicationId,
           },
         },
       });
@@ -803,6 +1030,10 @@ doctorRouter.post("/consent/:id/decline", async (req: Request, res: Response) =>
       message: "Consent declined. The hire request has been closed.",
     });
   } catch (error) {
+    if (error instanceof ConsentNotPending) {
+      res.status(409).json({ status: "error", code: "CONSENT_NOT_PENDING", message: CONSENT_NOT_PENDING_MESSAGE });
+      return;
+    }
     console.error("Decline consent error:", error);
     res.status(500).json({ status: "error", message: "Failed to decline consent." });
   }
@@ -831,14 +1062,14 @@ doctorRouter.post("/consent/:id/revoke", async (req: Request, res: Response) => 
       include: {
         hireRequestItem: {
           include: {
-            application: true,
+            jobCandidate: { select: { doctorId: true, applicationId: true } },
             hireRequest: { include: { job: true } },
           },
         },
       },
     });
 
-    if (!release || release.hireRequestItem.application.doctorId !== doctorProfile.id) {
+    if (!release || release.hireRequestItem.jobCandidate.doctorId !== doctorProfile.id) {
       res.status(404).json({ status: "error", message: "Consent record not found." });
       return;
     }
@@ -875,6 +1106,7 @@ doctorRouter.post("/consent/:id/revoke", async (req: Request, res: Response) => 
             closedAt: now,
           },
         });
+        await syncCandidateFromItem(tx, release.hireRequestItemId);
       }
 
       await tx.auditLog.create({
@@ -885,7 +1117,8 @@ doctorRouter.post("/consent/:id/revoke", async (req: Request, res: Response) => 
           entityId: release.id,
           metadata: {
             hireRequestItemId: release.hireRequestItemId,
-            applicationId: release.hireRequestItem.applicationId,
+            jobCandidateId: release.hireRequestItem.jobCandidateId,
+            applicationId: release.hireRequestItem.jobCandidate.applicationId,
           },
         },
       });
@@ -981,7 +1214,14 @@ doctorRouter.get("/profile", async (req: Request, res: Response) => {
           cv: true,
           nationality: true,
           residenceCountry: true,
+          nationalityCountry: true,
+          residenceWorldCountry: true,
           primarySpecialty: true,
+          healthcareType: { select: { slug: true, nameEn: true } },
+          documents: {
+            orderBy: [{ type: "asc" }, { createdAt: "asc" }],
+            include: { file: { select: { id: true, originalName: true, sizeBytes: true } } },
+          },
           additionalSpecialties: true,
           preferredCountries: true,
           educations: { orderBy: { sortOrder: "asc" } },
@@ -998,7 +1238,7 @@ doctorRouter.get("/profile", async (req: Request, res: Response) => {
         },
       }),
       prisma.country.findMany({ where: { isActive: true }, orderBy: { sortOrder: "asc" } }),
-      prisma.specialty.findMany({ where: { isActive: true }, orderBy: { sortOrder: "asc" } }),
+      prisma.specialty.findMany({ where: { isActive: true }, orderBy: { sortOrder: "asc" }, include: { healthcareTypes: { select: { slug: true } } } }),
     ]);
 
     if (!profile) {
@@ -1019,12 +1259,14 @@ doctorRouter.get("/profile", async (req: Request, res: Response) => {
         dateOfBirth: profile.dateOfBirth ? profile.dateOfBirth.toISOString().split("T")[0] : null,
         gender: profile.gender,
         nationalityId: profile.nationalityId,
-        nationalityName: profile.nationality?.nameEn ?? null,
+        nationalityIso: profile.nationalityIso,
+        nationalityName: profile.nationalityCountry?.nameEn ?? profile.nationality?.nameEn ?? null,
         residenceCountryId: profile.residenceCountryId,
-        residenceCountryName: profile.residenceCountry?.nameEn ?? null,
+        residenceIso: profile.residenceIso,
+        residenceCountryName: profile.residenceWorldCountry?.nameEn ?? profile.residenceCountry?.nameEn ?? null,
         mobileE164: profile.user?.mobileE164 ?? "",
         email: profile.user?.email ?? "",
-        location: profile.residenceCountry?.nameEn ?? null,
+        location: profile.residenceWorldCountry?.nameEn ?? profile.residenceCountry?.nameEn ?? null,
         photoAssetId: profile.photoId,
         photoUrl: profile.photo ? `/api/files/${profile.photo.id}/download` : null,
         cv: profile.cv
@@ -1035,6 +1277,20 @@ doctorRouter.get("/profile", async (req: Request, res: Response) => {
               downloadUrl: `/api/files/${profile.cv.id}/download`,
             }
           : null,
+        // Healthcare Type is separate from the medical specialty. Documents are private: only this owner and Admins can open them.
+        healthcareType: profile.healthcareType ? { slug: profile.healthcareType.slug, name: profile.healthcareType.nameEn } : null,
+        dataflowStatus: profile.dataflowStatus,
+        documents: profile.documents.map((doc) => ({
+          id: doc.id,
+          type: doc.type,
+          title: doc.title,
+          issuer: doc.issuer,
+          issueDate: doc.issueDate ? doc.issueDate.toISOString().split("T")[0] : null,
+          expiryDate: doc.expiryDate ? doc.expiryDate.toISOString().split("T")[0] : null,
+          fileName: doc.file.originalName,
+          sizeBytes: doc.file.sizeBytes,
+          downloadUrl: `/api/files/${doc.file.id}/download`,
+        })),
         primarySpecialtyId: profile.primarySpecialtyId,
         primarySpecialtyName: profile.primarySpecialty?.nameEn ?? "",
         specialties: [
@@ -1081,6 +1337,8 @@ doctorRouter.get("/profile", async (req: Request, res: Response) => {
         })),
       },
       options: {
+        // Complete nationality / residence choices (not job destinations)
+        worldCountries: await worldCountryOptions(),
         countries: countries.map((c) => ({
           id: c.id,
           name: c.nameEn,
@@ -1092,6 +1350,8 @@ doctorRouter.get("/profile", async (req: Request, res: Response) => {
           name: s.nameEn,
           nameAr: s.nameAr,
           slug: s.slug,
+          // Healthcare Types the specialty is offered to (the edit form shows the professional's own type only)
+          healthcareTypes: s.healthcareTypes.map((t) => t.slug),
         })),
       },
       activeChangeRequest: latestChangeRequest
@@ -1181,6 +1441,8 @@ const submitDoctorChangeRequest = async (req: Request, res: Response) => {
         cv: true,
         nationality: true,
         residenceCountry: true,
+        nationalityCountry: true,
+        residenceWorldCountry: true,
         primarySpecialty: true,
         additionalSpecialties: true,
         preferredCountries: true,
@@ -1202,6 +1464,8 @@ const submitDoctorChangeRequest = async (req: Request, res: Response) => {
       gender,
       nationalityId,
       residenceCountryId,
+      nationalityIso,
+      residenceIso,
       mobileE164,
       email,
       photoAssetId,
@@ -1237,9 +1501,11 @@ const submitDoctorChangeRequest = async (req: Request, res: Response) => {
       dateOfBirth: doctorProfile.dateOfBirth ? doctorProfile.dateOfBirth.toISOString().split("T")[0] : null,
       gender: doctorProfile.gender,
       nationalityId: doctorProfile.nationalityId,
-      nationalityName: doctorProfile.nationality?.nameEn ?? "—",
+      nationalityIso: doctorProfile.nationalityIso,
+      nationalityName: doctorProfile.nationalityCountry?.nameEn ?? doctorProfile.nationality?.nameEn ?? "—",
       residenceCountryId: doctorProfile.residenceCountryId,
-      residenceCountryName: doctorProfile.residenceCountry?.nameEn ?? "—",
+      residenceIso: doctorProfile.residenceIso,
+      residenceCountryName: doctorProfile.residenceWorldCountry?.nameEn ?? doctorProfile.residenceCountry?.nameEn ?? "—",
       mobileE164: doctorProfile.user.mobileE164,
       email: doctorProfile.user.email,
       photoAssetId: doctorProfile.photoId,
@@ -1310,9 +1576,24 @@ const submitDoctorChangeRequest = async (req: Request, res: Response) => {
       return badRequest("Preferred countries and additional specialties must be lists.");
     }
 
-    const proposedNationalityId = nationalityId === undefined ? currentValues.nationalityId : nationalityId || null;
-    const proposedResidenceId =
-      residenceCountryId === undefined ? currentValues.residenceCountryId : residenceCountryId || null;
+    // Nationality and residence use the complete country list (ISO code). Older clients that still send a destination
+    // country id are mapped to its ISO code.
+    const isoFromLegacyId = async (legacyId: unknown) =>
+      typeof legacyId === "string" && legacyId ? (await prisma.country.findUnique({ where: { id: legacyId }, select: { isoCode: true } }))?.isoCode ?? "?" : null;
+    const proposedNationalityIso: string | null =
+      nationalityIso !== undefined
+        ? nationalityIso || null
+        : nationalityId !== undefined
+        ? await isoFromLegacyId(nationalityId)
+        : currentValues.nationalityIso ?? null;
+    const proposedResidenceIso: string | null =
+      residenceIso !== undefined
+        ? residenceIso || null
+        : residenceCountryId !== undefined
+        ? await isoFromLegacyId(residenceCountryId)
+        : currentValues.residenceIso ?? null;
+    const proposedNationalityId = await legacyCountryIdForIso(proposedNationalityIso);
+    const proposedResidenceId = await legacyCountryIdForIso(proposedResidenceIso);
     const proposedSpecialtyId =
       primarySpecialtyId === undefined ? currentValues.primarySpecialtyId : primarySpecialtyId || null;
     const proposedPhotoId = photoAssetId === undefined ? doctorProfile.photoId : photoAssetId || null;
@@ -1328,14 +1609,14 @@ const submitDoctorChangeRequest = async (req: Request, res: Response) => {
     // Lookup reference display names for proposed values (and confirm they exist)
     const [propNat, propRes, propSpec, propCountries, propSpecs, propPhoto, propCv, mobileOwner, emailOwner] =
       await Promise.all([
-        proposedNationalityId ? prisma.country.findUnique({ where: { id: proposedNationalityId } }) : null,
-        proposedResidenceId ? prisma.country.findUnique({ where: { id: proposedResidenceId } }) : null,
-        proposedSpecialtyId ? prisma.specialty.findUnique({ where: { id: proposedSpecialtyId } }) : null,
+        proposedNationalityIso ? prisma.worldCountry.findUnique({ where: { isoCode: proposedNationalityIso } }) : null,
+        proposedResidenceIso ? prisma.worldCountry.findUnique({ where: { isoCode: proposedResidenceIso } }) : null,
+        proposedSpecialtyId ? prisma.specialty.findUnique({ where: { id: proposedSpecialtyId }, include: { healthcareTypes: { select: { id: true } } } }) : null,
         proposedPreferredCountryIds.length > 0
           ? prisma.country.findMany({ where: { id: { in: proposedPreferredCountryIds } } })
           : [],
         proposedAdditionalSpecialtyIds.length > 0
-          ? prisma.specialty.findMany({ where: { id: { in: proposedAdditionalSpecialtyIds } } })
+          ? prisma.specialty.findMany({ where: { id: { in: proposedAdditionalSpecialtyIds } }, include: { healthcareTypes: { select: { id: true } } } })
           : [],
         proposedPhotoId ? prisma.fileAsset.findUnique({ where: { id: proposedPhotoId } }) : null,
         proposedCvId ? prisma.fileAsset.findUnique({ where: { id: proposedCvId } }) : null,
@@ -1345,7 +1626,7 @@ const submitDoctorChangeRequest = async (req: Request, res: Response) => {
           : null,
       ]);
 
-    if ((proposedNationalityId && !propNat) || (proposedResidenceId && !propRes)) {
+    if ((proposedNationalityIso && !propNat) || (proposedResidenceIso && !propRes)) {
       return badRequest("Selected nationality or country of residence was not found.");
     }
     if (proposedSpecialtyId && !propSpec) return badRequest("Selected primary specialty was not found.");
@@ -1354,6 +1635,15 @@ const submitDoctorChangeRequest = async (req: Request, res: Response) => {
     }
     if (propSpecs.length !== proposedAdditionalSpecialtyIds.length) {
       return badRequest("One or more additional specialties were not found.");
+    }
+    // A newly chosen specialty must be offered to the professional's Healthcare Type (unchanged values are not re-checked)
+    if (doctorProfile.healthcareTypeId) {
+      const typeId = doctorProfile.healthcareTypeId;
+      const primaryChanged = proposedSpecialtyId && proposedSpecialtyId !== currentValues.primarySpecialtyId;
+      const newAdditional = propSpecs.filter((s) => !(currentValues.additionalSpecialtyIds ?? []).includes(s.id));
+      if ((primaryChanged && propSpec && !propSpec.healthcareTypes.some((t) => t.id === typeId)) || newAdditional.some((s) => !s.healthcareTypes.some((t) => t.id === typeId))) {
+        return badRequest("One or more specialties are not offered to your Healthcare Type.", "INVALID_SPECIALTY");
+      }
     }
 
     // Files must be the doctor's own uploads of the right kind (or the currently approved file)
@@ -1436,8 +1726,10 @@ const submitDoctorChangeRequest = async (req: Request, res: Response) => {
       dateOfBirth: proposedDob,
       gender: proposedGender,
       nationalityId: proposedNationalityId,
+      nationalityIso: proposedNationalityIso,
       nationalityName: propNat?.nameEn ?? "—",
       residenceCountryId: proposedResidenceId,
+      residenceIso: proposedResidenceIso,
       residenceCountryName: propRes?.nameEn ?? "—",
       mobileE164: proposedMobile,
       email: proposedEmail,

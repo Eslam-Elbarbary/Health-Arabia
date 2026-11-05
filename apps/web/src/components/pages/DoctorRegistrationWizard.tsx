@@ -1,32 +1,62 @@
 "use client";
 
-import { useState, useRef } from "react";
-import Image from "next/image";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Eye, EyeSlash, ArrowRight2 } from "iconsax-react";
 import styles from "./pages.module.css";
 
+// Healthcare professional registration for all eight Healthcare Types (the account role stays DOCTOR in the API).
+// Steps 1-5 and 7 follow Figma Doctor Step 1-6 (384:2057, 386:2338, 386:2534, 389:2716, 392:3087, 395:3255).
+// Step 6 (Certificates and DataFlow) and the Healthcare Type / Gender / Nationality fields are not in Figma;
+// they reuse the same card, field and pill styling.
+
+interface Option {
+  value: string;
+  label: string;
+}
+// Each specialty lists the Healthcare Types it is offered to
+interface SpecialtyOption extends Option {
+  healthcareTypes: string[];
+}
+interface OptionsResponse {
+  healthcareTypes: Option[];
+  specialties: SpecialtyOption[];
+  dataflowStatuses: Option[];
+  // Complete nationality / country-of-residence list (ISO code); job destinations are a separate list
+  worldCountries?: Option[];
+}
+interface UploadedFile {
+  id: string;
+  name: string;
+  sizeBytes: number;
+}
 interface EducationEntry {
   degree: string;
   institution: string;
   graduationYear?: number;
   isPrimary?: boolean;
 }
-
 interface LicenseEntry {
   licenseType: string;
   registrationNumber: string;
   issuingAuthority: string;
   expiryDate?: string;
 }
-
 interface ExperienceEntry {
   organization: string;
   position: string;
-  startDate?: string;
+  startDate: string;
   endDate?: string;
   responsibilities?: string;
 }
+interface CertificateEntry {
+  title: string;
+  issuer?: string;
+  issueDate?: string;
+  expiryDate?: string;
+  file: UploadedFile;
+}
+type Errors = Record<string, string>;
 
 const STEPS = [
   { id: 1, label: "Personal Info" },
@@ -34,286 +64,537 @@ const STEPS = [
   { id: 3, label: "Education" },
   { id: 4, label: "Licenses" },
   { id: 5, label: "Experience" },
-  { id: 6, label: "CV Upload" },
+  { id: 6, label: "Certificates" },
+  { id: 7, label: "CV Upload" },
 ];
+const LAST_STEP = STEPS.length;
 
-const GCC_COUNTRIES = [
-  "Saudi Arabia",
-  "United Arab Emirates",
-  "Qatar",
-  "Bahrain",
-  "Kuwait",
-  "Oman",
+const GCC_COUNTRIES = ["Saudi Arabia", "United Arab Emirates", "Qatar", "Bahrain", "Kuwait", "Oman"];
+
+const IMAGE_TYPES = ["image/jpeg", "image/png"];
+const DOC_TYPES = [
+  "application/pdf",
+  "application/msword",
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
 ];
+const MB = 1024 * 1024;
+
+const FIELD_STEP: Record<string, number> = {
+  fullName: 1,
+  mobileE164: 1,
+  password: 1,
+  email: 1,
+  dateOfBirth: 1,
+  gender: 1,
+  nationality: 1,
+  residenceCountry: 1,
+  "profile photo": 1,
+  healthcareType: 2,
+  primarySpecialty: 2,
+  additionalSpecialties: 2,
+  educations: 3,
+  licenses: 4,
+  experiences: 5,
+  certificates: 6,
+  certificate: 6,
+  dataflowStatus: 6,
+  "DataFlow document": 6,
+  CV: 7,
+};
+
+function formatSize(bytes: number) {
+  return bytes >= MB ? `${(bytes / MB).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`;
+}
+
+// DD / MM / YYYY (spaces optional) or YYYY-MM-DD. Returns null when empty, undefined when not a real date.
+function parseDate(value: string): Date | null | undefined {
+  const text = value.trim();
+  if (!text) return null;
+  const parts = text.split(/\s*[/\-.]\s*/);
+  if (parts.length !== 3 || parts.some((p) => !/^\d+$/.test(p))) return undefined;
+  const [y, m, d] = parts[0].length === 4 ? parts : [parts[2], parts[1], parts[0]];
+  if (y.length !== 4) return undefined;
+  const date = new Date(Date.UTC(Number(y), Number(m) - 1, Number(d)));
+  if (date.getUTCFullYear() !== Number(y) || date.getUTCMonth() !== Number(m) - 1 || date.getUTCDate() !== Number(d)) {
+    return undefined;
+  }
+  return date;
+}
+
+function Field({
+  id,
+  label,
+  optional,
+  error,
+  children,
+}: {
+  id: string;
+  label: string;
+  optional?: boolean;
+  error?: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <div className={styles.wizardFormGroup}>
+      <label className={styles.wizardLabel} htmlFor={id}>
+        {label} {optional ? <span className={styles.wizardHint}>(Optional)</span> : null}
+      </label>
+      {children}
+      {error ? (
+        <div className={styles.wizardFieldError} id={`${id}-error`}>
+          {error}
+        </div>
+      ) : null}
+    </div>
+  );
+}
 
 export function DoctorRegistrationWizard() {
   const [currentStep, setCurrentStep] = useState(1);
   const [highestStep, setHighestStep] = useState(1);
   const [loading, setLoading] = useState(false);
-  const [uploadingPhoto, setUploadingPhoto] = useState(false);
-  const [uploadingCv, setUploadingCv] = useState(false);
+  const [uploading, setUploading] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [errors, setErrors] = useState<Errors>({});
   const [showSuccessModal, setShowSuccessModal] = useState(false);
 
-  // Password visibility toggles
+  // Reference options
+  const [options, setOptions] = useState<OptionsResponse | null>(null);
+  const [optionsState, setOptionsState] = useState<"loading" | "ready" | "failed">("loading");
+
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
 
-  // File input refs
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const firstRender = useRef(true);
   const photoInputRef = useRef<HTMLInputElement>(null);
   const cvInputRef = useRef<HTMLInputElement>(null);
+  const certInputRef = useRef<HTMLInputElement>(null);
+  const dataflowInputRef = useRef<HTMLInputElement>(null);
 
-  // Step 1: Personal Info state
-  const [fullName, setFullName] = useState("Dr. Sarah Ahmed");
-  const [email, setEmail] = useState("doctor.sarah@healtharabia.com");
-  const [dateOfBirth, setDateOfBirth] = useState("15/04/1988");
-  const [residenceCountry, setResidenceCountry] = useState("United Kingdom");
-  const [phoneCode, setPhoneCode] = useState("+44");
-  const [phoneNumber, setPhoneNumber] = useState("7700 900077");
-  const [password, setPassword] = useState("SecretPassword123!");
-  const [confirmPassword, setConfirmPassword] = useState("SecretPassword123!");
-  const [photoAssetId, setPhotoAssetId] = useState<string | null>(null);
+  // Step 1
+  const [fullName, setFullName] = useState("");
+  const [email, setEmail] = useState("");
+  const [dateOfBirth, setDateOfBirth] = useState("");
+  const [gender, setGender] = useState("");
+  const [nationality, setNationality] = useState("");
+  const [residenceCountry, setResidenceCountry] = useState("");
+  const [phoneCode, setPhoneCode] = useState("+966");
+  const [phoneNumber, setPhoneNumber] = useState("");
+  const [password, setPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [photo, setPhoto] = useState<UploadedFile | null>(null);
   const [photoPreview, setPhotoPreview] = useState<string | null>(null);
 
-  // Step 2: Professional Info state
-  const [jobTitle, setJobTitle] = useState("Consultant Cardiologist");
-  const [specialty, setSpecialty] = useState("Cardiology");
-  const [about, setAbout] = useState(
-    "Board-certified Consultant Cardiologist with over 8 years of specialized practice in clinical and interventional cardiology."
-  );
-  const [yearsOfExperience, setYearsOfExperience] = useState("8");
-  const [currentPosition, setCurrentPosition] = useState("Head of Department");
-  const [preferredCountries, setPreferredCountries] = useState<string[]>([
-    "Saudi Arabia",
-    "United Arab Emirates",
-    "Qatar",
-  ]);
+  // Step 2
+  const [healthcareType, setHealthcareType] = useState("");
+  const [jobTitle, setJobTitle] = useState("");
+  const [specialty, setSpecialty] = useState("");
+  const [additionalSpecialties, setAdditionalSpecialties] = useState<string[]>([]);
+  const [about, setAbout] = useState("");
+  const [yearsOfExperience, setYearsOfExperience] = useState("");
+  const [currentPosition, setCurrentPosition] = useState("");
+  const [preferredCountries, setPreferredCountries] = useState<string[]>([]);
 
-  // Step 3: Education state
-  const [educations, setEducations] = useState<EducationEntry[]>([
-    {
-      degree: "MBBS — Bachelor of Medicine",
-      institution: "University of London",
-      graduationYear: 2018,
-      isPrimary: true,
-    },
-  ]);
-  const [newDegree, setNewDegree] = useState("MD / PhD / Fellowship");
-  const [newSchool, setNewSchool] = useState("Royal College of Physicians");
-  const [newGradYear, setNewGradYear] = useState("2022");
+  // Step 3
+  const [educations, setEducations] = useState<EducationEntry[]>([]);
+  const [newDegree, setNewDegree] = useState("");
+  const [newSchool, setNewSchool] = useState("");
+  const [newGradYear, setNewGradYear] = useState("");
 
-  // Step 4: Licenses state
-  const [licenses, setLicenses] = useState<LicenseEntry[]>([
-    {
-      licenseType: "Saudi Commission for Health Specialties (SCFHS)",
-      registrationNumber: "REG-2026-9938210",
-      issuingAuthority: "SCFHS Riyadh",
-      expiryDate: "12/12/2028",
-    },
-  ]);
-  const [newLicType, setNewLicType] = useState("Dubai Health Authority (DHA)");
-  const [newLicNumber, setNewLicNumber] = useState("DHA-2026-77382");
-  const [newLicAuthority, setNewLicAuthority] = useState("DHA Dubai");
-  const [newLicExpiry, setNewLicExpiry] = useState("10/10/2027");
+  // Step 4
+  const [licenses, setLicenses] = useState<LicenseEntry[]>([]);
+  const [newLicType, setNewLicType] = useState("");
+  const [newLicNumber, setNewLicNumber] = useState("");
+  const [newLicAuthority, setNewLicAuthority] = useState("");
+  const [newLicExpiry, setNewLicExpiry] = useState("");
 
-  // Step 5: Experience state
-  const [experiences, setExperiences] = useState<ExperienceEntry[]>([
-    {
-      organization: "King Faisal Specialist Hospital",
-      position: "Consultant Cardiologist",
-      startDate: "01/01/2019",
-      endDate: "01/01/2026",
-      responsibilities:
-        "Consultant in interventional cardiology, cardiac catheterization, and clinical department supervision.",
-    },
-  ]);
-  const [newOrg, setNewOrg] = useState("Hammersmith Hospital");
-  const [newPos, setNewPos] = useState("Senior Registrar");
-  const [newStartDate, setNewStartDate] = useState("01/01/2015");
-  const [newEndDate, setNewEndDate] = useState("31/12/2018");
-  const [newResp, setNewResp] = useState("Cardiology registrar in NHS trust.");
+  // Step 5
+  const [experiences, setExperiences] = useState<ExperienceEntry[]>([]);
+  const [newOrg, setNewOrg] = useState("");
+  const [newPos, setNewPos] = useState("");
+  const [newStartDate, setNewStartDate] = useState("");
+  const [newEndDate, setNewEndDate] = useState("");
+  const [newResp, setNewResp] = useState("");
 
-  // Step 6: CV state
-  const [cvAssetId, setCvAssetId] = useState<string | null>(null);
-  const [cvFileName, setCvFileName] = useState<string | null>("CV_Dr_Sarah_Ahmed.pdf");
-  const [cvFileSize, setCvFileSize] = useState<string | null>("2.4 MB • Uploaded successfully");
+  // Step 6
+  const [certificates, setCertificates] = useState<CertificateEntry[]>([]);
+  const [certTitle, setCertTitle] = useState("");
+  const [certIssuer, setCertIssuer] = useState("");
+  const [certIssueDate, setCertIssueDate] = useState("");
+  const [certExpiryDate, setCertExpiryDate] = useState("");
+  const [certFile, setCertFile] = useState<UploadedFile | null>(null);
+  const [dataflowStatus, setDataflowStatus] = useState("NOT_STARTED");
+  const [dataflowDocs, setDataflowDocs] = useState<UploadedFile[]>([]);
 
-  // Toggle preferred country tag
-  const toggleCountryTag = (country: string) => {
-    setPreferredCountries((prev) =>
-      prev.includes(country) ? prev.filter((c) => c !== country) : [...prev, country]
-    );
-  };
+  // Step 7
+  const [cv, setCv] = useState<UploadedFile | null>(null);
 
-  // Upload private photo handler
-  const handlePhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-
-    if (!file.type.startsWith("image/")) {
-      setErrorMessage("Please select a valid image file (JPG or PNG).");
-      return;
-    }
-
-    if (file.size > 5 * 1024 * 1024) {
-      setErrorMessage("Image exceeds 5MB size limit.");
-      return;
-    }
-
-    setUploadingPhoto(true);
-    setErrorMessage(null);
-
+  const loadOptions = useCallback(async () => {
+    setOptionsState("loading");
     try {
-      const reader = new FileReader();
-      reader.onload = async () => {
-        const base64Data = reader.result as string;
-        setPhotoPreview(base64Data);
-
-        const res = await fetch("/api/files/upload-private", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            filename: file.name,
-            mimeType: file.type,
-            base64Data,
-            kind: "PROFILE_PHOTO",
-          }),
-        });
-
-        const data = await res.json();
-        if (res.ok && data.file?.id) {
-          setPhotoAssetId(data.file.id);
-        } else {
-          setErrorMessage(data.message || "Failed to upload photo.");
-        }
-        setUploadingPhoto(false);
-      };
-      reader.readAsDataURL(file);
+      const res = await fetch("/api/public/healthcare/options");
+      if (!res.ok) throw new Error("options");
+      setOptions((await res.json()) as OptionsResponse);
+      setOptionsState("ready");
     } catch {
-      setErrorMessage("Error processing image upload.");
-      setUploadingPhoto(false);
+      setOptionsState("failed");
     }
-  };
+  }, []);
 
-  // Upload private CV handler
-  const handleCvUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+  useEffect(() => {
+    loadOptions();
+  }, [loadOptions]);
 
-    if (file.size > 10 * 1024 * 1024) {
-      setErrorMessage("CV file exceeds 10MB limit.");
+  // Move focus to the step heading when the step changes
+  useEffect(() => {
+    if (firstRender.current) {
+      firstRender.current = false;
       return;
     }
+    headingRef.current?.focus();
+  }, [currentStep]);
 
-    setUploadingCv(true);
+  const isDoctor = healthcareType === "doctors";
+  // Only the specialties offered to the chosen Healthcare Type (API order is kept)
+  const typeSpecialties = options && healthcareType ? options.specialties.filter((s) => (s.healthcareTypes ?? []).includes(healthcareType)) : [];
+  const hasTypeSpecialties = typeSpecialties.length > 0;
+  const specialtyLabel = isDoctor ? "Medical Specialty" : "Specialty";
+  const changeHealthcareType = (next: string) => {
+    setHealthcareType(next);
+    // Drop selections that the new type does not offer
+    const offered = new Set((options?.specialties ?? []).filter((s) => (s.healthcareTypes ?? []).includes(next)).map((s) => s.value));
+    setSpecialty((current) => (offered.has(current) ? current : ""));
+    setAdditionalSpecialties((current) => current.filter((v) => offered.has(v)));
+  };
+  const typeLabel = options?.healthcareTypes.find((t) => t.value === healthcareType)?.label;
+
+  const toggleIn = (list: string[], setList: (v: string[]) => void, value: string) =>
+    setList(list.includes(value) ? list.filter((v) => v !== value) : [...list, value]);
+
+  // ---- Uploads (private storage; the returned id is only ever sent back at registration) ----
+  const uploadPrivate = async (
+    file: File,
+    kind: "PROFILE_PHOTO" | "CV" | "CERTIFICATE" | "SUPPORTING_DOCUMENT",
+    allowed: string[],
+    maxBytes: number,
+    slot: string,
+  ): Promise<UploadedFile | null> => {
     setErrorMessage(null);
-
+    if (!allowed.includes(file.type)) {
+      setErrorMessage(
+        allowed === IMAGE_TYPES ? "Please choose a JPG or PNG image." : "Please choose a PDF, DOC or DOCX file (JPG or PNG is also accepted for certificates).",
+      );
+      return null;
+    }
+    if (file.size > maxBytes) {
+      setErrorMessage(`The file is larger than ${maxBytes / MB}MB.`);
+      return null;
+    }
+    setUploading(slot);
     try {
-      const reader = new FileReader();
-      reader.onload = async () => {
-        const base64Data = reader.result as string;
-        const res = await fetch("/api/files/upload-private", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            filename: file.name,
-            mimeType: file.type || "application/pdf",
-            base64Data,
-            kind: "CV",
-          }),
-        });
-
-        const data = await res.json();
-        if (res.ok && data.file?.id) {
-          setCvAssetId(data.file.id);
-          setCvFileName(file.name);
-          const sizeMb = (file.size / (1024 * 1024)).toFixed(1);
-          setCvFileSize(`${sizeMb} MB • Uploaded successfully`);
-        } else {
-          setErrorMessage(data.message || "Failed to upload CV.");
-        }
-        setUploadingCv(false);
-      };
-      reader.readAsDataURL(file);
+      const base64Data = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result as string);
+        reader.onerror = () => reject(new Error("read"));
+        reader.readAsDataURL(file);
+      });
+      const res = await fetch("/api/files/upload-private", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ filename: file.name, mimeType: file.type, base64Data, kind }),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data?.file?.id) {
+        setErrorMessage(data?.message || "The file could not be uploaded. Please try again.");
+        return null;
+      }
+      return { id: data.file.id, name: file.name, sizeBytes: file.size };
     } catch {
-      setErrorMessage("Error processing CV upload.");
-      setUploadingCv(false);
+      setErrorMessage("The file could not be uploaded. Please try again.");
+      return null;
+    } finally {
+      setUploading(null);
     }
   };
 
-  // Step 1 Validation
-  const validateStep1 = () => {
-    if (!fullName.trim()) {
-      setErrorMessage("Please enter your full name as shown in passport.");
-      return false;
-    }
-    if (!phoneNumber.trim()) {
-      setErrorMessage("Please enter your mobile phone number.");
-      return false;
-    }
-    if (!password) {
-      setErrorMessage("Please enter a password.");
-      return false;
-    }
-    if (password.length < 8) {
-      setErrorMessage("Password must be at least 8 characters.");
-      return false;
-    }
-    if (password !== confirmPassword) {
-      setErrorMessage("Passwords do not match.");
-      return false;
-    }
-    return true;
+  const pick = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    return file;
   };
 
-  // Navigation handlers
+  const onPhoto = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = pick(e);
+    if (!file) return;
+    const uploaded = await uploadPrivate(file, "PROFILE_PHOTO", IMAGE_TYPES, 5 * MB, "photo");
+    if (uploaded) {
+      setPhoto(uploaded);
+      setPhotoPreview(URL.createObjectURL(file));
+    }
+  };
+  const onCv = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = pick(e);
+    if (!file) return;
+    const uploaded = await uploadPrivate(file, "CV", DOC_TYPES, 10 * MB, "cv");
+    if (uploaded) setCv(uploaded);
+  };
+  // Certificate files are never previewed
+  const onCertFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = pick(e);
+    if (!file) return;
+    const uploaded = await uploadPrivate(file, "CERTIFICATE", [...DOC_TYPES, ...IMAGE_TYPES], 5 * MB, "certificate");
+    if (uploaded) setCertFile(uploaded);
+  };
+  const onDataflowFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = pick(e);
+    if (!file) return;
+    if (dataflowDocs.length >= 5) {
+      setErrorMessage("You can attach up to 5 DataFlow documents.");
+      return;
+    }
+    const uploaded = await uploadPrivate(file, "SUPPORTING_DOCUMENT", [...DOC_TYPES, ...IMAGE_TYPES], 5 * MB, "dataflow");
+    if (uploaded) setDataflowDocs((prev) => [...prev, uploaded]);
+  };
+
+  // ---- Validation. Each returns field errors plus the lists to use (drafts that are filled are added) ----
+  const checkStep1 = (): Errors => {
+    const e: Errors = {};
+    if (!fullName.trim()) e.fullName = "Enter your full name as shown in your passport.";
+    if (!phoneNumber.trim()) e.mobileE164 = "Enter your mobile phone number.";
+    else if (!/^\d{5,15}$/.test(phoneNumber.replace(/\s+/g, ""))) e.mobileE164 = "Enter digits only, without the country code.";
+    if (email.trim() && !/^\S+@\S+\.\S+$/.test(email.trim())) e.email = "Enter a valid email address or leave it empty.";
+    if (!password) e.password = "Enter a password.";
+    else if (password.length < 8) e.password = "Password must be at least 8 characters.";
+    if (password && password !== confirmPassword) e.confirmPassword = "Passwords do not match.";
+    const dob = parseDate(dateOfBirth);
+    if (dob === undefined) e.dateOfBirth = "Enter a real date as DD / MM / YYYY.";
+    else if (dob && (dob.getTime() > Date.now() || dob.getUTCFullYear() < 1900)) e.dateOfBirth = "Date of birth must be in the past.";
+    return e;
+  };
+
+  const checkStep2 = (): Errors => {
+    const e: Errors = {};
+    if (!healthcareType) e.healthcareType = "Choose your Healthcare Type.";
+    if (isDoctor && hasTypeSpecialties && !specialty) e.primarySpecialty = "Choose your medical specialty.";
+    return e;
+  };
+
+  const draftEducation = (): { entry?: EducationEntry; error?: string } => {
+    if (!newDegree.trim() && !newSchool.trim() && !newGradYear.trim()) return {};
+    if (!newDegree.trim() || !newSchool.trim()) return { error: "Enter both the degree and the institution, or clear them." };
+    const year = newGradYear.trim() ? parseInt(newGradYear, 10) : undefined;
+    if (year !== undefined && (!Number.isFinite(year) || year < 1930 || year > new Date().getFullYear() + 6)) {
+      return { error: "Enter a valid graduation year." };
+    }
+    return { entry: { degree: newDegree.trim(), institution: newSchool.trim(), graduationYear: year, isPrimary: false } };
+  };
+  const draftLicense = (): { entry?: LicenseEntry; error?: string } => {
+    if (!newLicType.trim() && !newLicNumber.trim() && !newLicAuthority.trim() && !newLicExpiry.trim()) return {};
+    if (!newLicType.trim() || !newLicNumber.trim() || !newLicAuthority.trim()) {
+      return { error: "Enter the licence type, number and issuing authority, or clear them." };
+    }
+    if (parseDate(newLicExpiry) === undefined) return { error: "Enter the expiry date as DD / MM / YYYY." };
+    return {
+      entry: {
+        licenseType: newLicType.trim(),
+        registrationNumber: newLicNumber.trim(),
+        issuingAuthority: newLicAuthority.trim(),
+        expiryDate: newLicExpiry.trim() || undefined,
+      },
+    };
+  };
+  const draftExperience = (): { entry?: ExperienceEntry; error?: string } => {
+    if (!newOrg.trim() && !newPos.trim() && !newStartDate.trim() && !newEndDate.trim() && !newResp.trim()) return {};
+    if (!newOrg.trim() || !newPos.trim()) return { error: "Enter the organization and position, or clear them." };
+    const start = parseDate(newStartDate);
+    if (!start) return { error: "Enter the start date as DD / MM / YYYY." };
+    const end = parseDate(newEndDate);
+    if (end === undefined) return { error: "Enter the end date as DD / MM / YYYY." };
+    if (end && end.getTime() < start.getTime()) return { error: "The end date cannot be before the start date." };
+    return {
+      entry: {
+        organization: newOrg.trim(),
+        position: newPos.trim(),
+        startDate: newStartDate.trim(),
+        endDate: newEndDate.trim() || undefined,
+        responsibilities: newResp.trim() || undefined,
+      },
+    };
+  };
+  const draftCertificate = (): { entry?: CertificateEntry; error?: string } => {
+    if (!certTitle.trim() && !certIssuer.trim() && !certIssueDate.trim() && !certExpiryDate.trim() && !certFile) return {};
+    if (!certTitle.trim()) return { error: "Enter a title for the certificate, or clear it." };
+    if (!certFile) return { error: "Upload the certificate file, or clear the entry." };
+    if (parseDate(certIssueDate) === undefined || parseDate(certExpiryDate) === undefined) {
+      return { error: "Enter certificate dates as DD / MM / YYYY." };
+    }
+    return {
+      entry: {
+        title: certTitle.trim(),
+        issuer: certIssuer.trim() || undefined,
+        issueDate: certIssueDate.trim() || undefined,
+        expiryDate: certExpiryDate.trim() || undefined,
+        file: certFile,
+      },
+    };
+  };
+
+  // Adds a filled draft to its list (marks the first education as primary). Returns the effective list or an error.
+  const commitList = <T,>(
+    list: T[],
+    draft: { entry?: T; error?: string },
+    setList: (v: T[]) => void,
+    clearDraft: () => void,
+  ): { list: T[]; error?: string } => {
+    if (draft.error) return { list, error: draft.error };
+    if (!draft.entry) return { list };
+    const next = [...list, draft.entry];
+    setList(next);
+    clearDraft();
+    return { list: next };
+  };
+
+  const clearEducationDraft = () => {
+    setNewDegree("");
+    setNewSchool("");
+    setNewGradYear("");
+  };
+  const clearLicenseDraft = () => {
+    setNewLicType("");
+    setNewLicNumber("");
+    setNewLicAuthority("");
+    setNewLicExpiry("");
+  };
+  const clearExperienceDraft = () => {
+    setNewOrg("");
+    setNewPos("");
+    setNewStartDate("");
+    setNewEndDate("");
+    setNewResp("");
+  };
+  const clearCertificateDraft = () => {
+    setCertTitle("");
+    setCertIssuer("");
+    setCertIssueDate("");
+    setCertExpiryDate("");
+    setCertFile(null);
+  };
+
+  const withPrimary = (list: EducationEntry[]) => list.map((e, i) => ({ ...e, isPrimary: i === 0 }));
+
+  // Runs the checks for one step (adding filled drafts). Returns the errors found.
+  const commitStep = (step: number): Errors => {
+    if (step === 1) return checkStep1();
+    if (step === 2) return checkStep2();
+    if (step === 3) {
+      const r = commitList(educations, draftEducation(), setEducations, clearEducationDraft);
+      if (r.error) return { educations: r.error };
+      if (r.list.length === 0) return { educations: "Add at least one qualification." };
+      return {};
+    }
+    if (step === 4) {
+      const r = commitList(licenses, draftLicense(), setLicenses, clearLicenseDraft);
+      return r.error ? { licenses: r.error } : {};
+    }
+    if (step === 5) {
+      const r = commitList(experiences, draftExperience(), setExperiences, clearExperienceDraft);
+      return r.error ? { experiences: r.error } : {};
+    }
+    if (step === 6) {
+      const r = commitList(certificates, draftCertificate(), setCertificates, clearCertificateDraft);
+      return r.error ? { certificates: r.error } : {};
+    }
+    return {};
+  };
+
+  const goToStep = (step: number) => {
+    setCurrentStep(step);
+    setHighestStep((h) => Math.max(h, step));
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
   const handleNext = () => {
     setErrorMessage(null);
-    if (currentStep === 1) {
-      if (!validateStep1()) return;
+    if (uploading) return;
+    const found = commitStep(currentStep);
+    setErrors(found);
+    if (Object.keys(found).length > 0) {
+      setErrorMessage("Please fix the highlighted fields to continue.");
+      return;
     }
-
-    const nextStep = currentStep + 1;
-    setCurrentStep(nextStep);
-    if (nextStep > highestStep) {
-      setHighestStep(nextStep);
-    }
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    goToStep(currentStep + 1);
   };
 
   const handleBack = () => {
     setErrorMessage(null);
-    if (currentStep > 1) {
-      setCurrentStep(currentStep - 1);
-      window.scrollTo({ top: 0, behavior: "smooth" });
-    }
+    setErrors({});
+    if (currentStep > 1) goToStep(currentStep - 1);
   };
 
-  // Submit complete registration
+  const showApiError = (field: string | undefined, message: string) => {
+    const step = (field && FIELD_STEP[field]) || 1;
+    setCurrentStep(step);
+    if (field) setErrors({ [field]: message });
+    setErrorMessage(message);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
   const handleSubmitRegistration = async () => {
-    setLoading(true);
     setErrorMessage(null);
+    if (uploading || loading) return;
 
-    const fullMobile = `${phoneCode}${phoneNumber.replace(/\s+/g, "")}`;
+    // Final pass over the earlier steps (drafts on this step are not relevant)
+    for (const step of [1, 2]) {
+      const found = commitStep(step);
+      if (Object.keys(found).length > 0) {
+        setErrors(found);
+        setErrorMessage("Please fix the highlighted fields before submitting.");
+        setCurrentStep(step);
+        return;
+      }
+    }
+    if (educations.length === 0) {
+      setErrors({ educations: "Add at least one qualification." });
+      setErrorMessage("Please fix the highlighted fields before submitting.");
+      setCurrentStep(3);
+      return;
+    }
+    setErrors({});
+    setLoading(true);
 
+    const years = yearsOfExperience.trim() ? parseInt(yearsOfExperience, 10) : undefined;
     const payload = {
       fullName: fullName.trim(),
-      mobileE164: fullMobile,
+      mobileE164: `${phoneCode}${phoneNumber.replace(/\s+/g, "")}`,
       email: email.trim() || undefined,
       password,
-      dateOfBirth,
-      residenceCountry,
-      photoAssetId,
-      jobTitle,
-      primarySpecialty: specialty,
-      about,
-      yearsOfExperience: parseInt(yearsOfExperience, 10) || 8,
-      currentPosition,
+      dateOfBirth: dateOfBirth.trim() || undefined,
+      gender: gender || undefined,
+      nationality: nationality || undefined,
+      residenceCountry: residenceCountry || undefined,
+      photoAssetId: photo?.id,
+      healthcareType,
+      jobTitle: jobTitle.trim() || undefined,
+      primarySpecialty: specialty || undefined,
+      additionalSpecialties: additionalSpecialties.filter((s) => s !== specialty),
+      about: about.trim() || undefined,
+      yearsOfExperience: Number.isFinite(years) ? years : undefined,
+      currentPosition: currentPosition.trim() || undefined,
       preferredCountries,
-      educations,
+      educations: withPrimary(educations),
       licenses,
       experiences,
-      cvAssetId,
+      certificates: certificates.map((c) => ({
+        title: c.title,
+        issuer: c.issuer,
+        issueDate: c.issueDate,
+        expiryDate: c.expiryDate,
+        fileAssetId: c.file.id,
+      })),
+      dataflowStatus,
+      dataflowDocuments: dataflowDocs.map((d) => ({ title: d.name, fileAssetId: d.id })),
+      cvAssetId: cv?.id,
     };
 
     try {
@@ -322,15 +603,15 @@ export function DoctorRegistrationWizard() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
       });
-
-      const data = await res.json();
-
+      const data = await res.json().catch(() => null);
       if (!res.ok) {
-        setErrorMessage(data.message || "Registration failed. Please check your details.");
+        let field: string | undefined = data?.field;
+        if (data?.code === "PHONE_EXISTS") field = "mobileE164";
+        if (data?.code === "EMAIL_EXISTS") field = "email";
+        showApiError(field, data?.message || "Registration failed. Please check your details.");
         setLoading(false);
         return;
       }
-
       setLoading(false);
       setShowSuccessModal(true);
     } catch {
@@ -339,50 +620,87 @@ export function DoctorRegistrationWizard() {
     }
   };
 
+  const inv = (key: string) => (errors[key] ? styles.wizardInvalid : "");
+  const aria = (key: string, id: string) => ({
+    "aria-invalid": errors[key] ? (true as const) : undefined,
+    "aria-describedby": errors[key] ? `${id}-error` : undefined,
+  });
+
+  const titles: Record<number, [string, string]> = {
+    1: ["Personal Information", "Tell us about yourself to customize your placement preferences"],
+    2: ["Professional Information", "Share your professional expertise and target destinations"],
+    3: ["Education & Qualifications", "Add your academic qualifications, starting with your primary degree"],
+    4: ["Licenses & Certifications", "Add active practice licenses and registrations (SCFHS, DHCC, etc.)"],
+    5: ["Work Experience", "Add your professional history to showcase your background"],
+    6: ["Certificates & DataFlow", "Upload your certificates and tell us where your DataFlow verification stands"],
+    7: ["CV", "Upload your professional curriculum vitae to complete your application"],
+  };
+
+  const stepActions = (final = false) => (
+    <div className={styles.wizardActionsRow}>
+      {currentStep > 1 ? (
+        <button type="button" className={styles.wizardBackBtn} onClick={handleBack}>
+          Back
+        </button>
+      ) : null}
+      <button
+        type="button"
+        className={styles.wizardNextBtn}
+        onClick={final ? handleSubmitRegistration : handleNext}
+        disabled={loading || Boolean(uploading)}
+      >
+        <span>{final ? (loading ? "Submitting..." : "Submit for review") : "Save & Continue"}</span>
+        <ArrowRight2 size={18} color="currentColor" />
+      </button>
+    </div>
+  );
+
+  const fileRow = (file: UploadedFile, onRemove: () => void, key?: string) => (
+    <div className={styles.cvFileItem} key={key}>
+      <div className={styles.cvFileLeft}>
+        <div>
+          <div className={styles.cvFileName}>{file.name}</div>
+          <div className={styles.cvFileMeta}>{formatSize(file.sizeBytes)} • Uploaded privately</div>
+        </div>
+      </div>
+      <button type="button" className={styles.wizardRemoveBtn} onClick={onRemove} aria-label={`Remove ${file.name}`}>
+        Remove
+      </button>
+    </div>
+  );
+
   return (
     <>
-      {/* Stepper Bar matching Figma Frames */}
-      <section className={styles.wizardStepperContainer}>
+      <section className={styles.wizardStepperContainer} aria-label="Registration steps">
         <div className={styles.wizardStepperInner}>
           {STEPS.map((step, idx) => {
             const isCompleted = currentStep > step.id;
             const isActive = currentStep === step.id;
             const isAccessible = step.id <= highestStep;
-
             return (
               <div key={step.id} style={{ display: "contents" }}>
-                <div
-                  className={styles.stepperItem}
-                  onClick={() => isAccessible && setCurrentStep(step.id)}
-                  role="button"
-                  tabIndex={0}
+                <button
+                  type="button"
+                  className={`${styles.stepperItem} ${styles.stepperButton}`}
+                  onClick={() => isAccessible && !uploading && setCurrentStep(step.id)}
+                  disabled={!isAccessible}
                   aria-current={isActive ? "step" : undefined}
                 >
-                  <div
+                  <span
                     className={`${styles.stepperNumber} ${
-                      isCompleted
-                        ? styles.stepperNumberCompleted
-                        : isActive
-                        ? styles.stepperNumberActive
-                        : styles.stepperNumberInactive
+                      isCompleted ? styles.stepperNumberCompleted : isActive ? styles.stepperNumberActive : styles.stepperNumberInactive
                     }`}
+                    aria-hidden="true"
                   >
                     {isCompleted ? "✓" : step.id}
-                  </div>
-                  <span
-                    className={`${styles.stepperLabel} ${
-                      isActive ? styles.stepperLabelActive : styles.stepperLabelInactive
-                    }`}
-                  >
+                  </span>
+                  <span className={`${styles.stepperLabel} ${isActive ? styles.stepperLabelActive : styles.stepperLabelInactive}`}>
                     {step.label}
                   </span>
-                </div>
-
+                </button>
                 {idx < STEPS.length - 1 ? (
                   <div
-                    className={`${styles.stepperLine} ${
-                      currentStep > step.id ? styles.stepperLineCompleted : styles.stepperLineInactive
-                    }`}
+                    className={`${styles.stepperLine} ${currentStep > step.id ? styles.stepperLineCompleted : styles.stepperLineInactive}`}
                   />
                 ) : null}
               </div>
@@ -391,75 +709,18 @@ export function DoctorRegistrationWizard() {
         </div>
       </section>
 
-      {/* Main Wizard Form Body */}
       <main className={styles.wizardPageWrapper}>
         <div className={styles.wizardContainer}>
-          {/* Header Block based on active step */}
           <div className={styles.wizardHeaderBlock}>
-            {currentStep === 1 && (
-              <>
-                <h1 className={styles.wizardTitle}>Personal Information</h1>
-                <p className={styles.wizardSubtitle}>
-                  Tell us about yourself to customize your clinical placement preferences
-                </p>
-              </>
-            )}
-            {currentStep === 2 && (
-              <>
-                <h1 className={styles.wizardTitle}>Professional Information</h1>
-                <p className={styles.wizardSubtitle}>
-                  Share your clinical expertise and target destinations
-                </p>
-              </>
-            )}
-            {currentStep === 3 && (
-              <>
-                <h1 className={styles.wizardTitle}>Education &amp; Qualifications</h1>
-                <p className={styles.wizardSubtitle}>
-                  Add your academic qualifications starting with your primary medical degree
-                </p>
-              </>
-            )}
-            {currentStep === 4 && (
-              <>
-                <h1 className={styles.wizardTitle}>Licenses &amp; Certifications</h1>
-                <p className={styles.wizardSubtitle}>
-                  Add active clinical practice licenses and registrations (SCFHS, DHCC, etc.)
-                </p>
-              </>
-            )}
-            {currentStep === 5 && (
-              <>
-                <h1 className={styles.wizardTitle}>Work Experience</h1>
-                <p className={styles.wizardSubtitle}>
-                  Add your professional history to showcase your clinical background
-                </p>
-              </>
-            )}
-            {currentStep === 6 && (
-              <>
-                <h1 className={styles.wizardTitle}>CV</h1>
-                <p className={styles.wizardSubtitle}>
-                  Upload your professional curriculum vitae to complete your application
-                </p>
-              </>
-            )}
+            <h1 className={styles.wizardTitle} ref={headingRef} tabIndex={-1}>
+              {titles[currentStep][0]}
+            </h1>
+            <p className={styles.wizardSubtitle}>{titles[currentStep][1]}</p>
           </div>
 
-          {/* Form Card */}
           <div className={styles.wizardCard}>
             {errorMessage ? (
-              <div
-                style={{
-                  backgroundColor: "#FEE2E2",
-                  color: "#991B1B",
-                  padding: "12px 16px",
-                  borderRadius: "12px",
-                  marginBottom: "20px",
-                  fontSize: "14px",
-                  fontWeight: 600,
-                }}
-              >
+              <div className={styles.wizardErrorBanner} role="alert">
                 {errorMessage}
               </div>
             ) : null}
@@ -467,671 +728,809 @@ export function DoctorRegistrationWizard() {
             {/* STEP 1: Personal Info */}
             {currentStep === 1 && (
               <div>
-                {/* Profile Photo Row */}
                 <div className={styles.photoUploadRow}>
-                  <input
-                    type="file"
-                    ref={photoInputRef}
-                    style={{ display: "none" }}
-                    accept="image/jpeg,image/png"
-                    onChange={handlePhotoUpload}
-                  />
-                  <div
+                  <input ref={photoInputRef} type="file" hidden accept="image/jpeg,image/png" onChange={onPhoto} />
+                  <button
+                    type="button"
                     className={styles.photoAvatarBox}
                     onClick={() => photoInputRef.current?.click()}
-                    title="Click to upload clinical portrait"
+                    aria-label="Upload profile photograph"
+                    disabled={uploading === "photo"}
                   >
                     {photoPreview ? (
-                      <img src={photoPreview} alt="Portrait" className={styles.photoAvatarImg} />
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img src={photoPreview} alt="Your profile photograph" className={styles.photoAvatarImg} />
                     ) : (
-                      <svg width="28" height="28" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-                        <path d="M9 22H15C20 22 22 20 22 15V9C22 4 20 2 15 2H9C4 2 2 4 2 9V15C2 20 4 22 9 22Z" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"/>
-                        <path d="M9 10C10.1046 10 11 9.10457 11 8C11 6.89543 10.1046 6 9 6C7.89543 6 7 6.89543 7 8C7 9.10457 7.89543 10 9 10Z" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"/>
-                        <path d="M2.67 18.95L7.6 15.64C8.39 15.11 9.53 15.17 10.24 15.78L10.57 16.07C11.35 16.74 12.61 16.74 13.39 16.07L17.55 12.5C18.33 11.83 19.59 11.83 20.37 12.5L22 13.9" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"/>
+                      <svg width="28" height="28" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                        <path d="M9 22H15C20 22 22 20 22 15V9C22 4 20 2 15 2H9C4 2 2 4 2 9V15C2 20 4 22 9 22Z" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+                        <path d="M9 10C10.1046 10 11 9.10457 11 8C11 6.89543 10.1046 6 9 6C7.89543 6 7 6.89543 7 8C7 9.10457 7.89543 10 9 10Z" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+                        <path d="M2.67 18.95L7.6 15.64C8.39 15.11 9.53 15.17 10.24 15.78L10.57 16.07C11.35 16.74 12.61 16.74 13.39 16.07L17.55 12.5C18.33 11.83 19.59 11.83 20.37 12.5L22 13.9" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
                       </svg>
                     )}
-                  </div>
+                  </button>
                   <div className={styles.photoUploadText}>
-                    <h3>Profile Photograph</h3>
+                    <h3>
+                      Profile Photograph <span className={styles.wizardHint}>(Optional)</span>
+                    </h3>
                     <p>
-                      {uploadingPhoto
+                      {uploading === "photo"
                         ? "Uploading photo..."
-                        : "Please upload a professional clinical portrait (JPG, PNG. Max 5MB)"}
+                        : "Please upload a professional portrait (JPG, PNG. Max 5MB). It stays private."}
                     </p>
+                    {photo ? (
+                      <button
+                        type="button"
+                        className={styles.wizardRemoveBtn}
+                        onClick={() => {
+                          setPhoto(null);
+                          setPhotoPreview(null);
+                        }}
+                      >
+                        Remove photo
+                      </button>
+                    ) : null}
                   </div>
                 </div>
 
-                <div className={styles.wizardFormGroup}>
-                  <label className={styles.wizardLabel}>Full Name (As shown in Passport)</label>
+                <Field id="reg-fullName" label="Full Name (As shown in Passport)" error={errors.fullName}>
                   <input
+                    id="reg-fullName"
                     type="text"
-                    className={styles.wizardInput}
+                    className={`${styles.wizardInput} ${inv("fullName")}`}
                     value={fullName}
                     onChange={(e) => setFullName(e.target.value)}
                     placeholder="Dr. Sarah Ahmed"
-                    required
+                    autoComplete="name"
+                    {...aria("fullName", "reg-fullName")}
                   />
-                </div>
+                </Field>
 
-                <div className={styles.wizardFormGroup}>
-                  <label className={styles.wizardLabel}>
-                    Email <span style={{ color: "#8E9BAA", fontWeight: 400 }}>(Optional)</span>
-                  </label>
+                <Field id="reg-email" label="Email" optional error={errors.email}>
                   <input
+                    id="reg-email"
                     type="email"
-                    className={styles.wizardInput}
+                    className={`${styles.wizardInput} ${inv("email")}`}
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
-                    placeholder="doctor.sarah@healtharabia.com"
+                    placeholder="name@example.com"
+                    autoComplete="email"
+                    {...aria("email", "reg-email")}
                   />
+                </Field>
+
+                <div className={`${styles.wizardFormGroup} ${styles.wizardTwoCol}`}>
+                  <Field id="reg-dob" label="Date of Birth" optional error={errors.dateOfBirth}>
+                    <input
+                      id="reg-dob"
+                      type="text"
+                      inputMode="numeric"
+                      className={`${styles.wizardInput} ${inv("dateOfBirth")}`}
+                      value={dateOfBirth}
+                      onChange={(e) => setDateOfBirth(e.target.value)}
+                      placeholder="DD / MM / YYYY"
+                      autoComplete="bday"
+                      {...aria("dateOfBirth", "reg-dob")}
+                    />
+                  </Field>
+                  <Field id="reg-gender" label="Gender" optional error={errors.gender}>
+                    <select id="reg-gender" className={styles.wizardSelect} value={gender} onChange={(e) => setGender(e.target.value)}>
+                      <option value="">Select</option>
+                      <option value="MALE">Male</option>
+                      <option value="FEMALE">Female</option>
+                    </select>
+                  </Field>
                 </div>
 
-                <div className={styles.wizardFormGroup}>
-                  <label className={styles.wizardLabel}>Date of Birth</label>
-                  <input
-                    type="text"
-                    className={styles.wizardInput}
-                    value={dateOfBirth}
-                    onChange={(e) => setDateOfBirth(e.target.value)}
-                    placeholder="DD / MM / YYYY"
-                  />
+                <div className={`${styles.wizardFormGroup} ${styles.wizardTwoCol}`}>
+                  <Field id="reg-nationality" label="Nationality" optional error={errors.nationality}>
+                    <select id="reg-nationality" className={styles.wizardSelect} value={nationality} onChange={(e) => setNationality(e.target.value)}>
+                      <option value="">Select a country</option>
+                      {(options?.worldCountries ?? []).map((c) => (
+                        <option key={c.value} value={c.value}>
+                          {c.label}
+                        </option>
+                      ))}
+                    </select>
+                  </Field>
+                  <Field id="reg-residence" label="Current Country of Residence" optional error={errors.residenceCountry}>
+                    <select id="reg-residence" className={styles.wizardSelect} value={residenceCountry} onChange={(e) => setResidenceCountry(e.target.value)}>
+                      <option value="">Select a country</option>
+                      {(options?.worldCountries ?? []).map((c) => (
+                        <option key={c.value} value={c.value}>
+                          {c.label}
+                        </option>
+                      ))}
+                    </select>
+                  </Field>
                 </div>
 
-                <div className={styles.wizardFormGroup}>
-                  <label className={styles.wizardLabel}>Current Country of Residence</label>
-                  <select
-                    className={styles.wizardSelect}
-                    value={residenceCountry}
-                    onChange={(e) => setResidenceCountry(e.target.value)}
-                  >
-                    <option value="United Kingdom">United Kingdom</option>
-                    <option value="Saudi Arabia">Saudi Arabia</option>
-                    <option value="United Arab Emirates">United Arab Emirates</option>
-                    <option value="Qatar">Qatar</option>
-                    <option value="Bahrain">Bahrain</option>
-                    <option value="Kuwait">Kuwait</option>
-                    <option value="Oman">Oman</option>
-                    <option value="Egypt">Egypt</option>
-                    <option value="Jordan">Jordan</option>
-                    <option value="India">India</option>
-                    <option value="Pakistan">Pakistan</option>
-                    <option value="Other">Other</option>
-                  </select>
-                </div>
-
-                <div className={styles.wizardFormGroup}>
-                  <label className={styles.wizardLabel}>Phone Number (Primary Login)</label>
+                <Field id="reg-phone" label="Phone Number (Primary Login)" error={errors.mobileE164}>
                   <div className={styles.wizardPhoneGroup}>
                     <select
                       className={`${styles.wizardSelect} ${styles.wizardPhoneCode}`}
                       value={phoneCode}
                       onChange={(e) => setPhoneCode(e.target.value)}
+                      aria-label="Country code"
                     >
-                      <option value="+44">+44 (UK)</option>
                       <option value="+966">+966 (KSA)</option>
                       <option value="+971">+971 (UAE)</option>
                       <option value="+974">+974 (QAT)</option>
                       <option value="+965">+965 (KWT)</option>
                       <option value="+968">+968 (OMN)</option>
                       <option value="+973">+973 (BHR)</option>
+                      <option value="+44">+44 (UK)</option>
                       <option value="+20">+20 (EGY)</option>
                     </select>
                     <input
+                      id="reg-phone"
                       type="tel"
-                      className={`${styles.wizardInput} ${styles.wizardPhoneInput}`}
+                      className={`${styles.wizardInput} ${styles.wizardPhoneInput} ${inv("mobileE164")}`}
                       value={phoneNumber}
                       onChange={(e) => setPhoneNumber(e.target.value)}
                       placeholder="7700 900077"
-                      required
+                      autoComplete="tel-national"
+                      {...aria("mobileE164", "reg-phone")}
                     />
                   </div>
-                </div>
+                </Field>
 
-                {/* Password Fields matching updated Figma */}
                 <div className={`${styles.wizardFormGroup} ${styles.wizardTwoCol}`}>
-                  <div>
-                    <label className={styles.wizardLabel}>Password</label>
+                  <Field id="reg-password" label="Password" error={errors.password}>
                     <div style={{ position: "relative" }}>
                       <input
+                        id="reg-password"
                         type={showPassword ? "text" : "password"}
-                        className={styles.wizardInput}
+                        className={`${styles.wizardInput} ${inv("password")}`}
                         value={password}
                         onChange={(e) => setPassword(e.target.value)}
-                        placeholder="••••••••••••"
-                        required
+                        placeholder="At least 8 characters"
+                        autoComplete="new-password"
+                        {...aria("password", "reg-password")}
                       />
                       <button
                         type="button"
+                        className={styles.wizardPasswordToggle}
                         onClick={() => setShowPassword(!showPassword)}
-                        style={{
-                          position: "absolute",
-                          right: "12px",
-                          top: "50%",
-                          transform: "translateY(-50%)",
-                          background: "none",
-                          border: "none",
-                          cursor: "pointer",
-                          color: "#8E9BAA",
-                        }}
+                        aria-label={showPassword ? "Hide password" : "Show password"}
                       >
-                        {showPassword ? <EyeSlash size={18} /> : <Eye size={18} />}
+                        {showPassword ? <EyeSlash color="currentColor" size={18} /> : <Eye color="currentColor" size={18} />}
                       </button>
                     </div>
-                  </div>
-
-                  <div>
-                    <label className={styles.wizardLabel}>Confirm Password</label>
+                  </Field>
+                  <Field id="reg-confirm" label="Confirm Password" error={errors.confirmPassword}>
                     <div style={{ position: "relative" }}>
                       <input
+                        id="reg-confirm"
                         type={showConfirmPassword ? "text" : "password"}
-                        className={styles.wizardInput}
+                        className={`${styles.wizardInput} ${inv("confirmPassword")}`}
                         value={confirmPassword}
                         onChange={(e) => setConfirmPassword(e.target.value)}
-                        placeholder="••••••••••••"
-                        required
+                        placeholder="Repeat your password"
+                        autoComplete="new-password"
+                        {...aria("confirmPassword", "reg-confirm")}
                       />
                       <button
                         type="button"
+                        className={styles.wizardPasswordToggle}
                         onClick={() => setShowConfirmPassword(!showConfirmPassword)}
-                        style={{
-                          position: "absolute",
-                          right: "12px",
-                          top: "50%",
-                          transform: "translateY(-50%)",
-                          background: "none",
-                          border: "none",
-                          cursor: "pointer",
-                          color: "#8E9BAA",
-                        }}
+                        aria-label={showConfirmPassword ? "Hide password" : "Show password"}
                       >
-                        {showConfirmPassword ? <EyeSlash size={18} /> : <Eye size={18} />}
+                        {showConfirmPassword ? <EyeSlash color="currentColor" size={18} /> : <Eye color="currentColor" size={18} />}
                       </button>
                     </div>
-                  </div>
+                  </Field>
                 </div>
 
-                <div className={styles.wizardActionsRow}>
-                  <button type="button" className={styles.wizardNextBtn} onClick={handleNext}>
-                    <span>Save &amp; Continue</span>
-                    <ArrowRight2 size={18} color="currentColor" />
-                  </button>
-                </div>
+                {stepActions()}
               </div>
             )}
 
             {/* STEP 2: Professional Info */}
             {currentStep === 2 && (
               <div>
-                <div className={styles.wizardFormGroup}>
-                  <label className={styles.wizardLabel}>Job Title</label>
+                {optionsState === "loading" ? <div className={styles.wizardLoadState}>Loading Healthcare Types and specialties...</div> : null}
+                {optionsState === "failed" ? (
+                  <div className={styles.wizardLoadState} role="alert">
+                    <span>We could not load the Healthcare Types. Please try again.</span>
+                    <button type="button" className={styles.wizardBackBtn} onClick={loadOptions}>
+                      Retry
+                    </button>
+                  </div>
+                ) : null}
+
+                <Field id="reg-type" label="Healthcare Type" error={errors.healthcareType}>
+                  <select
+                    id="reg-type"
+                    className={`${styles.wizardSelect} ${inv("healthcareType")}`}
+                    value={healthcareType}
+                    onChange={(e) => changeHealthcareType(e.target.value)}
+                    disabled={optionsState !== "ready"}
+                    {...aria("healthcareType", "reg-type")}
+                  >
+                    <option value="">Select your Healthcare Type</option>
+                    {options?.healthcareTypes.map((t) => (
+                      <option key={t.value} value={t.value}>
+                        {t.label}
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+
+                <Field id="reg-job" label="Job Title" optional>
                   <input
+                    id="reg-job"
                     type="text"
                     className={styles.wizardInput}
                     value={jobTitle}
                     onChange={(e) => setJobTitle(e.target.value)}
                     placeholder="Consultant Cardiologist"
                   />
-                </div>
+                </Field>
 
-                <div className={styles.wizardFormGroup}>
-                  <label className={styles.wizardLabel}>Medical Specialty</label>
-                  <select
-                    className={styles.wizardSelect}
-                    value={specialty}
-                    onChange={(e) => setSpecialty(e.target.value)}
-                  >
-                    <option value="Cardiology">Cardiology</option>
-                    <option value="Paediatrics & ICU">Paediatrics &amp; ICU</option>
-                    <option value="Radiology">Radiology</option>
-                    <option value="Internal Medicine">Internal Medicine</option>
-                    <option value="Surgery">Surgery</option>
-                    <option value="Anaesthetics">Anaesthetics</option>
-                  </select>
-                </div>
+                {!healthcareType ? (
+                  <Field id="reg-specialty" label={specialtyLabel} optional>
+                    <select id="reg-specialty" className={styles.wizardSelect} value="" disabled aria-describedby="reg-specialty-hint">
+                      <option value="">Select a specialty</option>
+                    </select>
+                    <p id="reg-specialty-hint" className={styles.wizardHint}>
+                      Choose your Healthcare Type first.
+                    </p>
+                  </Field>
+                ) : !hasTypeSpecialties ? (
+                  <p className={styles.wizardHint} role="note">
+                    No specialties are listed for this Healthcare Type yet.
+                  </p>
+                ) : (
+                  <Field id="reg-specialty" label={specialtyLabel} optional={!isDoctor} error={errors.primarySpecialty}>
+                    <select
+                      id="reg-specialty"
+                      className={`${styles.wizardSelect} ${inv("primarySpecialty")}`}
+                      value={specialty}
+                      onChange={(e) => setSpecialty(e.target.value)}
+                      disabled={optionsState !== "ready"}
+                      {...aria("primarySpecialty", "reg-specialty")}
+                    >
+                      <option value="">Select a specialty</option>
+                      {typeSpecialties.map((s) => (
+                        <option key={s.value} value={s.value}>
+                          {s.label}
+                        </option>
+                      ))}
+                    </select>
+                  </Field>
+                )}
 
-                <div className={styles.wizardFormGroup}>
-                  <label className={styles.wizardLabel}>About You</label>
+                {hasTypeSpecialties && typeSpecialties.length > 1 ? (
+                  <div className={styles.wizardFormGroup}>
+                    <span className={styles.wizardLabel} id="reg-extra-label">
+                      Additional Specialties <span className={styles.wizardHint}>(Optional)</span>
+                    </span>
+                    <div className={styles.countryPillsWrap} role="group" aria-labelledby="reg-extra-label">
+                      {typeSpecialties
+                        .filter((s) => s.value !== specialty)
+                        .map((s) => {
+                          const selected = additionalSpecialties.includes(s.value);
+                          return (
+                            <button
+                              key={s.value}
+                              type="button"
+                              aria-pressed={selected}
+                              className={`${styles.countryPill} ${selected ? styles.countryPillSelected : ""}`}
+                              onClick={() => toggleIn(additionalSpecialties, setAdditionalSpecialties, s.value)}
+                            >
+                              <span>{s.label}</span>
+                              {selected ? <span aria-hidden="true">✓</span> : null}
+                            </button>
+                          );
+                        })}
+                    </div>
+                  </div>
+                ) : null}
+
+                <Field id="reg-about" label="About You" optional>
                   <textarea
+                    id="reg-about"
                     className={styles.wizardTextarea}
                     value={about}
                     onChange={(e) => setAbout(e.target.value)}
-                    placeholder="Board-certified Consultant Cardiologist with over 8 years of specialized practice in clinical and interventional cardiology."
+                    placeholder="Summarize your professional background and areas of practice."
                   />
-                </div>
+                </Field>
 
                 <div className={`${styles.wizardFormGroup} ${styles.wizardTwoCol}`}>
-                  <div>
-                    <label className={styles.wizardLabel}>Years of Experience</label>
-                    <select
-                      className={styles.wizardSelect}
+                  <Field id="reg-years" label="Years of Experience" optional>
+                    <input
+                      id="reg-years"
+                      type="number"
+                      min={0}
+                      max={70}
+                      inputMode="numeric"
+                      className={styles.wizardInput}
                       value={yearsOfExperience}
                       onChange={(e) => setYearsOfExperience(e.target.value)}
-                    >
-                      <option value="1">1 year</option>
-                      <option value="2">2 years</option>
-                      <option value="3">3 years</option>
-                      <option value="5">5+ years</option>
-                      <option value="8">8+ years</option>
-                      <option value="10">10+ years</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label className={styles.wizardLabel}>Current Position</label>
+                      placeholder="3"
+                    />
+                  </Field>
+                  <Field id="reg-position" label="Current Position" optional>
                     <input
+                      id="reg-position"
                       type="text"
                       className={styles.wizardInput}
                       value={currentPosition}
                       onChange={(e) => setCurrentPosition(e.target.value)}
                       placeholder="Head of Department"
                     />
-                  </div>
+                  </Field>
                 </div>
 
                 <div className={styles.wizardFormGroup}>
-                  <label className={styles.wizardLabel}>
-                    Preferred Countries (GCC Destination Tags)
-                  </label>
-                  <div className={styles.countryPillsWrap}>
+                  <span className={styles.wizardLabel} id="reg-dest-label">
+                    Preferred Countries (GCC Destination Tags) <span className={styles.wizardHint}>(Optional)</span>
+                  </span>
+                  <div className={styles.countryPillsWrap} role="group" aria-labelledby="reg-dest-label">
                     {GCC_COUNTRIES.map((country) => {
-                      const isSelected = preferredCountries.includes(country);
+                      const selected = preferredCountries.includes(country);
                       return (
                         <button
                           key={country}
                           type="button"
-                          className={`${styles.countryPill} ${
-                            isSelected ? styles.countryPillSelected : ""
-                          }`}
-                          onClick={() => toggleCountryTag(country)}
+                          aria-pressed={selected}
+                          className={`${styles.countryPill} ${selected ? styles.countryPillSelected : ""}`}
+                          onClick={() => toggleIn(preferredCountries, setPreferredCountries, country)}
                         >
                           <span>{country}</span>
-                          {isSelected ? <span>✓</span> : null}
+                          {selected ? <span aria-hidden="true">✓</span> : null}
                         </button>
                       );
                     })}
                   </div>
                 </div>
 
-                <div className={styles.wizardActionsRow}>
-                  <button type="button" className={styles.wizardBackBtn} onClick={handleBack}>
-                    Back
-                  </button>
-                  <button type="button" className={styles.wizardNextBtn} onClick={handleNext}>
-                    <span>Save &amp; Continue</span>
-                    <ArrowRight2 size={18} color="currentColor" />
-                  </button>
-                </div>
+                {stepActions()}
               </div>
             )}
 
             {/* STEP 3: Education & Qualifications */}
             {currentStep === 3 && (
               <div>
-                {/* Saved Education Items */}
                 {educations.map((edu, idx) => (
-                  <div key={idx} className={styles.educationItemCard}>
+                  <div key={`${edu.degree}-${idx}`} className={styles.educationItemCard}>
                     <div>
                       <div className={styles.educationItemDegree}>{edu.degree}</div>
                       <div className={styles.educationItemSchool}>
                         {edu.institution} {edu.graduationYear ? `- Graduated: ${edu.graduationYear}` : ""}
                       </div>
                     </div>
-                    {edu.isPrimary ? (
-                      <span className={styles.primaryDegreeBadge}>Primary Degree</span>
-                    ) : null}
+                    <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                      {idx === 0 ? <span className={styles.primaryDegreeBadge}>Primary Degree</span> : null}
+                      <button
+                        type="button"
+                        className={styles.wizardRemoveBtn}
+                        onClick={() => setEducations(educations.filter((_, i) => i !== idx))}
+                        aria-label={`Remove ${edu.degree}`}
+                      >
+                        Remove
+                      </button>
+                    </div>
                   </div>
                 ))}
 
-                <div className={styles.wizardFormGroup}>
-                  <label className={styles.wizardLabel}>Degree / Qualification</label>
-                  <select
-                    className={styles.wizardSelect}
+                {errors.educations ? (
+                  <div className={styles.wizardFieldError} role="alert" style={{ marginBottom: 12 }}>
+                    {errors.educations}
+                  </div>
+                ) : null}
+
+                <Field id="reg-degree" label="Degree / Qualification">
+                  <input
+                    id="reg-degree"
+                    type="text"
+                    className={styles.wizardInput}
                     value={newDegree}
                     onChange={(e) => setNewDegree(e.target.value)}
-                  >
-                    <option value="MD / PhD / Fellowship">MD / PhD / Fellowship</option>
-                    <option value="MBBS — Bachelor of Medicine">MBBS — Bachelor of Medicine</option>
-                    <option value="Master of Science (MSc)">Master of Science (MSc)</option>
-                    <option value="Board Certification">Board Certification</option>
-                    <option value="Diploma of Specialization">Diploma of Specialization</option>
-                  </select>
-                </div>
-
-                <div className={styles.wizardFormGroup}>
-                  <label className={styles.wizardLabel}>University / Medical School</label>
+                    placeholder="e.g. Bachelor of Medicine (MBBS)"
+                  />
+                </Field>
+                <Field id="reg-school" label="University / Institution">
                   <input
+                    id="reg-school"
                     type="text"
                     className={styles.wizardInput}
                     value={newSchool}
                     onChange={(e) => setNewSchool(e.target.value)}
-                    placeholder="e.g. Royal College of Physicians"
+                    placeholder="e.g. University of London"
                   />
-                </div>
-
-                <div className={styles.wizardFormGroup}>
-                  <label className={styles.wizardLabel}>Graduation Year</label>
-                  <select
-                    className={styles.wizardSelect}
+                </Field>
+                <Field id="reg-gradyear" label="Graduation Year" optional>
+                  <input
+                    id="reg-gradyear"
+                    type="number"
+                    inputMode="numeric"
+                    className={styles.wizardInput}
                     value={newGradYear}
                     onChange={(e) => setNewGradYear(e.target.value)}
-                  >
-                    {Array.from({ length: 40 }, (_, i) => 2026 - i).map((yr) => (
-                      <option key={yr} value={yr}>
-                        {yr}
-                      </option>
-                    ))}
-                  </select>
-                </div>
+                    placeholder="2018"
+                  />
+                </Field>
 
                 <button
                   type="button"
                   className={styles.addLinkBtn}
                   onClick={() => {
-                    if (newDegree && newSchool) {
-                      setEducations([
-                        ...educations,
-                        {
-                          degree: newDegree,
-                          institution: newSchool,
-                          graduationYear: parseInt(newGradYear, 10),
-                          isPrimary: false,
-                        },
-                      ]);
-                      setNewSchool("");
-                    }
+                    const r = commitList(educations, draftEducation(), setEducations, clearEducationDraft);
+                    setErrors(r.error ? { educations: r.error } : {});
                   }}
                 >
                   + Add Another Degree or Qualification
                 </button>
 
-                <div className={styles.wizardActionsRow}>
-                  <button type="button" className={styles.wizardBackBtn} onClick={handleBack}>
-                    Back
-                  </button>
-                  <button type="button" className={styles.wizardNextBtn} onClick={handleNext}>
-                    <span>Save &amp; Continue</span>
-                    <ArrowRight2 size={18} color="currentColor" />
-                  </button>
-                </div>
+                {stepActions()}
               </div>
             )}
 
             {/* STEP 4: Licenses & Certifications */}
             {currentStep === 4 && (
               <div>
-                <div className={styles.wizardFormGroup}>
-                  <label className={styles.wizardLabel}>License Type</label>
-                  <select
-                    className={styles.wizardSelect}
+                {licenses.map((lic, idx) => (
+                  <div key={`${lic.registrationNumber}-${idx}`} className={styles.educationItemCard}>
+                    <div>
+                      <div className={styles.educationItemDegree}>{lic.licenseType}</div>
+                      <div className={styles.educationItemSchool}>
+                        {lic.registrationNumber} • {lic.issuingAuthority}
+                        {lic.expiryDate ? ` • Expires ${lic.expiryDate}` : ""}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      className={styles.wizardRemoveBtn}
+                      onClick={() => setLicenses(licenses.filter((_, i) => i !== idx))}
+                      aria-label={`Remove ${lic.licenseType}`}
+                    >
+                      Remove
+                    </button>
+                  </div>
+                ))}
+
+                {errors.licenses ? (
+                  <div className={styles.wizardFieldError} role="alert" style={{ marginBottom: 12 }}>
+                    {errors.licenses}
+                  </div>
+                ) : null}
+
+                <Field id="reg-lictype" label="License Type" optional>
+                  <input
+                    id="reg-lictype"
+                    type="text"
+                    className={styles.wizardInput}
                     value={newLicType}
                     onChange={(e) => setNewLicType(e.target.value)}
-                  >
-                    <option value="Saudi Commission for Health Specialties (SCFHS)">
-                      Saudi Commission for Health Specialties (SCFHS)
-                    </option>
-                    <option value="Dubai Health Authority (DHA)">
-                      Dubai Health Authority (DHA)
-                    </option>
-                    <option value="Department of Health Abu Dhabi (DOH)">
-                      Department of Health Abu Dhabi (DOH)
-                    </option>
-                    <option value="General Medical Council (GMC)">
-                      General Medical Council (GMC)
-                    </option>
-                    <option value="Other National License">Other National Medical Council</option>
-                  </select>
-                </div>
-
-                <div className={styles.wizardFormGroup}>
-                  <label className={styles.wizardLabel}>License / Registration Number</label>
+                    placeholder="e.g. Saudi Commission for Health Specialties (SCFHS)"
+                  />
+                </Field>
+                <Field id="reg-licnum" label="License / Registration Number" optional>
                   <input
+                    id="reg-licnum"
                     type="text"
                     className={styles.wizardInput}
                     value={newLicNumber}
                     onChange={(e) => setNewLicNumber(e.target.value)}
                     placeholder="REG-2026-9938210"
                   />
-                </div>
-
+                </Field>
                 <div className={`${styles.wizardFormGroup} ${styles.wizardTwoCol}`}>
-                  <div>
-                    <label className={styles.wizardLabel}>Issuing Authority</label>
+                  <Field id="reg-licauth" label="Issuing Authority" optional>
                     <input
+                      id="reg-licauth"
                       type="text"
                       className={styles.wizardInput}
                       value={newLicAuthority}
                       onChange={(e) => setNewLicAuthority(e.target.value)}
                       placeholder="SCFHS Riyadh"
                     />
-                  </div>
-                  <div>
-                    <label className={styles.wizardLabel}>Expiry Date</label>
+                  </Field>
+                  <Field id="reg-licexp" label="Expiry Date" optional>
                     <input
+                      id="reg-licexp"
                       type="text"
+                      inputMode="numeric"
                       className={styles.wizardInput}
                       value={newLicExpiry}
                       onChange={(e) => setNewLicExpiry(e.target.value)}
                       placeholder="DD / MM / YYYY"
                     />
-                  </div>
+                  </Field>
                 </div>
 
                 <button
                   type="button"
                   className={styles.addLinkBtn}
                   onClick={() => {
-                    if (newLicNumber && newLicAuthority) {
-                      setLicenses([
-                        ...licenses,
-                        {
-                          licenseType: newLicType,
-                          registrationNumber: newLicNumber,
-                          issuingAuthority: newLicAuthority,
-                          expiryDate: newLicExpiry,
-                        },
-                      ]);
-                      setNewLicNumber("");
-                    }
+                    const r = commitList(licenses, draftLicense(), setLicenses, clearLicenseDraft);
+                    setErrors(r.error ? { licenses: r.error } : {});
                   }}
                 >
                   + Add Another License or Certification
                 </button>
 
-                <div className={styles.wizardActionsRow}>
-                  <button type="button" className={styles.wizardBackBtn} onClick={handleBack}>
-                    Back
-                  </button>
-                  <button type="button" className={styles.wizardNextBtn} onClick={handleNext}>
-                    <span>Save &amp; Continue</span>
-                    <ArrowRight2 size={18} color="currentColor" />
-                  </button>
-                </div>
+                {stepActions()}
               </div>
             )}
 
             {/* STEP 5: Work Experience */}
             {currentStep === 5 && (
               <div>
-                <div className={styles.wizardFormGroup}>
-                  <label className={styles.wizardLabel}>Hospital / Organization</label>
+                {experiences.map((exp, idx) => (
+                  <div key={`${exp.organization}-${idx}`} className={styles.educationItemCard}>
+                    <div>
+                      <div className={styles.educationItemDegree}>{exp.position}</div>
+                      <div className={styles.educationItemSchool}>
+                        {exp.organization} • {exp.startDate} – {exp.endDate || "Present"}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      className={styles.wizardRemoveBtn}
+                      onClick={() => setExperiences(experiences.filter((_, i) => i !== idx))}
+                      aria-label={`Remove ${exp.position} at ${exp.organization}`}
+                    >
+                      Remove
+                    </button>
+                  </div>
+                ))}
+
+                {errors.experiences ? (
+                  <div className={styles.wizardFieldError} role="alert" style={{ marginBottom: 12 }}>
+                    {errors.experiences}
+                  </div>
+                ) : null}
+
+                <Field id="reg-org" label="Hospital / Organization" optional>
                   <input
+                    id="reg-org"
                     type="text"
                     className={styles.wizardInput}
                     value={newOrg}
                     onChange={(e) => setNewOrg(e.target.value)}
-                    placeholder="Saudi Commission for Health Specialties (SCFHS)"
+                    placeholder="e.g. King Faisal Specialist Hospital"
                   />
-                </div>
-
-                <div className={styles.wizardFormGroup}>
-                  <label className={styles.wizardLabel}>Position / Title</label>
+                </Field>
+                <Field id="reg-pos" label="Position / Title" optional>
                   <input
+                    id="reg-pos"
                     type="text"
                     className={styles.wizardInput}
                     value={newPos}
                     onChange={(e) => setNewPos(e.target.value)}
                     placeholder="e.g. Consultant Cardiologist"
                   />
-                </div>
-
+                </Field>
                 <div className={`${styles.wizardFormGroup} ${styles.wizardTwoCol}`}>
-                  <div>
-                    <label className={styles.wizardLabel}>Start Date</label>
+                  <Field id="reg-start" label="Start Date" optional>
                     <input
+                      id="reg-start"
                       type="text"
+                      inputMode="numeric"
                       className={styles.wizardInput}
                       value={newStartDate}
                       onChange={(e) => setNewStartDate(e.target.value)}
                       placeholder="DD / MM / YYYY"
                     />
-                  </div>
-                  <div>
-                    <label className={styles.wizardLabel}>End Date</label>
+                  </Field>
+                  <Field id="reg-end" label="End Date" optional>
                     <input
+                      id="reg-end"
                       type="text"
+                      inputMode="numeric"
                       className={styles.wizardInput}
                       value={newEndDate}
                       onChange={(e) => setNewEndDate(e.target.value)}
-                      placeholder="DD / MM / YYYY"
+                      placeholder="DD / MM / YYYY (leave empty if current)"
                     />
-                  </div>
+                  </Field>
                 </div>
-
-                <div className={styles.wizardFormGroup}>
-                  <label className={styles.wizardLabel}>Key Responsibilities</label>
+                <Field id="reg-resp" label="Key Responsibilities" optional>
                   <textarea
+                    id="reg-resp"
                     className={styles.wizardTextarea}
                     value={newResp}
                     onChange={(e) => setNewResp(e.target.value)}
-                    placeholder="Describe your clinical duties, procedures performed, and key achievements..."
+                    placeholder="Describe your duties and key achievements..."
                   />
-                </div>
+                </Field>
 
                 <button
                   type="button"
                   className={styles.addLinkBtn}
                   onClick={() => {
-                    if (newOrg && newPos) {
-                      setExperiences([
-                        ...experiences,
-                        {
-                          organization: newOrg,
-                          position: newPos,
-                          startDate: newStartDate,
-                          endDate: newEndDate,
-                          responsibilities: newResp,
-                        },
-                      ]);
-                      setNewOrg("");
-                    }
+                    const r = commitList(experiences, draftExperience(), setExperiences, clearExperienceDraft);
+                    setErrors(r.error ? { experiences: r.error } : {});
                   }}
                 >
                   + Add Another Experience
                 </button>
 
-                <div className={styles.wizardActionsRow}>
-                  <button type="button" className={styles.wizardBackBtn} onClick={handleBack}>
-                    Back
-                  </button>
-                  <button type="button" className={styles.wizardNextBtn} onClick={handleNext}>
-                    <span>Save &amp; Continue</span>
-                    <ArrowRight2 size={18} color="currentColor" />
-                  </button>
-                </div>
+                {stepActions()}
               </div>
             )}
 
-            {/* STEP 6: CV Upload */}
+            {/* STEP 6: Certificates and DataFlow (not in Figma) */}
             {currentStep === 6 && (
               <div>
-                <input
-                  type="file"
-                  ref={cvInputRef}
-                  style={{ display: "none" }}
-                  accept=".pdf,.doc,.docx"
-                  onChange={handleCvUpload}
-                />
+                <h2 className={styles.wizardSectionTitle} style={{ marginTop: 0 }}>
+                  Certificates
+                </h2>
+                <p className={styles.wizardHelp}>Certificate files are private. Only you and the platform review team can open them.</p>
 
-                <div
-                  className={styles.cvDropArea}
-                  onClick={() => cvInputRef.current?.click()}
-                  role="button"
-                  tabIndex={0}
-                >
-                  <div className={styles.cvDropIcon}>
-                    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-                      <path d="M9 17V11L7 13" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"/>
-                      <path d="M9 11L11 13" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"/>
-                      <path d="M22 10V15C22 20 20 22 15 22H9C4 22 2 20 2 15V9C2 4 4 2 9 2H14" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"/>
-                      <path d="M22 10H18C15 10 14 9 14 6V2L22 10Z" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"/>
-                    </svg>
-                  </div>
-                  <div className={styles.cvDropTitle}>
-                    {uploadingCv ? "Uploading CV..." : "Drag & drop your CV here or click to browse"}
-                  </div>
-                  <div className={styles.cvDropSubtitle}>Supported formats: PDF, DOC, DOCX (Max 10MB)</div>
-                </div>
-
-                {cvFileName ? (
-                  <div className={styles.cvFileItem}>
-                    <div className={styles.cvFileLeft}>
-                      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-                        <path d="M9 11V17L11 15" stroke="#1B8A8A" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"/>
-                        <path d="M9 22H15C20 22 22 20 22 15V9C22 4 20 2 15 2H9C4 2 2 4 2 9V15C2 20 4 22 9 22Z" stroke="#1B8A8A" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"/>
-                      </svg>
-                      <div>
-                        <div className={styles.cvFileName}>{cvFileName}</div>
-                        <div className={styles.cvFileMeta}>{cvFileSize}</div>
+                {certificates.map((cert, idx) => (
+                  <div key={cert.file.id} className={styles.educationItemCard} style={{ marginTop: 16 }}>
+                    <div>
+                      <div className={styles.educationItemDegree}>{cert.title}</div>
+                      <div className={styles.educationItemSchool}>
+                        {cert.issuer ? `${cert.issuer} • ` : ""}
+                        {cert.file.name} ({formatSize(cert.file.sizeBytes)})
                       </div>
                     </div>
                     <button
                       type="button"
-                      className={styles.cvFileRemoveBtn}
-                      onClick={() => {
-                        setCvAssetId(null);
-                        setCvFileName(null);
-                        setCvFileSize(null);
-                      }}
+                      className={styles.wizardRemoveBtn}
+                      onClick={() => setCertificates(certificates.filter((_, i) => i !== idx))}
+                      aria-label={`Remove certificate ${cert.title}`}
                     >
                       Remove
                     </button>
                   </div>
+                ))}
+
+                {errors.certificates ? (
+                  <div className={styles.wizardFieldError} role="alert" style={{ margin: "12px 0" }}>
+                    {errors.certificates}
+                  </div>
                 ) : null}
 
-                <div className={styles.wizardActionsRow}>
-                  <button type="button" className={styles.wizardBackBtn} onClick={handleBack}>
-                    Back
-                  </button>
-                  <button
-                    type="button"
-                    className={styles.wizardNextBtn}
-                    onClick={handleSubmitRegistration}
-                    disabled={loading}
-                  >
-                    <span>{loading ? "Submitting..." : "Explore Available Jobs"}</span>
-                    <ArrowRight2 size={18} color="currentColor" />
-                  </button>
+                <div style={{ marginTop: 16 }}>
+                  <Field id="reg-certtitle" label="Certificate Title" optional>
+                    <input
+                      id="reg-certtitle"
+                      type="text"
+                      className={styles.wizardInput}
+                      value={certTitle}
+                      onChange={(e) => setCertTitle(e.target.value)}
+                      placeholder="e.g. Basic Life Support"
+                    />
+                  </Field>
+                  <Field id="reg-certissuer" label="Issued By" optional>
+                    <input
+                      id="reg-certissuer"
+                      type="text"
+                      className={styles.wizardInput}
+                      value={certIssuer}
+                      onChange={(e) => setCertIssuer(e.target.value)}
+                      placeholder="Issuing organization"
+                    />
+                  </Field>
+                  <div className={`${styles.wizardFormGroup} ${styles.wizardTwoCol}`}>
+                    <Field id="reg-certissue" label="Issue Date" optional>
+                      <input
+                        id="reg-certissue"
+                        type="text"
+                        inputMode="numeric"
+                        className={styles.wizardInput}
+                        value={certIssueDate}
+                        onChange={(e) => setCertIssueDate(e.target.value)}
+                        placeholder="DD / MM / YYYY"
+                      />
+                    </Field>
+                    <Field id="reg-certexp" label="Expiry Date" optional>
+                      <input
+                        id="reg-certexp"
+                        type="text"
+                        inputMode="numeric"
+                        className={styles.wizardInput}
+                        value={certExpiryDate}
+                        onChange={(e) => setCertExpiryDate(e.target.value)}
+                        placeholder="DD / MM / YYYY"
+                      />
+                    </Field>
+                  </div>
+
+                  <input ref={certInputRef} type="file" hidden accept=".pdf,.doc,.docx,image/jpeg,image/png" onChange={onCertFile} />
+                  {certFile ? (
+                    fileRow(certFile, () => setCertFile(null))
+                  ) : (
+                    <button type="button" className={styles.wizardFileButton} onClick={() => certInputRef.current?.click()} disabled={uploading === "certificate"}>
+                      {uploading === "certificate" ? "Uploading..." : "Upload certificate file (PDF, DOC, DOCX, JPG, PNG. Max 5MB)"}
+                    </button>
+                  )}
                 </div>
+
+                <button
+                  type="button"
+                  className={styles.addLinkBtn}
+                  style={{ marginTop: 16 }}
+                  onClick={() => {
+                    const r = commitList(certificates, draftCertificate(), setCertificates, clearCertificateDraft);
+                    setErrors(r.error ? { certificates: r.error } : {});
+                  }}
+                >
+                  + Add Another Certificate
+                </button>
+
+                <h2 className={styles.wizardSectionTitle}>DataFlow</h2>
+                <Field id="reg-dataflow" label="DataFlow Status" error={errors.dataflowStatus}>
+                  <select id="reg-dataflow" className={styles.wizardSelect} value={dataflowStatus} onChange={(e) => setDataflowStatus(e.target.value)}>
+                    {(options?.dataflowStatuses ?? [
+                      { value: "NOT_STARTED", label: "Not started" },
+                      { value: "IN_PROGRESS", label: "In progress" },
+                      { value: "COMPLETED", label: "Completed" },
+                    ]).map((s) => (
+                      <option key={s.value} value={s.value}>
+                        {s.label}
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+                <p className={styles.wizardHelp}>You can attach your DataFlow report or certificate (optional, up to 5 files). It stays private.</p>
+                {dataflowDocs.map((doc) => fileRow(doc, () => setDataflowDocs(dataflowDocs.filter((d) => d.id !== doc.id)), doc.id))}
+                <input ref={dataflowInputRef} type="file" hidden accept=".pdf,.doc,.docx,image/jpeg,image/png" onChange={onDataflowFile} />
+                <button
+                  type="button"
+                  className={styles.wizardFileButton}
+                  style={{ marginTop: 12 }}
+                  onClick={() => dataflowInputRef.current?.click()}
+                  disabled={uploading === "dataflow" || dataflowDocs.length >= 5}
+                >
+                  {uploading === "dataflow" ? "Uploading..." : "Upload DataFlow document"}
+                </button>
+
+                {stepActions()}
+              </div>
+            )}
+
+            {/* STEP 7: CV Upload */}
+            {currentStep === 7 && (
+              <div>
+                <input ref={cvInputRef} type="file" hidden accept=".pdf,.doc,.docx" onChange={onCv} />
+                <button type="button" className={styles.cvDropArea} onClick={() => cvInputRef.current?.click()} style={{ width: "100%" }} disabled={uploading === "cv"}>
+                  <span className={styles.cvDropIcon}>
+                    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                      <path d="M9 17V11L7 13" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+                      <path d="M9 11L11 13" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+                      <path d="M22 10V15C22 20 20 22 15 22H9C4 22 2 20 2 15V9C2 4 4 2 9 2H14" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+                      <path d="M22 10H18C15 10 14 9 14 6V2L22 10Z" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+                    </svg>
+                  </span>
+                  <span className={styles.cvDropTitle} style={{ display: "block" }}>
+                    {uploading === "cv" ? "Uploading CV..." : "Click to browse for your CV"}
+                  </span>
+                  <span className={styles.cvDropSubtitle} style={{ display: "block" }}>
+                    Supported formats: PDF, DOC, DOCX (Max 10MB). Your CV is optional and stays private.
+                  </span>
+                </button>
+
+                {cv ? fileRow(cv, () => setCv(null)) : null}
+
+                {stepActions(true)}
               </div>
             )}
           </div>
         </div>
       </main>
 
-      {/* Completion Modal matching Figma Frame 473:2723 */}
       {showSuccessModal ? (
-        <div className={styles.modalOverlay}>
+        <div className={styles.modalOverlay} role="dialog" aria-modal="true" aria-labelledby="reg-success-title">
           <div className={styles.modalCard}>
             <div className={styles.modalIconCircle}>
-              <svg width="32" height="32" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-                <path d="M22 12C22 17.52 17.52 22 12 22C6.48 22 2 17.52 2 12C2 6.48 6.48 2 12 2C17.52 2 22 6.48 22 12Z" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/>
-                <path d="M12 6V12L15 15" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/>
+              <svg width="32" height="32" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <path d="M22 12C22 17.52 17.52 22 12 22C6.48 22 2 17.52 2 12C2 6.48 6.48 2 12 2C17.52 2 22 6.48 22 12Z" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+                <path d="M12 6V12L15 15" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
               </svg>
             </div>
-            <h2 className={styles.modalHeading}>Your Profile Is Under Review</h2>
+            <h2 className={styles.modalHeading} id="reg-success-title">
+              Your Profile Is Pending Review
+            </h2>
             <p className={styles.modalBodyText}>
-              Thank you for submitting your information. Our recruitment division is carefully reviewing
-              your profile and credentials before activating your account. You&apos;ll receive an email
-              notification once your account has been approved.
+              Thank you for registering{typeLabel ? ` as ${typeLabel}` : ""}. Our team is reviewing your profile and documents before activating your
+              account. You will be able to sign in and apply for jobs once it has been approved.
             </p>
             <Link href="/login/doctor" className={styles.modalActionBtn} style={{ display: "block", textDecoration: "none" }}>
               Got It

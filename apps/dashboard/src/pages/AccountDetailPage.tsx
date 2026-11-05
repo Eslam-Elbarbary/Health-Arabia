@@ -1,7 +1,9 @@
 import { useState, useEffect } from "react";
 import type { AccountDetail } from "../types";
+import { DATAFLOW_LABELS } from "../types";
 import { getAccountDetail, approveAccount, rejectAccount, suspendAccount, unsuspendAccount, getFileDownloadUrl, setFacilityPublicListing } from "../api";
 import { useRouter } from "../router";
+import { HospitalPlanCard } from "../components/HospitalPlanCard";
 
 interface AccountDetailPageProps {
   accountId: string;
@@ -9,7 +11,7 @@ interface AccountDetailPageProps {
 }
 
 export function AccountDetailPage({ accountId, onActionComplete }: AccountDetailPageProps) {
-  const { navigate } = useRouter();
+  const { navigate, path } = useRouter();
 
   const [account, setAccount] = useState<AccountDetail | null>(null);
   const [loading, setLoading] = useState(true);
@@ -54,6 +56,18 @@ export function AccountDetailPage({ accountId, onActionComplete }: AccountDetail
   useEffect(() => {
     fetchDetail();
   }, [accountId]);
+
+  // Healthcare professionals are reviewed in their own queue; hospitals stay under /accounts
+  useEffect(() => {
+    if (!account) return;
+    if (account.role === "DOCTOR" && path === "/accounts/:id") {
+      navigate(`/healthcare-registrations/${account.id}`, { replace: true });
+    } else if (account.role === "FACILITY" && path === "/healthcare-registrations/:id") {
+      navigate(`/accounts/${account.id}`, { replace: true });
+    }
+  }, [account, path, navigate]);
+
+  const queuePath = path === "/healthcare-registrations/:id" || account?.role === "DOCTOR" ? "/healthcare-registrations" : "/accounts";
 
   const handleApprove = async () => {
     if (!account) return;
@@ -217,7 +231,7 @@ export function AccountDetailPage({ accountId, onActionComplete }: AccountDetail
         <button
           type="button"
           className="backToQueueLink"
-          onClick={() => navigate("/accounts")}
+          onClick={() => navigate(queuePath)}
         >
           ← Return to Review Queue
         </button>
@@ -236,7 +250,7 @@ export function AccountDetailPage({ accountId, onActionComplete }: AccountDetail
             <button type="button" className="retryButton" onClick={fetchDetail}>
               Try Again
             </button>
-            <button type="button" className="secondaryButton" onClick={() => navigate("/accounts")}>
+            <button type="button" className="secondaryButton" onClick={() => navigate(queuePath)}>
               Back to Queue
             </button>
           </div>
@@ -258,7 +272,7 @@ export function AccountDetailPage({ accountId, onActionComplete }: AccountDetail
         <button
           type="button"
           className="backToQueueLink"
-          onClick={() => navigate("/accounts")}
+          onClick={() => navigate(queuePath)}
         >
           <svg
             width="16"
@@ -273,7 +287,7 @@ export function AccountDetailPage({ accountId, onActionComplete }: AccountDetail
             <line x1="19" y1="12" x2="5" y2="12" />
             <polyline points="12 19 5 12 12 5" />
           </svg>
-          <span>Back to Review Queue</span>
+          <span>{queuePath === "/healthcare-registrations" ? "Back to Healthcare registrations" : "Back to Hospital registrations"}</span>
         </button>
       </div>
 
@@ -308,11 +322,14 @@ export function AccountDetailPage({ accountId, onActionComplete }: AccountDetail
         <div className="detailHeaderInfo">
           <div className="detailBadgeRow">
             <span className={`roleBadge roleBadge-${account.role.toLowerCase()}`}>
-              {account.role === "DOCTOR" ? "Doctor Candidate" : "Healthcare Facility"}
+              {account.role === "DOCTOR" ? account.doctorProfile?.healthcareType?.name ?? "Healthcare professional" : "Healthcare Facility"}
             </span>
 
-            <span className={`statusPill statusPill-${account.status.toLowerCase()}`}>
-              {account.status.replace("_", " ")}
+            <span
+              className={`statusPill statusPill-${account.status.toLowerCase()}`}
+              title="Account registration status. Independent of any job application status."
+            >
+              Registration: {account.status.replace("_", " ")}
             </span>
           </div>
 
@@ -324,6 +341,10 @@ export function AccountDetailPage({ accountId, onActionComplete }: AccountDetail
               account.email ||
               "Unnamed Account"}
           </h1>
+
+          <p className="fieldDescription" style={{ margin: "4px 0 8px" }}>
+            Registration status covers the account only. It is separate from job application status.
+          </p>
 
           <div className="detailAccountMetaRow">
             <span className="metaItem">
@@ -754,6 +775,9 @@ export function AccountDetailPage({ accountId, onActionComplete }: AccountDetail
                 </div>
               </div>
 
+              {/* Hospital plan: current plan, pending request, history, and Admin actions */}
+              <HospitalPlanCard account={account} onChanged={fetchDetail} onNotify={onActionComplete} />
+
               {/* Public Hospitals Directory listing (platform-controlled) */}
               <div className="contentCard">
                 <div className="cardHeader">
@@ -910,6 +934,34 @@ export function AccountDetailPage({ accountId, onActionComplete }: AccountDetail
                   </div>
 
                   <div className="profileField">
+                    <span className="fieldLabel">Healthcare Type</span>
+                    <span className="fieldValue highlightValue">{account.doctorProfile?.healthcareType?.name || "Not set"}</span>
+                  </div>
+
+                  <div className="profileField">
+                    <span className="fieldLabel">Additional Specialties</span>
+                    <span className="fieldValue">
+                      {account.doctorProfile?.additionalSpecialties?.length
+                        ? account.doctorProfile.additionalSpecialties.join(", ")
+                        : "—"}
+                    </span>
+                  </div>
+
+                  <div className="profileField">
+                    <span className="fieldLabel">DataFlow Status</span>
+                    <span className="fieldValue">
+                      {account.doctorProfile?.dataflowStatus ? DATAFLOW_LABELS[account.doctorProfile.dataflowStatus] : "—"}
+                    </span>
+                  </div>
+
+                  <div className="profileField">
+                    <span className="fieldLabel">Preferred Countries</span>
+                    <span className="fieldValue">
+                      {account.doctorProfile?.preferredCountries?.length ? account.doctorProfile.preferredCountries.join(", ") : "—"}
+                    </span>
+                  </div>
+
+                  <div className="profileField">
                     <span className="fieldLabel">Professional Job Title</span>
                     <span className="fieldValue">{account.doctorProfile?.jobTitle || "Physician"}</span>
                   </div>
@@ -958,9 +1010,12 @@ export function AccountDetailPage({ accountId, onActionComplete }: AccountDetail
               {/* Private Documents Card (CV & Photo) */}
               <div className="contentCard">
                 <div className="cardHeader">
-                  <h2 className="cardTitle">Confidential Documents & Credentials</h2>
+                  <h2 className="cardTitle">Private documents</h2>
                   <span className="cardPill">Private Authorization</span>
                 </div>
+                <p className="fieldDescription" style={{ margin: "0 0 12px" }}>
+                  Opening a document is recorded in this account&apos;s audit history. Only the owner and platform admins can open these files.
+                </p>
 
                 <div className="docCardsList">
                   {account.doctorProfile?.cv ? (
@@ -1020,6 +1075,60 @@ export function AccountDetailPage({ accountId, onActionComplete }: AccountDetail
                       </a>
                     </div>
                   )}
+
+                  {(["CERTIFICATE", "DATAFLOW"] as const).map((kind) => {
+                    const docs = (account.doctorProfile?.documents ?? []).filter((d) => d.type === kind);
+                    const heading = kind === "CERTIFICATE" ? "Certificates" : "DataFlow documents";
+                    return (
+                      <div key={kind}>
+                        <h3 className="fieldLabel" style={{ margin: "14px 0 8px" }}>
+                          {heading} ({docs.length})
+                        </h3>
+                        {docs.length === 0 ? (
+                          <div className="emptySubCard">
+                            <p className="emptySubText">
+                              {kind === "CERTIFICATE" ? "No certificates were uploaded." : "No DataFlow documents were uploaded."}
+                            </p>
+                          </div>
+                        ) : (
+                          docs.map((doc) => (
+                            <div className="docDownloadCard" key={doc.id} style={{ marginBottom: 8 }}>
+                              <div className="docFileMeta">
+                                <div className="docFileIcon cvFileIcon">{kind === "CERTIFICATE" ? "CERT" : "DF"}</div>
+                                <div>
+                                  <div className="docFileName">{doc.title}</div>
+                                  <div className="docFileSize">
+                                    {[
+                                      doc.issuer,
+                                      doc.issueDate ? `Issued ${doc.issueDate.slice(0, 10)}` : null,
+                                      doc.expiryDate ? `Expires ${doc.expiryDate.slice(0, 10)}` : null,
+                                      `${doc.file.name} (${formatBytes(doc.file.sizeBytes)})`,
+                                    ]
+                                      .filter(Boolean)
+                                      .join(" • ")}
+                                  </div>
+                                </div>
+                              </div>
+                              <a
+                                href={getFileDownloadUrl(doc.file.id)}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="docDownloadBtn"
+                                aria-label={`Open ${doc.title}`}
+                              >
+                                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+                                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                                  <polyline points="7 10 12 15 17 10" />
+                                  <line x1="12" y1="15" x2="12" y2="3" />
+                                </svg>
+                                <span>Open</span>
+                              </a>
+                            </div>
+                          ))
+                        )}
+                      </div>
+                    );
+                  })}
                 </div>
               </div>
 

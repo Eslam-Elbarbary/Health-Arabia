@@ -1,6 +1,9 @@
 import type { ReviewQueueAccount, ReviewQueueMeta } from "../types";
+import { DATAFLOW_LABELS } from "../types";
+import type { QueueScope } from "./FilterBar";
 
 interface ReviewQueueTableProps {
+  scope?: QueueScope;
   accounts: ReviewQueueAccount[];
   meta: ReviewQueueMeta;
   loading: boolean;
@@ -10,6 +13,7 @@ interface ReviewQueueTableProps {
 }
 
 export function ReviewQueueTable({
+  scope = "all",
   accounts,
   meta,
   loading,
@@ -31,6 +35,14 @@ export function ReviewQueueTable({
     } catch {
       return val;
     }
+  }
+
+  const healthcare = scope === "healthcare";
+  const hospitals = scope === "hospitals";
+
+  function renderDataflow(acc: ReviewQueueAccount) {
+    const v = acc.summary.dataflowStatus;
+    return v ? DATAFLOW_LABELS[v] : "—";
   }
 
   function renderStatusBadge(status: string) {
@@ -84,9 +96,13 @@ export function ReviewQueueTable({
               <line x1="8" y1="11" x2="14" y2="11" />
             </svg>
           </div>
-          <h3 className="emptyStateTitle">No Accounts Match the Current Filters</h3>
+          <h3 className="emptyStateTitle">{healthcare ? "No Registrations Match the Current Filters" : "No Accounts Match the Current Filters"}</h3>
           <p className="emptyStateSubtitle">
-            There are no candidate or facility accounts corresponding to your selected role, status, or search query.
+            {healthcare
+              ? "There are no healthcare registrations corresponding to your selected type, status, or search query."
+              : hospitals
+                ? "There are no hospital or clinic registrations corresponding to your selected status or search query."
+                : "There are no candidate or facility accounts corresponding to your selected role, status, or search query."}
           </p>
           {onResetFilters && (
             <button type="button" className="emptyStateResetBtn" onClick={onResetFilters}>
@@ -100,12 +116,13 @@ export function ReviewQueueTable({
           <table className="desktopTable">
             <thead>
               <tr>
-                <th>Candidate / Facility</th>
-                <th>Role</th>
+                <th>{healthcare ? "Professional" : hospitals ? "Hospital / Clinic" : "Candidate / Facility"}</th>
+                <th>{healthcare ? "Healthcare Type" : "Role"}</th>
                 <th>Contact Credentials</th>
                 <th>Location</th>
                 <th>Submitted Date</th>
-                <th>Status</th>
+                {healthcare && <th>DataFlow</th>}
+                <th>Registration status</th>
                 <th style={{ textAlign: "right" }}>Action</th>
               </tr>
             </thead>
@@ -148,9 +165,13 @@ export function ReviewQueueTable({
                   </td>
 
                   <td>
-                    <span className={`roleBadge roleBadge-${acc.role.toLowerCase()}`}>
-                      {acc.role === "DOCTOR" ? "Doctor" : "Facility"}
-                    </span>
+                    {healthcare ? (
+                      <span className="roleBadge roleBadge-doctor">{acc.summary.healthcareType ?? "Not set"}</span>
+                    ) : (
+                      <span className={`roleBadge roleBadge-${acc.role.toLowerCase()}`}>
+                        {acc.role === "DOCTOR" ? "Healthcare professional" : "Facility"}
+                      </span>
+                    )}
                   </td>
 
                   <td>
@@ -169,6 +190,12 @@ export function ReviewQueueTable({
                       {formatDate(acc.submittedForReviewAt || acc.createdAt)}
                     </div>
                   </td>
+
+                  {healthcare && (
+                    <td>
+                      <div className="dateText">{renderDataflow(acc)}</div>
+                    </td>
+                  )}
 
                   <td>{renderStatusBadge(acc.status)}</td>
 
@@ -210,6 +237,12 @@ export function ReviewQueueTable({
                 onClick={() => onSelectAccount(acc)}
                 role="button"
                 tabIndex={0}
+                onKeyDown={(e) => {
+                  if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) {
+                    e.preventDefault();
+                    onSelectAccount(acc);
+                  }
+                }}
               >
                 <div className="mobileCardHeader">
                   <div className="mobileApplicantRow">
@@ -227,11 +260,16 @@ export function ReviewQueueTable({
                 </div>
 
                 <div className="mobileCardMetaRow">
-                  <span className={`roleBadge roleBadge-${acc.role.toLowerCase()}`}>
-                    {acc.role === "DOCTOR" ? "Doctor" : "Facility"}
-                  </span>
+                  {healthcare ? (
+                    <span className="roleBadge roleBadge-doctor">{acc.summary.healthcareType ?? "Not set"}</span>
+                  ) : (
+                    <span className={`roleBadge roleBadge-${acc.role.toLowerCase()}`}>
+                      {acc.role === "DOCTOR" ? "Healthcare professional" : "Facility"}
+                    </span>
+                  )}
                   <span className="mobileLocationText">{acc.location}</span>
                 </div>
+                {healthcare && <div className="mobileDateText">DataFlow: {renderDataflow(acc)}</div>}
 
                 <div className="mobileDateText">
                   Submitted: {formatDate(acc.submittedForReviewAt || acc.createdAt)}
@@ -245,7 +283,7 @@ export function ReviewQueueTable({
                     onSelectAccount(acc);
                   }}
                 >
-                  <span>Inspect & Review Account</span>
+                  <span>{healthcare ? "Inspect & Review Registration" : "Inspect & Review Account"}</span>
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
                     <polyline points="9 18 15 12 9 6" />
                   </svg>

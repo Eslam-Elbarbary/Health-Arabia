@@ -1,35 +1,20 @@
-import React, { useEffect, useState } from "react";
-import type { AdminApplicationItem, ApplicationStatus } from "../types";
-import { getAdminApplications } from "../api";
+import { useCallback, useEffect, useState } from "react";
+import type { AdminApplicationItem, CandidateStatus } from "../types";
+import { forwardCandidates, getAdminApplications } from "../api";
 import { useRouter } from "../router";
+import { CANDIDATE_STATUS_LABEL, CandidateStatusPill, RejectCandidateDialog } from "../components/JobCandidatesTab";
 
-const STATUS_TABS: Array<{ key: "ALL" | ApplicationStatus; label: string; dot?: string }> = [
+const DEFAULT_STATUS: CandidateStatus = "PLATFORM_REVIEW";
+
+const STATUS_TABS: Array<{ key: "ALL" | CandidateStatus; label: string; dot?: string }> = [
+  { key: "PLATFORM_REVIEW", label: "To review", dot: "pendingDot" },
+  { key: "FORWARDED", label: CANDIDATE_STATUS_LABEL.FORWARDED, dot: "doctorDot" },
+  { key: "SELECTED", label: CANDIDATE_STATUS_LABEL.SELECTED, dot: "doctorDot" },
+  { key: "HIRED", label: CANDIDATE_STATUS_LABEL.HIRED, dot: "approvedDot" },
+  { key: "NOT_SELECTED", label: CANDIDATE_STATUS_LABEL.NOT_SELECTED, dot: "rejectedDot" },
+  { key: "WITHDRAWN", label: CANDIDATE_STATUS_LABEL.WITHDRAWN, dot: "rejectedDot" },
   { key: "ALL", label: "All Applications" },
-  { key: "SUBMITTED", label: "Submitted", dot: "pendingDot" },
-  { key: "UNDER_REVIEW", label: "Under Review", dot: "pendingDot" },
-  { key: "HIRE_REQUESTED", label: "Hire Requested", dot: "doctorDot" },
-  { key: "HIRED", label: "Hired", dot: "approvedDot" },
-  { key: "NOT_SELECTED", label: "Not Selected", dot: "rejectedDot" },
-  { key: "WITHDRAWN", label: "Withdrawn", dot: "rejectedDot" },
 ];
-
-const STATUS_LABEL: Record<string, string> = {
-  SUBMITTED: "Submitted",
-  UNDER_REVIEW: "Under Review",
-  HIRE_REQUESTED: "Hire Requested",
-  HIRED: "Hired",
-  NOT_SELECTED: "Not Selected",
-  WITHDRAWN: "Withdrawn",
-};
-
-const STATUS_BADGE: Record<string, string> = {
-  SUBMITTED: "badgePending",
-  UNDER_REVIEW: "badgeWarning",
-  HIRE_REQUESTED: "badgeWarning",
-  HIRED: "badgeApproved",
-  NOT_SELECTED: "badgeRejected",
-  WITHDRAWN: "badgeDraft",
-};
 
 const humanize = (value: string | null | undefined) =>
   value ? value.toLowerCase().replace(/_/g, " ").replace(/^\w/, (c) => c.toUpperCase()) : "";
@@ -37,7 +22,7 @@ const humanize = (value: string | null | undefined) =>
 export function ApplicationsQueuePage() {
   const { navigate, search } = useRouter();
   const searchParams = new URLSearchParams(search);
-  const currentStatus = (searchParams.get("status") || "ALL") as "ALL" | ApplicationStatus;
+  const currentStatus = (searchParams.get("status") || DEFAULT_STATUS) as "ALL" | CandidateStatus;
   const currentSearch = searchParams.get("search") || "";
   const currentJobId = searchParams.get("jobId") || "";
   const currentPage = parseInt(searchParams.get("page") || "1", 10);
@@ -48,6 +33,12 @@ export function ApplicationsQueuePage() {
   const [counts, setCounts] = useState<Record<string, number>>({ ALL: 0 });
   const [meta, setMeta] = useState({ page: 1, limit: 20, total: 0, totalPages: 1 });
   const [searchInput, setSearchInput] = useState(currentSearch);
+  const [reloadKey, setReloadKey] = useState(0);
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [rejecting, setRejecting] = useState<AdminApplicationItem | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const reload = useCallback(() => setReloadKey((k) => k + 1), []);
 
   useEffect(() => {
     let mounted = true;
@@ -69,13 +60,28 @@ export function ApplicationsQueuePage() {
     return () => {
       mounted = false;
     };
-  }, [currentStatus, currentSearch, currentJobId, currentPage]);
+  }, [currentStatus, currentSearch, currentJobId, currentPage, reloadKey]);
+
+  const forward = async (a: AdminApplicationItem) => {
+    setBusyId(a.candidateId);
+    setActionError(null);
+    setNotice(null);
+    try {
+      await forwardCandidates([a.candidateId]);
+      setNotice(`${a.doctor.fullName} was sent to ${a.facility.name}.`);
+      reload();
+    } catch (e: any) {
+      setActionError(e.message || "Could not forward the candidate.");
+    } finally {
+      setBusyId(null);
+    }
+  };
 
   const updateFilters = (newStatus?: string, newSearch?: string, newPage: number = 1) => {
     const params = new URLSearchParams();
     const s = newStatus !== undefined ? newStatus : currentStatus;
     const q = newSearch !== undefined ? newSearch : currentSearch;
-    if (s && s !== "ALL") params.set("status", s);
+    if (s && s !== DEFAULT_STATUS) params.set("status", s);
     if (q) params.set("search", q);
     if (currentJobId) params.set("jobId", currentJobId);
     if (newPage > 1) params.set("page", String(newPage));
@@ -90,12 +96,26 @@ export function ApplicationsQueuePage() {
         <div>
           <h1 className="pageHeaderTitle">Doctor Applications</h1>
           <p className="pageHeaderSubtitle">
-            Every application with the applying doctor, the job, and the facility. Facilities only see the anonymous
-            candidate code, job title, specialty, and years of experience until an identity release is approved with
-            the doctor&apos;s consent.
+            The screening queue: applications wait here until the platform forwards them to the hospital or rejects them.
+            Hospitals only see the anonymous candidate code, job title, specialty, and years of experience until an
+            identity release is approved with the doctor&apos;s consent.
           </p>
         </div>
       </div>
+
+      {notice && (
+        <div className="hcNotice" role="status">
+          <span>{notice}</span>
+          <button type="button" className="hcLinkButton" onClick={() => setNotice(null)}>
+            Dismiss
+          </button>
+        </div>
+      )}
+      {actionError && (
+        <div className="alertBox" role="alert">
+          {actionError}
+        </div>
+      )}
 
       {currentJobId && (
         <div className="noticeBanner pendingBanner" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "12px", flexWrap: "wrap" }}>
@@ -169,17 +189,19 @@ export function ApplicationsQueuePage() {
           <div className="tableEmptyState">
             <h3 className="emptyStateTitle">No Applications Found</h3>
             <p className="emptyStateSubtitle">
-              {currentSearch || currentStatus !== "ALL"
+              {currentSearch
                 ? "No applications match the current filters."
-                : "No doctor has applied to a published job yet."}
+                : currentStatus === DEFAULT_STATUS
+                  ? "Nothing waiting for review."
+                  : "No applications with this status."}
             </p>
-            {(currentSearch || currentStatus !== "ALL") && (
+            {(currentSearch || currentStatus !== DEFAULT_STATUS) && (
               <button
                 type="button"
                 className="emptyStateResetBtn"
                 onClick={() => {
                   setSearchInput("");
-                  updateFilters("ALL", "", 1);
+                  updateFilters(DEFAULT_STATUS, "", 1);
                 }}
               >
                 Reset Filters
@@ -233,7 +255,7 @@ export function ApplicationsQueuePage() {
                       </div>
                     </td>
                     <td>
-                      <span className={`statusPill ${STATUS_BADGE[a.status] ?? "badgeDraft"}`}>{STATUS_LABEL[a.status] ?? a.status}</span>
+                      <CandidateStatusPill status={a.status} />
                       <div style={{ fontSize: "12px", color: "#64748b", marginTop: "4px" }}>
                         {new Date(a.submittedAt).toLocaleDateString(undefined, { dateStyle: "medium" })}
                       </div>
@@ -258,10 +280,26 @@ export function ApplicationsQueuePage() {
                     </td>
                     <td>
                       <div style={{ display: "flex", flexDirection: "column", gap: "6px", alignItems: "flex-start" }}>
+                        {a.status === "PLATFORM_REVIEW" && (
+                          <>
+                            <button
+                              type="button"
+                              className="confirmApproveBtn btnCompact"
+                              disabled={busyId !== null || a.job.status !== "PUBLISHED"}
+                              title={a.job.status !== "PUBLISHED" ? "The job is not published" : "Send to the hospital"}
+                              onClick={() => forward(a)}
+                            >
+                              {busyId === a.candidateId ? "Forwarding…" : "Forward"}
+                            </button>
+                            <button type="button" className="btnReviewAction" disabled={busyId !== null} onClick={() => setRejecting(a)}>
+                              Reject
+                            </button>
+                          </>
+                        )}
                         <button type="button" className="btnReviewAction" onClick={() => navigate(`/applications/${a.id}`)}>
                           Details
                         </button>
-                        <button type="button" className="btnReviewAction" onClick={() => navigate(`/accounts/${a.doctor.accountId}`)}>
+                        <button type="button" className="btnReviewAction" onClick={() => navigate(`/healthcare-registrations/${a.doctor.accountId}`)}>
                           Doctor
                         </button>
                         <button type="button" className="btnReviewAction" onClick={() => navigate(`/jobs/${a.job.id}`)}>
@@ -297,6 +335,19 @@ export function ApplicationsQueuePage() {
           </div>
         )}
       </div>
+
+      {rejecting && (
+        <RejectCandidateDialog
+          name={rejecting.doctor.fullName}
+          candidateId={rejecting.candidateId}
+          onClose={() => setRejecting(null)}
+          onDone={() => {
+            setNotice(`${rejecting.doctor.fullName} was not sent to ${rejecting.facility.name}.`);
+            setRejecting(null);
+            reload();
+          }}
+        />
+      )}
     </div>
   );
 }

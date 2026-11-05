@@ -99,6 +99,20 @@ enum ApplicationStatus {
   WITHDRAWN
 }
 
+enum CandidateSource {
+  APPLIED
+  RECOMMENDED
+}
+
+enum CandidateStatus {
+  PLATFORM_REVIEW // applied, waiting for the admin
+  FORWARDED // visible to the hospital
+  SELECTED // in an open hire-request item
+  HIRED
+  NOT_SELECTED // admin rejected, job closed, or hire item ended without hire
+  WITHDRAWN // professional withdrew
+}
+
 enum HireRequestStatus {
   SUBMITTED
   IN_COORDINATION
@@ -157,6 +171,20 @@ enum ProfileChangeRequestStatus {
   CANCELLED
 }
 
+// Self-declared DataFlow (primary-source verification) progress, set by the professional at registration.
+// Independent of the account review status and of any application status.
+enum DataflowStatus {
+  NOT_STARTED
+  IN_PROGRESS
+  COMPLETED
+}
+
+// Private supporting documents attached to a professional profile. The CV and profile photo stay on DoctorProfile.
+enum ProfessionalDocumentType {
+  CERTIFICATE
+  DATAFLOW
+}
+
 enum StaffingRequestStatus {
   SUBMITTED
   IN_REVIEW
@@ -182,6 +210,8 @@ enum NotificationType {
   NEW_MESSAGE
   PROFILE_REMINDER
   SYSTEM
+  CANDIDATES_FORWARDED
+  MORE_CANDIDATES_REQUESTED
 }
 
 enum ContactSubmissionStatus {
@@ -249,6 +279,13 @@ model User {
   reviewedFacilityProfileChanges FacilityProfileChangeRequest[] @relation("FacilityChangeRequestReviewer")
   reviewedDoctorProfileChanges   DoctorProfileChangeRequest[]   @relation("DoctorChangeRequestReviewer")
   reviewedStaffingRequests       StaffingRequest[]              @relation("StaffingRequestReviewer")
+  healthcareSavedSearches        HealthcareSavedSearch[]
+  activatedSubscriptions         FacilitySubscription[]         @relation("SubscriptionActivator")
+  createdHealthcareLists         HealthcareList[]               @relation("HealthcareListCreator")
+  addedHealthcareListMembers     HealthcareListMember[]
+  recommendedCandidates          JobCandidate[]                 @relation("CandidateRecommender")
+  forwardedCandidates            JobCandidate[]                 @relation("CandidateForwarder")
+  decidedCandidates              JobCandidate[]                 @relation("CandidateDecider")
 
   @@index([role, status])
 }
@@ -309,8 +346,10 @@ model FileAsset {
   doctorCvs            DoctorProfile[]         @relation("DoctorCv")
   facilityLogos        Facility[]              @relation("FacilityLogo")
   countryHeroImages    Country[]               @relation("CountryHeroImage")
+  countryGalleryImages CountryGalleryImage[]
   applicationCvs       ApplicationSubmission[] @relation("ApplicationCv")
   applicationDocuments ApplicationDocument[]
+  doctorDocuments      DoctorDocument[]
   contentBlocks        ContentBlock[]
   testimonials         Testimonial[]
 
@@ -334,12 +373,21 @@ model Country {
   summaryAr        String?
   heroImageId      String?  @db.Uuid
   isGuidePublished Boolean  @default(false)
+  // Listed on the public Countries page. Independent of isActive, which controls registration,
+  // job forms and job search filters.
+  showInDirectory  Boolean  @default(false)
+  // Optional key facts shown in the country page hero (free text, entered by an Admin)
+  populationEn     String?
+  populationAr     String?
+  currencyEn       String?
+  currencyAr       String?
   createdAt        DateTime @default(now())
   updatedAt        DateTime @updatedAt
 
   heroImage             FileAsset?              @relation("CountryHeroImage", fields: [heroImageId], references: [id], onDelete: SetNull)
   cities                City[]
   guideSections         CountryGuideSection[]
+  galleryImages         CountryGalleryImage[]
   residentDoctors       DoctorProfile[]         @relation("DoctorResidenceCountry")
   nationalDoctors       DoctorProfile[]         @relation("DoctorNationality")
   preferredByDoctors    DoctorProfile[]         @relation("DoctorPreferredCountries")
@@ -369,19 +417,22 @@ model City {
 }
 
 model Specialty {
-  id        String   @id @default(uuid(7)) @db.Uuid
-  slug      String   @unique
-  nameEn    String
-  nameAr    String
-  isActive  Boolean  @default(true)
-  sortOrder Int      @default(0)
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  id              String           @id @default(uuid(7)) @db.Uuid
+  slug            String           @unique
+  nameEn          String
+  nameAr          String
+  isActive        Boolean          @default(true)
+  sortOrder       Int              @default(0)
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+  // Healthcare Types this specialty is offered to. Unassigned specialties stay usable for jobs but are not offered in registration.
+  healthcareTypes HealthcareType[]
 
   primaryDoctors    DoctorProfile[]         @relation("DoctorPrimarySpecialty")
   additionalDoctors DoctorProfile[]         @relation("DoctorAdditionalSpecialties")
   jobs              Job[]
   applications      Application[]
+  candidates        JobCandidate[]
   submissions       ApplicationSubmission[]
   staffingRequests  StaffingRequest[]
 }
@@ -414,14 +465,15 @@ model SalaryPeriodOption {
 }
 
 model Currency {
-  code      String   @id @db.Char(3)
+  plans     SubscriptionPlan[]
+  code      String             @id @db.Char(3)
   nameEn    String
   nameAr    String
   symbol    String?
-  isActive  Boolean  @default(true)
-  sortOrder Int      @default(0)
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  isActive  Boolean            @default(true)
+  sortOrder Int                @default(0)
+  createdAt DateTime           @default(now())
+  updatedAt DateTime           @updatedAt
 
   jobs        Job[]
   submissions ApplicationSubmission[]
@@ -432,39 +484,87 @@ model Currency {
 // ---------------------------------------------------------------------------
 
 model DoctorProfile {
-  id                 String    @id @default(uuid(7)) @db.Uuid
-  userId             String    @unique @db.Uuid
+  id                 String         @id @default(uuid(7)) @db.Uuid
+  userId             String         @unique @db.Uuid
   fullName           String
-  dateOfBirth        DateTime? @db.Date
+  dateOfBirth        DateTime?      @db.Date
   gender             Gender?
-  nationalityId      String?   @db.Uuid
-  residenceCountryId String?   @db.Uuid
-  photoId            String?   @db.Uuid
+  nationalityId      String?        @db.Uuid
+  residenceCountryId String?        @db.Uuid
+  photoId            String?        @db.Uuid
   jobTitle           String?
-  primarySpecialtyId String?   @db.Uuid
+  primarySpecialtyId String?        @db.Uuid
   about              String?
   yearsOfExperience  Int?
   currentPosition    String?
-  isAvailable        Boolean   @default(true)
-  cvId               String?   @db.Uuid
-  createdAt          DateTime  @default(now())
-  updatedAt          DateTime  @updatedAt
+  isAvailable        Boolean        @default(true)
+  cvId               String?        @db.Uuid
+  // Healthcare Type (Doctors, Nurses, ...) is separate from the medical specialty above.
+  healthcareTypeId   String?        @db.Uuid
+  dataflowStatus     DataflowStatus @default(NOT_STARTED)
+  // Complete nationality / country-of-residence choices (WorldCountry). Separate from the job-destination Country list;
+  // nationalityId / residenceCountryId above are kept in sync only when the choice is also a destination country.
+  nationalityIso     String?        @db.Char(2)
+  residenceIso       String?        @db.Char(2)
+  createdAt          DateTime       @default(now())
+  updatedAt          DateTime       @updatedAt
 
-  user                  User               @relation(fields: [userId], references: [id], onDelete: Cascade)
-  nationality           Country?           @relation("DoctorNationality", fields: [nationalityId], references: [id], onDelete: SetNull)
-  residenceCountry      Country?           @relation("DoctorResidenceCountry", fields: [residenceCountryId], references: [id], onDelete: SetNull)
-  photo                 FileAsset?         @relation("DoctorPhoto", fields: [photoId], references: [id], onDelete: SetNull)
-  primarySpecialty      Specialty?         @relation("DoctorPrimarySpecialty", fields: [primarySpecialtyId], references: [id], onDelete: SetNull)
-  cv                    FileAsset?         @relation("DoctorCv", fields: [cvId], references: [id], onDelete: SetNull)
-  preferredCountries    Country[]          @relation("DoctorPreferredCountries")
-  additionalSpecialties Specialty[]        @relation("DoctorAdditionalSpecialties")
+  user                  User                         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  healthcareType        HealthcareType?              @relation(fields: [healthcareTypeId], references: [id], onDelete: Restrict)
+  documents             DoctorDocument[]
+  nationalityCountry    WorldCountry?                @relation("ProfileNationalityIso", fields: [nationalityIso], references: [isoCode], onDelete: Restrict)
+  residenceWorldCountry WorldCountry?                @relation("ProfileResidenceIso", fields: [residenceIso], references: [isoCode], onDelete: Restrict)
+  listMemberships       HealthcareListMember[]
+  nationality           Country?                     @relation("DoctorNationality", fields: [nationalityId], references: [id], onDelete: SetNull)
+  residenceCountry      Country?                     @relation("DoctorResidenceCountry", fields: [residenceCountryId], references: [id], onDelete: SetNull)
+  photo                 FileAsset?                   @relation("DoctorPhoto", fields: [photoId], references: [id], onDelete: SetNull)
+  primarySpecialty      Specialty?                   @relation("DoctorPrimarySpecialty", fields: [primarySpecialtyId], references: [id], onDelete: SetNull)
+  cv                    FileAsset?                   @relation("DoctorCv", fields: [cvId], references: [id], onDelete: SetNull)
+  preferredCountries    Country[]                    @relation("DoctorPreferredCountries")
+  additionalSpecialties Specialty[]                  @relation("DoctorAdditionalSpecialties")
   educations            DoctorEducation[]
   licenses              DoctorLicense[]
   experiences           DoctorExperience[]
   languages             DoctorLanguage[]
   applications          Application[]
+  candidacies           JobCandidate[]
   savedJobs             SavedJob[]
   profileChangeRequests DoctorProfileChangeRequest[]
+}
+
+// The eight Healthcare Types a professional registers under. Managed reference data; medical Specialty is a separate list.
+// nameAr stays empty until the client supplies approved Arabic names.
+model HealthcareType {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  slug      String   @unique
+  nameEn    String
+  nameAr    String?
+  isActive  Boolean  @default(true)
+  sortOrder Int      @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  profiles    DoctorProfile[]
+  // Specialties offered to this Healthcare Type in registration and profile forms (many-to-many: one specialty can serve several types)
+  specialties Specialty[]
+}
+
+// A private certificate or DataFlow document. Each file is linked once (fileId is unique).
+model DoctorDocument {
+  id         String                   @id @default(uuid(7)) @db.Uuid
+  doctorId   String                   @db.Uuid
+  type       ProfessionalDocumentType
+  title      String
+  issuer     String?
+  issueDate  DateTime?                @db.Date
+  expiryDate DateTime?                @db.Date
+  fileId     String                   @unique @db.Uuid
+  createdAt  DateTime                 @default(now())
+
+  doctor DoctorProfile @relation(fields: [doctorId], references: [id], onDelete: Cascade)
+  file   FileAsset     @relation(fields: [fileId], references: [id], onDelete: Restrict)
+
+  @@index([doctorId, type])
 }
 
 model DoctorEducation {
@@ -566,6 +666,8 @@ model Facility {
   hireRequests           HireRequest[]
   profileChangeRequests  FacilityProfileChangeRequest[]
   staffingRequests       StaffingRequest[]
+  subscriptions          FacilitySubscription[]
+  candidates             JobCandidate[]
 
   @@index([isListedPublicly])
 }
@@ -575,35 +677,36 @@ model Facility {
 // ---------------------------------------------------------------------------
 
 model Job {
-  id                 String    @id @default(uuid(7)) @db.Uuid
-  referenceNumber    Int       @unique @default(autoincrement())
-  facilityId         String    @db.Uuid
-  title              String
-  aboutHospital      String?
-  specialtyId        String    @db.Uuid
-  countryId          String    @db.Uuid
-  cityId             String    @db.Uuid
-  employmentTypeId   String    @db.Uuid
-  positions          Int       @default(1)
-  minYearsExperience Int?
-  description        String
-  responsibilities   String[]
-  requirements       String[]
-  benefits           String[]
-  salaryMin          Decimal?  @db.Decimal(12, 2)
-  salaryMax          Decimal?  @db.Decimal(12, 2)
-  salaryCurrencyCode String?   @db.Char(3)
-  salaryPeriodId     String?   @db.Uuid
-  isUrgent           Boolean   @default(false)
-  status             JobStatus @default(DRAFT)
-  submittedAt        DateTime?
-  reviewedAt         DateTime?
-  reviewedById       String?   @db.Uuid
-  reviewNote         String?
-  publishedAt        DateTime?
-  closedAt           DateTime?
-  createdAt          DateTime  @default(now())
-  updatedAt          DateTime  @updatedAt
+  id                        String    @id @default(uuid(7)) @db.Uuid
+  referenceNumber           Int       @unique @default(autoincrement())
+  facilityId                String    @db.Uuid
+  title                     String
+  aboutHospital             String?
+  specialtyId               String    @db.Uuid
+  countryId                 String    @db.Uuid
+  cityId                    String    @db.Uuid
+  employmentTypeId          String    @db.Uuid
+  positions                 Int       @default(1)
+  minYearsExperience        Int?
+  description               String
+  responsibilities          String[]
+  requirements              String[]
+  benefits                  String[]
+  salaryMin                 Decimal?  @db.Decimal(12, 2)
+  salaryMax                 Decimal?  @db.Decimal(12, 2)
+  salaryCurrencyCode        String?   @db.Char(3)
+  salaryPeriodId            String?   @db.Uuid
+  isUrgent                  Boolean   @default(false)
+  status                    JobStatus @default(DRAFT)
+  submittedAt               DateTime?
+  reviewedAt                DateTime?
+  reviewedById              String?   @db.Uuid
+  reviewNote                String?
+  publishedAt               DateTime?
+  closedAt                  DateTime?
+  moreCandidatesRequestedAt DateTime?
+  createdAt                 DateTime  @default(now())
+  updatedAt                 DateTime  @updatedAt
 
   facility       Facility             @relation(fields: [facilityId], references: [id], onDelete: Restrict)
   specialty      Specialty            @relation(fields: [specialtyId], references: [id], onDelete: Restrict)
@@ -616,6 +719,7 @@ model Job {
   applications   Application[]
   hireRequests   HireRequest[]
   savedBy        SavedJob[]
+  candidates     JobCandidate[]
 
   @@unique([id, facilityId])
   @@index([status, publishedAt])
@@ -663,11 +767,58 @@ model Application {
   anonymousSpecialty Specialty              @relation(fields: [anonymousSpecialtyId], references: [id], onDelete: Restrict)
   submission         ApplicationSubmission?
   documents          ApplicationDocument[]
+  candidate          JobCandidate?
+
+  @@unique([jobId, doctorId])
+  @@unique([id, jobId])
+  @@index([jobId, status])
+  @@index([doctorId])
+}
+
+// ---------------------------------------------------------------------------
+// Candidate pipeline: what a hospital sees for a job. One row per (job, professional).
+// APPLIED rows come from an Application and start in PLATFORM_REVIEW; RECOMMENDED rows
+// are added by an admin directly in FORWARDED. The hospital sees only FORWARDED and later
+// rows (candidateCode + anonymous* snapshot). decisionNote is internal to the platform.
+// closedAt is set on HIRED, NOT_SELECTED, WITHDRAWN.
+// ---------------------------------------------------------------------------
+
+model JobCandidate {
+  id                         String          @id @default(uuid(7)) @db.Uuid
+  jobId                      String          @db.Uuid
+  facilityId                 String          @db.Uuid
+  doctorId                   String          @db.Uuid
+  source                     CandidateSource
+  applicationId              String?         @unique @db.Uuid
+  candidateCode              String          @unique @default(nanoid(10))
+  anonymousJobTitle          String
+  anonymousSpecialtyId       String          @db.Uuid
+  anonymousYearsOfExperience Int
+  status                     CandidateStatus @default(PLATFORM_REVIEW)
+  recommendedById            String?         @db.Uuid
+  forwardedAt                DateTime?
+  forwardedById              String?         @db.Uuid
+  decidedAt                  DateTime?
+  decidedById                String?         @db.Uuid
+  decisionNote               String?
+  closedAt                   DateTime?
+  createdAt                  DateTime        @default(now())
+  updatedAt                  DateTime        @updatedAt
+
+  job                Job               @relation(fields: [jobId, facilityId], references: [id, facilityId], onDelete: Restrict)
+  facility           Facility          @relation(fields: [facilityId], references: [id], onDelete: Restrict)
+  doctor             DoctorProfile     @relation(fields: [doctorId], references: [id], onDelete: Restrict)
+  application        Application?      @relation(fields: [applicationId], references: [id], onDelete: Restrict)
+  anonymousSpecialty Specialty         @relation(fields: [anonymousSpecialtyId], references: [id], onDelete: Restrict)
+  recommendedBy      User?             @relation("CandidateRecommender", fields: [recommendedById], references: [id], onDelete: SetNull)
+  forwardedBy        User?             @relation("CandidateForwarder", fields: [forwardedById], references: [id], onDelete: SetNull)
+  decidedBy          User?             @relation("CandidateDecider", fields: [decidedById], references: [id], onDelete: SetNull)
   hireRequestItems   HireRequestItem[]
 
   @@unique([jobId, doctorId])
   @@unique([id, jobId])
   @@index([jobId, status])
+  @@index([facilityId, status])
   @@index([doctorId])
 }
 
@@ -724,9 +875,9 @@ model ApplicationDocument {
 
 // ---------------------------------------------------------------------------
 // Hire requests: one request per job, one item per selected applicant.
-// Composite keys guarantee every item's application belongs to the request's job,
+// Composite keys guarantee every item's candidate belongs to the request's job,
 // and every request's job belongs to the requesting facility.
-// An application can be in at most one open item (closedAt IS NULL) at a time,
+// A candidate can be in at most one open item (closedAt IS NULL) at a time,
 // enforced by the partial unique index in migration SQL. Items stay open through
 // agreement and chat; closedAt is set only on terminal outcomes.
 // ---------------------------------------------------------------------------
@@ -753,22 +904,22 @@ model HireRequest {
 }
 
 model HireRequestItem {
-  id            String                @id @default(uuid(7)) @db.Uuid
-  hireRequestId String                @db.Uuid
-  jobId         String                @db.Uuid
-  applicationId String                @db.Uuid
-  status        HireRequestItemStatus @default(REQUESTED)
-  decidedAt     DateTime?
-  closedAt      DateTime?
-  createdAt     DateTime              @default(now())
-  updatedAt     DateTime              @updatedAt
+  id             String                @id @default(uuid(7)) @db.Uuid
+  hireRequestId  String                @db.Uuid
+  jobId          String                @db.Uuid
+  jobCandidateId String                @db.Uuid
+  status         HireRequestItemStatus @default(REQUESTED)
+  decidedAt      DateTime?
+  closedAt       DateTime?
+  createdAt      DateTime              @default(now())
+  updatedAt      DateTime              @updatedAt
 
   hireRequest     HireRequest      @relation(fields: [hireRequestId, jobId], references: [id, jobId], onDelete: Cascade)
-  application     Application      @relation(fields: [applicationId, jobId], references: [id, jobId], onDelete: Restrict)
+  jobCandidate    JobCandidate     @relation(fields: [jobCandidateId, jobId], references: [id, jobId], onDelete: Restrict)
   identityRelease IdentityRelease?
 
-  @@unique([hireRequestId, applicationId])
-  @@index([applicationId])
+  @@unique([hireRequestId, jobCandidateId])
+  @@index([jobCandidateId])
 }
 
 // ---------------------------------------------------------------------------
@@ -1000,14 +1151,16 @@ model Testimonial {
 }
 
 model CountryGuideSection {
-  id        String   @id @default(uuid(7)) @db.Uuid
-  countryId String   @db.Uuid
-  locale    Locale
-  title     String
-  body      String
-  sortOrder Int      @default(0)
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  id          String   @id @default(uuid(7)) @db.Uuid
+  countryId   String   @db.Uuid
+  locale      Locale
+  title       String
+  body        String
+  sortOrder   Int      @default(0)
+  // Sections are hidden instead of deleted
+  isPublished Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
 
   country Country @relation(fields: [countryId], references: [id], onDelete: Cascade)
 
@@ -1112,4 +1265,171 @@ model StaffingRequest {
 
   @@index([facilityId, status])
   @@index([status, createdAt])
+}
+
+// ---------------------------------------------------------------------------
+// Complete nationality / residence choices (ISO 3166-1). Not job destinations: those stay in Country.
+// ---------------------------------------------------------------------------
+
+model WorldCountry {
+  isoCode   String   @id @db.Char(2)
+  nameEn    String
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  nationalProfiles DoctorProfile[] @relation("ProfileNationalityIso")
+  residentProfiles DoctorProfile[] @relation("ProfileResidenceIso")
+}
+
+// ---------------------------------------------------------------------------
+// Admin Healthcare Database: saved searches (private to the Admin who saved them) and named lists
+// ---------------------------------------------------------------------------
+
+model HealthcareSavedSearch {
+  id        String    @id @default(uuid(7)) @db.Uuid
+  ownerId   String    @db.Uuid
+  name      String
+  filters   Json
+  sort      String?
+  lastRunAt DateTime?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  owner User @relation(fields: [ownerId], references: [id], onDelete: Restrict)
+
+  @@unique([ownerId, name])
+  @@index([ownerId])
+}
+
+// A named list of approved professionals. Lists are shared between Admins; createdBy is recorded.
+model HealthcareList {
+  id          String   @id @default(uuid(7)) @db.Uuid
+  name        String   @unique
+  description String?
+  createdById String   @db.Uuid
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  createdBy User                   @relation("HealthcareListCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  members   HealthcareListMember[]
+}
+
+// One professional appears at most once per list; the same professional may be in many lists.
+model HealthcareListMember {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  listId    String   @db.Uuid
+  doctorId  String   @db.Uuid
+  addedById String   @db.Uuid
+  addedAt   DateTime @default(now())
+
+  list    HealthcareList @relation(fields: [listId], references: [id], onDelete: Cascade)
+  doctor  DoctorProfile  @relation(fields: [doctorId], references: [id], onDelete: Cascade)
+  addedBy User           @relation(fields: [addedById], references: [id], onDelete: Restrict)
+
+  @@unique([listId, doctorId])
+  @@index([doctorId])
+}
+
+// ---------------------------------------------------------------------------
+// Country photo gallery: extra photos shown on the country page. Images are CONTENT_IMAGE files (public). Rows are
+// removed from the gallery, never the underlying file. credit / licence / sourceUrl keep attribution for licensed photos.
+// ---------------------------------------------------------------------------
+
+model CountryGalleryImage {
+  id          String   @id @default(uuid(7)) @db.Uuid
+  countryId   String   @db.Uuid
+  imageId     String   @db.Uuid
+  captionEn   String?
+  captionAr   String?
+  credit      String?
+  licence     String?
+  sourceUrl   String?
+  width       Int?
+  height      Int?
+  sortOrder   Int      @default(0)
+  isPublished Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  country Country   @relation(fields: [countryId], references: [id], onDelete: Cascade)
+  image   FileAsset @relation(fields: [imageId], references: [id], onDelete: Restrict)
+
+  @@index([countryId, sortOrder])
+}
+
+// ---------------------------------------------------------------------------
+// Hospital plans. Registration for healthcare professionals is free; a hospital or clinic works on the platform
+// (posts jobs) under a plan. Plans are managed by Admins. Payment is handled outside the platform for now: a paid plan
+// stays PENDING_ACTIVATION until an Admin confirms payment.
+// ---------------------------------------------------------------------------
+
+enum BillingPeriod {
+  MONTHLY
+  YEARLY
+}
+
+enum SubscriptionStatus {
+  PENDING_ACTIVATION
+  ACTIVE
+  EXPIRED
+  CANCELLED
+  REJECTED
+}
+
+model SubscriptionPlan {
+  id            String        @id @default(uuid(7)) @db.Uuid
+  slug          String        @unique
+  nameEn        String
+  nameAr        String?
+  taglineEn     String?
+  taglineAr     String?
+  // A price of 0 is a free plan
+  priceAmount   Decimal       @default(0) @db.Decimal(10, 2)
+  currencyCode  String        @default("SAR") @db.Char(3)
+  billingPeriod BillingPeriod @default(MONTHLY)
+  // Maximum jobs that can be open at the same time (pending review, sent back or published). Empty = unlimited.
+  maxActiveJobs Int?
+  // Marketing bullet points: [{ "en": "...", "ar": "..." }]
+  features      Json          @default("[]")
+  // Can be chosen by new subscribers
+  isActive      Boolean       @default(true)
+  // Shown on the public Plans page
+  isPublic      Boolean       @default(true)
+  isRecommended Boolean       @default(false)
+  sortOrder     Int           @default(0)
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+
+  currency      Currency               @relation(fields: [currencyCode], references: [code], onDelete: Restrict)
+  subscriptions FacilitySubscription[]
+}
+
+// One ACTIVE and at most one PENDING_ACTIVATION subscription per facility (enforced in migration SQL).
+// The price is copied when the subscription is requested, so later plan edits do not change what a hospital agreed to.
+model FacilitySubscription {
+  id               String             @id @default(uuid(7)) @db.Uuid
+  facilityId       String             @db.Uuid
+  planId           String             @db.Uuid
+  status           SubscriptionStatus @default(PENDING_ACTIVATION)
+  priceAmount      Decimal            @default(0) @db.Decimal(10, 2)
+  currencyCode     String             @default("SAR") @db.Char(3)
+  billingPeriod    BillingPeriod      @default(MONTHLY)
+  requestedAt      DateTime           @default(now())
+  activatedAt      DateTime?
+  activatedById    String?            @db.Uuid
+  startsAt         DateTime?
+  endsAt           DateTime?
+  endedAt          DateTime?
+  paymentReference String?
+  note             String?
+  createdAt        DateTime           @default(now())
+  updatedAt        DateTime           @updatedAt
+
+  facility    Facility         @relation(fields: [facilityId], references: [id], onDelete: Cascade)
+  plan        SubscriptionPlan @relation(fields: [planId], references: [id], onDelete: Restrict)
+  activatedBy User?            @relation("SubscriptionActivator", fields: [activatedById], references: [id], onDelete: SetNull)
+
+  @@index([facilityId, status])
+  @@index([status, requestedAt])
 }

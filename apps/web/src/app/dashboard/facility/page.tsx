@@ -17,10 +17,20 @@ import {
   DocumentDownload,
 } from "iconsax-react";
 import { SiteHeader } from "@/components/site/SiteHeader";
+import { PortalError, PortalLoading } from "@/components/portal/PortalStates";
 import { SiteFooter } from "@/components/site/SiteFooter";
-import { defaultFooterContent } from "@/lib/home-content";
+import { defaultFooterContent, portalHeaderContent } from "@/lib/home-content";
 import { ThreePartyChatModal } from "@/components/chat/ThreePartyChatModal";
+import { FacilityPlanPanel } from "@/components/plans/FacilityPlanPanel";
 import styles from "@/components/portal/portal.module.css";
+
+type CandidateStatus = "FORWARDED" | "SELECTED" | "HIRED";
+
+// A hospital may ask for more candidates on a job once every 24 hours.
+const MORE_CANDIDATES_COOLDOWN_MS = 24 * 60 * 60 * 1000;
+
+const formatRetryAt = (iso: string) =>
+  new Date(iso).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 
 interface FacilityDashboardData {
   facility: {
@@ -34,8 +44,8 @@ interface FacilityDashboardData {
     totalApplicants: number;
     recentApplicants: number;
   };
-  // Last 6 calendar months, oldest first. admitted = applications received that month;
-  // completed = of those, applications with a final outcome (hired, not selected, withdrawn).
+  // Last 6 calendar months, oldest first. admitted = candidates received that month;
+  // completed = of those, candidates hired (the only final outcome a hospital sees).
   analytics: Array<{
     month: string;
     label: string;
@@ -58,31 +68,37 @@ interface FacilityDashboardData {
     employmentType: string;
     isUrgent: boolean;
     applicantsCount: number;
+    moreCandidatesRequestedAt?: string | null;
   }>;
+  // Candidates the platform sent to this hospital (FORWARDED / SELECTED / HIRED), anonymous fields only.
   availableApplicants: Array<{
-    applicationId: string;
+    candidateId: string;
     jobId: string;
     jobTitle: string;
     candidateCode: string;
     title: string;
     specialty: string;
+    yearsOfExperience: number;
     experienceText: string;
-    status: string;
-    submittedAt: string;
+    status: CandidateStatus;
+    receivedAt: string;
   }>;
   jobsWithApplicants: Array<{
     jobId: string;
     jobRef: string;
     jobTitle: string;
+    jobStatus: string;
+    moreCandidatesRequestedAt: string | null;
     totalApplicants: number;
     applicants: Array<{
-      applicationId: string;
+      candidateId: string;
       candidateCode: string;
-      jobTitle: string;
+      title: string;
       specialty: string;
       yearsOfExperience: number;
-      status: string;
-      submittedAt: string;
+      status: CandidateStatus;
+      receivedAt: string;
+      hireRequestItemId?: string | null;
       isIdentityReleased?: boolean;
       hireRequestStatus?: string | null;
       doctorConsentStatus?: string | null;
@@ -117,6 +133,9 @@ export default function FacilityDashboardPage() {
   const [activeChatConversationId, setActiveChatConversationId] = useState<string | null>(null);
   const [revealedCandidateModal, setRevealedCandidateModal] = useState<any | null>(null);
   const [loadingRevealedCandidate, setLoadingRevealedCandidate] = useState(false);
+  // Per-job "Request more candidates" retry time learned this session (from a send or a 429).
+  const [moreRetryAt, setMoreRetryAt] = useState<Record<string, string>>({});
+  const [jobActionBusy, setJobActionBusy] = useState<string | null>(null);
 
   useEffect(() => {
     async function loadDashboard() {
@@ -154,23 +173,22 @@ export default function FacilityDashboardPage() {
     loadDashboard();
   }, [router]);
 
-  const toggleSelectApplicant = (appId: string) => {
+  const toggleSelectApplicant = (candidateId: string) => {
     setSelectedApplicantIds((prev) =>
-      prev.includes(appId) ? prev.filter((id) => id !== appId) : [...prev, appId]
+      prev.includes(candidateId) ? prev.filter((id) => id !== candidateId) : [...prev, candidateId]
     );
   };
 
-  const handleSelectAll = () => {
-    if (!data) return;
-    if (selectedApplicantIds.length === data.availableApplicants.length) {
-      setSelectedApplicantIds([]);
-    } else {
-      setSelectedApplicantIds(data.availableApplicants.map((a) => a.applicationId));
+  const refreshDashboard = async () => {
+    const refreshRes = await fetch("/api/facility/dashboard", { credentials: "include" });
+    if (refreshRes.ok) {
+      const json = await refreshRes.json();
+      setData(json);
     }
   };
 
-  const handleSubmitHireRequest = async (appIds: string[], jobId: string) => {
-    if (!data || appIds.length === 0 || !jobId) return;
+  const handleSubmitHireRequest = async (candidateIds: string[], jobId: string) => {
+    if (!data || candidateIds.length === 0 || !jobId) return;
     try {
       setSubmittingHireRequest(true);
 
@@ -180,8 +198,8 @@ export default function FacilityDashboardPage() {
         credentials: "include",
         body: JSON.stringify({
           jobId,
-          applicationIds: appIds,
-          facilityNote: "Standard clinical hire request initiated via Facility Portal.",
+          candidateIds,
+          note: "Standard clinical hire request initiated via Facility Portal.",
         }),
       });
 
@@ -190,17 +208,12 @@ export default function FacilityDashboardPage() {
         throw new Error(resData.message || "Failed to submit hire request.");
       }
 
+      const n = candidateIds.length;
       setHireRequestSuccess(
-        `Hire request submitted successfully for ${appIds.length} candidate(s). Platform coordination team has been notified.`
+        `Hire request sent for ${n} candidate${n === 1 ? "" : "s"}. The platform coordination team has been notified.`
       );
-      setSelectedApplicantIds((prev) => prev.filter((id) => !appIds.includes(id)));
-
-      // Refresh dashboard data
-      const refreshRes = await fetch("/api/facility/dashboard", { credentials: "include" });
-      if (refreshRes.ok) {
-        const json = await refreshRes.json();
-        setData(json);
-      }
+      setSelectedApplicantIds((prev) => prev.filter((id) => !candidateIds.includes(id)));
+      await refreshDashboard();
     } catch (err: any) {
       alert(err.message || "An error occurred while submitting the hire request.");
     } finally {
@@ -208,10 +221,94 @@ export default function FacilityDashboardPage() {
     }
   };
 
-  const handleOpenRevealedCandidate = async (applicationId: string) => {
+  // When the job can next ask for more candidates (ISO), or null when it can ask now.
+  const moreCandidatesRetryAt = (jobId: string): string | null => {
+    // Jobs with no candidates are not in jobsWithApplicants; fall back to the jobs list.
+    const requestedAt =
+      data?.jobsWithApplicants.find((g) => g.jobId === jobId)?.moreCandidatesRequestedAt ??
+      data?.lastAddedJobs.find((j) => j.id === jobId)?.moreCandidatesRequestedAt;
+    const fromServer = requestedAt ? new Date(requestedAt).getTime() + MORE_CANDIDATES_COOLDOWN_MS : 0;
+    const fromSession = moreRetryAt[jobId] ? new Date(moreRetryAt[jobId]).getTime() : 0;
+    const retryAt = Math.max(fromServer, fromSession);
+    return retryAt > Date.now() ? new Date(retryAt).toISOString() : null;
+  };
+
+  const handleRequestMoreCandidates = async (jobId: string) => {
+    try {
+      setJobActionBusy(jobId);
+      const res = await fetch(`/api/facility/jobs/${jobId}/request-more-candidates`, {
+        method: "POST",
+        credentials: "include",
+      });
+      const json = await res.json().catch(() => ({}));
+      if (res.status === 429 && json.retryAt) {
+        setMoreRetryAt((prev) => ({ ...prev, [jobId]: json.retryAt }));
+        return;
+      }
+      if (!res.ok) throw new Error(json.message || "Unable to request more candidates.");
+      const requestedAt = json.moreCandidatesRequestedAt || new Date().toISOString();
+      setMoreRetryAt((prev) => ({
+        ...prev,
+        [jobId]: new Date(new Date(requestedAt).getTime() + MORE_CANDIDATES_COOLDOWN_MS).toISOString(),
+      }));
+      setHireRequestSuccess("Request sent. The platform team will look for more candidates for this job.");
+    } catch (err: any) {
+      alert(err.message || "Unable to request more candidates.");
+    } finally {
+      setJobActionBusy(null);
+    }
+  };
+
+  const handleCloseJob = async (jobId: string, jobTitle: string) => {
+    if (!confirm(`Close "${jobTitle}"? The job stops taking candidates and this cannot be undone.`)) return;
+    try {
+      setJobActionBusy(jobId);
+      const res = await fetch(`/api/facility/jobs/${jobId}/close`, { method: "POST", credentials: "include" });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.message || "Unable to close the job.");
+      setHireRequestSuccess(`Job closed. "${jobTitle}" no longer takes new candidates.`);
+      await refreshDashboard();
+    } catch (err: any) {
+      alert(err.message || "Unable to close the job.");
+    } finally {
+      setJobActionBusy(null);
+    }
+  };
+
+  // "Request more candidates" + "Close job" for a PUBLISHED job.
+  const renderJobActions = (jobId: string, jobTitle: string) => {
+    const retryAt = moreCandidatesRetryAt(jobId);
+    const busy = jobActionBusy === jobId;
+    const locked = busy || data?.canManageApplicants === false;
+    return (
+      <div className={styles.jobActionsRow}>
+        <button
+          type="button"
+          className={styles.hireRequestBtn}
+          disabled={locked || retryAt !== null}
+          onClick={() => handleRequestMoreCandidates(jobId)}
+        >
+          Request more candidates
+        </button>
+        <button
+          type="button"
+          className={styles.btnDangerOutline}
+          disabled={locked}
+          onClick={() => handleCloseJob(jobId, jobTitle)}
+        >
+          Close job
+        </button>
+        {retryAt && (
+          <span className={styles.applicantMeta}>Next request available {formatRetryAt(retryAt)}</span>
+        )}
+      </div>
+    );
+  };
+
+  const handleOpenRevealedCandidate = async (candidateId: string) => {
     try {
       setLoadingRevealedCandidate(true);
-      const res = await fetch(`/api/facility/candidates/${applicationId}/revealed-profile`, {
+      const res = await fetch(`/api/facility/candidates/${candidateId}/revealed-profile`, {
         credentials: "include",
       });
       const json = await res.json();
@@ -224,6 +321,16 @@ export default function FacilityDashboardPage() {
     }
   };
 
+  // Escape closes the revealed-candidate dialog
+  useEffect(() => {
+    if (!revealedCandidateModal) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setRevealedCandidateModal(null);
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [revealedCandidateModal]);
+
   const formatTimeAgo = (dateStr: string) => {
     const diffHours = Math.round((Date.now() - new Date(dateStr).getTime()) / (1000 * 60 * 60));
     if (diffHours < 1) return "Just now";
@@ -234,70 +341,28 @@ export default function FacilityDashboardPage() {
     return `${diffDays} days ago`;
   };
 
-  const headerContent = {
-    nav: [
-      { label: "Home", href: "/" },
-      { label: "About", href: "/about" },
-      { label: "Countries", href: "/countries", hasMenu: true },
-      { label: "Hospitals", href: "/hospitals" },
-      { label: "FAQ’s", href: "/faqs" },
-      { label: "Contact Us", href: "/contact" },
-    ],
-    jobsLink: { label: "Available Jobs", href: "/jobs" },
-    secondaryLink: null,
-    joinMenu: {
-      label: "Join Us",
-      items: [
-        { label: "Join as Healthcare Professional", href: "/login/doctor", icon: "doctor" as const },
-        { label: "Join as Hospital / Clinic", href: "/login/facility", icon: "facility" as const },
-      ],
-    },
-  };
 
   return (
     <div className={styles.portalContainer}>
-      <SiteHeader content={headerContent} activeHref="/dashboard/facility" />
+      <SiteHeader content={portalHeaderContent} activeHref="/dashboard/facility" />
 
       <main className={styles.portalMain}>
         {loading ? (
-          <div className={styles.loadingStateWrap}>
-            <div className={styles.spinner} />
-            <p style={{ color: "#5b6e84", fontSize: "15px" }}>Loading institutional dashboard...</p>
-          </div>
+          <PortalLoading label="Loading institutional dashboard..." />
         ) : error ? (
-          <div className={styles.errorStateWrap}>
-            <h2 style={{ color: "#0a2647", fontSize: "20px" }}>Unable to load dashboard</h2>
-            <p style={{ color: "#5b6e84", fontSize: "14px" }}>{error}</p>
-            <button onClick={() => window.location.reload()} className={styles.btnSolidTeal} style={{ marginTop: "12px" }}>
-              Try Again
-            </button>
-          </div>
+          <PortalError title="Unable to load dashboard" message={error} />
         ) : data ? (
           <>
             {/* Success Alert Banner for Hire Request */}
             {hireRequestSuccess && (
-              <div
-                style={{
-                  background: "#e8f3f3",
-                  border: "1px solid #1b8a8a",
-                  borderRadius: "12px",
-                  padding: "16px 20px",
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "space-between",
-                  color: "#0a2647",
-                  fontSize: "14px",
-                  fontWeight: 600,
-                }}
-              >
-                <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
-                  <TickCircle size={22} color="#1b8a8a" variant="Bold" />
-                  <span>{hireRequestSuccess}</span>
-                </div>
+              <div className={`${styles.notice} ${styles.noticeSuccess}`} role="status">
+                <TickCircle size={22} color="currentColor" variant="Bold" />
+                <p className={`${styles.noticeBody} ${styles.noticeText}`}>{hireRequestSuccess}</p>
                 <button
                   type="button"
                   onClick={() => setHireRequestSuccess(null)}
-                  style={{ background: "none", border: "none", cursor: "pointer", color: "#5b6e84" }}
+                  className={styles.noticeDismiss}
+                  aria-label="Dismiss message"
                 >
                   <CloseCircle size={20} color="currentColor" />
                 </button>
@@ -313,7 +378,7 @@ export default function FacilityDashboardPage() {
             </div>
 
             {/* 3 Stat Cards Across Top */}
-            <div className={styles.statCardsGrid}>
+            <div className={styles.statCardsGrid} data-reveal-stagger>
               <div className={styles.statCard}>
                 <div className={styles.statIconWrap}>
                   <Briefcase size={24} color="currentColor" variant="Outline" />
@@ -329,7 +394,7 @@ export default function FacilityDashboardPage() {
                   <People size={24} color="currentColor" variant="Outline" />
                 </div>
                 <div className={styles.statInfo}>
-                  <span className={styles.statLabel}>Total Applicants</span>
+                  <span className={styles.statLabel}>Total Candidates</span>
                   <span className={styles.statValue}>{data.stats.totalApplicants}</span>
                 </div>
               </div>
@@ -339,25 +404,28 @@ export default function FacilityDashboardPage() {
                   <Profile2User size={24} color="currentColor" variant="Outline" />
                 </div>
                 <div className={styles.statInfo}>
-                  <span className={styles.statLabel}>Recent Applicants</span>
+                  <span className={styles.statLabel}>Recent Candidates</span>
                   <span className={styles.statValue}>{data.stats.recentApplicants}</span>
                 </div>
               </div>
             </div>
 
+            {/* Hospital plan: hospitals work under a plan (not in Figma; reuses the portal card styling) */}
+            <FacilityPlanPanel />
+
             {/* Main 2-Column Grid */}
             <div className={`${styles.dashboardGrid} ${styles.dashboardGridFacility}`}>
               {/* Left Column */}
               <div className={styles.mainColumn}>
-                {/* JOB APPLICATIONS OVERVIEW Card */}
-                <div className={styles.panelCard} style={{ padding: "28px" }}>
-                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: "12px", marginBottom: "8px" }}>
+                {/* CANDIDATES OVERVIEW Card */}
+                <div className={`${styles.panelCard} ${styles.chartPanel}`}>
+                  <div className={styles.chartPanelHead}>
                     <div>
-                      <h2 className={styles.panelTitle} style={{ fontSize: "16px" }}>
-                        Job Applications Overview
+                      <h2 className={styles.panelTitle}>
+                        Candidates Overview
                       </h2>
-                      <p style={{ fontSize: "14px", color: "#8e9baa" }}>
-                        Applications received per month
+                      <p className={styles.chartSubtitle}>
+                        Candidates received per month
                         {data.analytics.length > 0
                           ? ` (${data.analytics[0].label} ${data.analytics[0].year} – ${
                               data.analytics[data.analytics.length - 1].label
@@ -368,10 +436,10 @@ export default function FacilityDashboardPage() {
 
                     <div className={styles.chartLegend}>
                       <div>
-                        <span className={styles.legendDotTeal} /> Admitted
+                        <span className={styles.legendDotTeal} /> Received
                       </div>
                       <div>
-                        <span className={styles.legendDotSlate} /> Completed
+                        <span className={styles.legendDotSlate} /> Hired
                       </div>
                     </div>
                   </div>
@@ -381,25 +449,21 @@ export default function FacilityDashboardPage() {
                     const totalAdmitted = data.analytics.reduce((sum, m) => sum + m.admitted, 0);
                     if (totalAdmitted === 0) {
                       return (
-                        <div
-                          className={styles.barChartContainer}
-                          style={{ alignItems: "center", justifyContent: "center" }}
-                          role="status"
-                        >
-                          <p style={{ fontSize: "14px", color: "#8e9baa", textAlign: "center" }}>
+                        <div className={`${styles.barChartContainer} ${styles.barChartEmpty}`} role="status">
+                          <p className={styles.mutedText}>
                             {data.analytics.length === 0
-                              ? "Application analytics are available once your facility account is approved."
-                              : "No applications received in this period yet."}
+                              ? "Candidate analytics are available once your facility account is approved."
+                              : "No candidates received in this period yet."}
                           </p>
                         </div>
                       );
                     }
                     const maxVal = Math.max(1, ...data.analytics.map((m) => Math.max(m.admitted, m.completed)));
                     const summary = data.analytics
-                      .map((m) => `${m.label} ${m.year}: ${m.admitted} received, ${m.completed} completed`)
+                      .map((m) => `${m.label} ${m.year}: ${m.admitted} received, ${m.completed} hired`)
                       .join("; ");
                     return (
-                      <div className={styles.barChartContainer} role="img" aria-label={`Applications per month. ${summary}`}>
+                      <div className={styles.barChartContainer} role="img" aria-label={`Candidates per month. ${summary}`}>
                         {data.analytics.map((item) => {
                           const tealHeight = Math.round((item.admitted / maxVal) * 100);
                           const slateHeight = Math.round((item.completed / maxVal) * 100);
@@ -435,106 +499,39 @@ export default function FacilityDashboardPage() {
                     </Link>
                   </div>
 
-                  <div className={styles.jobCardsList}>
+                  {data.lastAddedJobs.length === 0 ? (
+                    <p className={styles.emptyInline}>
+                      No jobs yet. <Link href="/request-medical-staff">Request medical staff</Link> to post your first job.
+                    </p>
+                  ) : (
+                  <div className={styles.jobCardsList} data-reveal-stagger>
                     {data.lastAddedJobs.map((job) => (
                       <div key={job.id} className={styles.jobCard}>
                         <div className={styles.jobCardTopRow}>
-                          <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+                          <div className={styles.jobStatusRow}>
                             <span className={styles.jobRef}>{job.ref}</span>
-                            {job.status === "PENDING_REVIEW" && (
-                              <span
-                                style={{
-                                  fontSize: "12px",
-                                  fontWeight: 700,
-                                  backgroundColor: "#fef3c7",
-                                  color: "#b45309",
-                                  border: "1px solid #fde68a",
-                                  borderRadius: "12px",
-                                  padding: "2px 10px",
-                                }}
-                              >
-                                ⏳ Pending Platform Review
-                              </span>
-                            )}
-                            {job.status === "PUBLISHED" && (
-                              <span
-                                style={{
-                                  fontSize: "12px",
-                                  fontWeight: 700,
-                                  backgroundColor: "#ecfdf5",
-                                  color: "#047857",
-                                  border: "1px solid #a7f3d0",
-                                  borderRadius: "12px",
-                                  padding: "2px 10px",
-                                }}
-                              >
-                                ✓ Published
-                              </span>
-                            )}
-                            {job.status === "CHANGES_REQUESTED" && (
-                              <span
-                                style={{
-                                  fontSize: "12px",
-                                  fontWeight: 700,
-                                  backgroundColor: "#fff7ed",
-                                  color: "#c2410c",
-                                  border: "1px solid #fed7aa",
-                                  borderRadius: "12px",
-                                  padding: "2px 10px",
-                                }}
-                              >
-                                ✎ Changes requested
-                              </span>
-                            )}
-                            {job.status === "REJECTED" && (
-                              <span
-                                style={{
-                                  fontSize: "12px",
-                                  fontWeight: 700,
-                                  backgroundColor: "#fef2f2",
-                                  color: "#b91c1c",
-                                  border: "1px solid #fecaca",
-                                  borderRadius: "12px",
-                                  padding: "2px 10px",
-                                }}
-                              >
-                                ✕ Rejected
-                              </span>
-                            )}
+                            {job.status === "PENDING_REVIEW" && <span className={`${styles.badge} ${styles.badgeWarning}`}>Pending platform review</span>}
+                            {job.status === "PUBLISHED" && <span className={`${styles.badge} ${styles.badgeSuccess}`}>Published</span>}
+                            {job.status === "CHANGES_REQUESTED" && <span className={`${styles.badge} ${styles.badgeWarning}`}>Changes requested</span>}
+                            {job.status === "REJECTED" && <span className={`${styles.badge} ${styles.badgeDanger}`}>Rejected</span>}
+                            {job.status === "CLOSED" && <span className={`${styles.badge} ${styles.badgeNeutral}`}>Closed</span>}
                           </div>
                           <span className={styles.jobTypePill}>{job.employmentType}</span>
                         </div>
 
                         {job.status === "CHANGES_REQUESTED" && job.reviewNote && (
-                          <div
-                            role="note"
-                            style={{
-                              marginTop: "8px",
-                              padding: "8px 12px",
-                              backgroundColor: "#fff7ed",
-                              border: "1px solid #fed7aa",
-                              borderRadius: "8px",
-                              fontSize: "13px",
-                              color: "#9a3412",
-                            }}
-                          >
-                            <strong>The platform asked for changes:</strong> {job.reviewNote}
+                          <div role="note" className={`${styles.notice} ${styles.noticeWarning} ${styles.noticeCompact}`}>
+                            <p className={styles.noticeText}>
+                              <strong>The platform asked for changes:</strong> {job.reviewNote}
+                            </p>
                           </div>
                         )}
 
                         {job.status === "REJECTED" && job.reviewNote && (
-                          <div
-                            style={{
-                              marginTop: "8px",
-                              padding: "8px 12px",
-                              backgroundColor: "#fff1f2",
-                              border: "1px solid #ffe4e6",
-                              borderRadius: "8px",
-                              fontSize: "13px",
-                              color: "#be123c",
-                            }}
-                          >
-                            <strong>Review Feedback:</strong> {job.reviewNote}
+                          <div role="note" className={`${styles.notice} ${styles.noticeDanger} ${styles.noticeCompact}`}>
+                            <p className={styles.noticeText}>
+                              <strong>Review Feedback:</strong> {job.reviewNote}
+                            </p>
                           </div>
                         )}
 
@@ -572,14 +569,26 @@ export default function FacilityDashboardPage() {
                               Edit and resubmit <ArrowRight size={16} color="currentColor" />
                             </Link>
                           ) : (
-                            <span style={{ fontSize: "13px", color: "#64748b", fontWeight: 600 }}>
-                              {job.status === "PENDING_REVIEW" ? "Under platform review" : job.status === "REJECTED" ? "Submission rejected" : "Not published"}
+                            <span className={styles.jobStateText}>
+                              {job.status === "PENDING_REVIEW"
+                                ? "Under platform review"
+                                : job.status === "REJECTED"
+                                  ? "Submission rejected"
+                                  : job.status === "CLOSED"
+                                    ? "Closed"
+                                    : "Not published"}
                             </span>
                           )}
                         </div>
+
+                        {/* Jobs with candidates carry these actions in the Candidates panel instead. */}
+                        {job.status === "PUBLISHED" &&
+                          !data.jobsWithApplicants.some((g) => g.jobId === job.id) &&
+                          renderJobActions(job.id, job.title)}
                       </div>
                     ))}
                   </div>
+                  )}
                 </div>
               </div>
 
@@ -601,11 +610,9 @@ export default function FacilityDashboardPage() {
                   </div>
 
                   {notifications.length === 0 ? (
-                    <p style={{ color: "#8e9baa", fontSize: "14px", padding: "16px 0", textAlign: "center" }}>
-                      No new notifications.
-                    </p>
+                    <p className={styles.emptyInline}>No new notifications.</p>
                   ) : (
-                    <div className={styles.notificationList}>
+                    <div className={styles.notificationList} data-reveal-stagger>
                       {notifications.map((n) => (
                         <div key={n.id} className={styles.notificationItem}>
                           <div className={styles.notificationTop}>
@@ -619,37 +626,30 @@ export default function FacilityDashboardPage() {
                   )}
                 </div>
 
-                {/* AVAILABLE APPLICANTS Panel (Grouped Under Each Job Requisition) */}
+                {/* CANDIDATES Panel (grouped under each job). Only candidates the platform sent; no source shown. */}
                 <div className={styles.panelCard} id="applicants">
                   <div className={styles.panelHeader}>
-                    <span className={styles.panelTitle}>Available Applicants</span>
-                    <span style={{ fontSize: "12px", color: "#8e9baa", fontWeight: 600 }}>
-                      Grouped by Job Requisition
-                    </span>
+                    <span className={styles.panelTitle}>Candidates</span>
+                    <span className={styles.panelHint}>Grouped by Job Requisition</span>
                   </div>
 
                   {/* Account Status Alert if not approved */}
                   {data.canManageApplicants === false && (
-                    <div
-                      style={{
-                        background: "#fffbeb",
-                        border: "1px solid #fde68a",
-                        color: "#92400e",
-                        borderRadius: "10px",
-                        padding: "14px 16px",
-                        fontSize: "13px",
-                        marginBottom: "16px",
-                        lineHeight: "1.5",
-                      }}
-                    >
-                      <strong>Account Under Review:</strong> Your healthcare facility account is currently pending platform approval. Reviewing candidate applicants and submitting hire requests will be activated once institutional credentials are confirmed.
+                    <div className={`${styles.notice} ${styles.noticeWarning} ${styles.noticeCompact}`} role="status">
+                      <p className={styles.noticeText}>
+                        Your facility account is awaiting platform approval. Candidates appear here once it is approved.
+                      </p>
                     </div>
                   )}
 
                   {data.jobsWithApplicants && data.jobsWithApplicants.length > 0 ? (
-                    <div style={{ display: "flex", flexDirection: "column", gap: "20px" }}>
+                    <div className={styles.applicantGroups} data-reveal-stagger>
                       {data.jobsWithApplicants.map((jobGroup) => {
-                        const jobAppIds = jobGroup.applicants.map((a) => a.applicationId);
+                        // Only FORWARDED candidates can still be selected for a hire request.
+                        const jobAppIds = jobGroup.applicants
+                          .filter((a) => a.status === "FORWARDED")
+                          .map((a) => a.candidateId);
+                        const isPublished = jobGroup.jobStatus === "PUBLISHED";
                         const selectedInJob = selectedApplicantIds.filter((id) => jobAppIds.includes(id));
                         const allSelectedForJob = jobAppIds.length > 0 && selectedInJob.length === jobAppIds.length;
 
@@ -664,63 +664,80 @@ export default function FacilityDashboardPage() {
                         };
 
                         return (
-                          <div key={jobGroup.jobId} className={styles.applicantGroup}>
-                            {/* Job Group Header: requisition, applicant count, Select All, selected count and Request Hire stay together */}
+                          <div
+                            key={jobGroup.jobId}
+                            className={styles.applicantGroup}
+                            data-testid="candidate-group"
+                            data-job-id={jobGroup.jobId}
+                          >
+                            {/* Job Group Header: requisition, candidate count, Select All, selected count and Request Hire stay together */}
                             <div className={styles.applicantGroupHeader}>
                               <div className={styles.applicantGroupTitleBlock}>
                                 <div className={styles.applicantGroupTitleRow}>
                                   <span className={styles.candidateCodeTag}>{jobGroup.jobRef}</span>
                                   <h3 className={styles.applicantGroupTitle}>{jobGroup.jobTitle}</h3>
+                                  {jobGroup.jobStatus === "CLOSED" && (
+                                    <span className={`${styles.badge} ${styles.badgeNeutral}`}>Closed</span>
+                                  )}
                                 </div>
                                 <span className={styles.applicantMeta}>
-                                  {jobGroup.totalApplicants} candidate{jobGroup.totalApplicants === 1 ? "" : "s"} applied
+                                  {jobGroup.totalApplicants} candidate{jobGroup.totalApplicants === 1 ? "" : "s"}
                                 </span>
                               </div>
 
                               {/* Per-job Batch Action Bar */}
-                              <div className={styles.applicantGroupActions}>
-                                <label className={styles.selectAllLabel}>
-                                  <input
-                                    type="checkbox"
-                                    className={styles.applicantCheckbox}
-                                    checked={allSelectedForJob}
-                                    onChange={handleSelectAllForJob}
-                                    disabled={data.canManageApplicants === false}
-                                  />
-                                  <span>Select All ({jobGroup.applicants.length})</span>
-                                </label>
+                              {isPublished && (
+                                <div className={styles.applicantGroupActions}>
+                                  <label className={styles.selectAllLabel}>
+                                    <input
+                                      type="checkbox"
+                                      className={styles.applicantCheckbox}
+                                      checked={allSelectedForJob}
+                                      onChange={handleSelectAllForJob}
+                                      disabled={data.canManageApplicants === false || jobAppIds.length === 0}
+                                    />
+                                    <span>Select All ({jobAppIds.length})</span>
+                                  </label>
 
-                                <button
-                                  type="button"
-                                  className={styles.batchButton}
-                                  disabled={
-                                    selectedInJob.length === 0 ||
-                                    submittingHireRequest ||
-                                    data.canManageApplicants === false
-                                  }
-                                  onClick={() => handleSubmitHireRequest(selectedInJob, jobGroup.jobId)}
-                                >
-                                  Request Hire ({selectedInJob.length})
-                                </button>
-                              </div>
+                                  <button
+                                    type="button"
+                                    className={styles.batchButton}
+                                    disabled={
+                                      selectedInJob.length === 0 ||
+                                      submittingHireRequest ||
+                                      data.canManageApplicants === false
+                                    }
+                                    onClick={() => handleSubmitHireRequest(selectedInJob, jobGroup.jobId)}
+                                  >
+                                    Request Hire ({selectedInJob.length})
+                                  </button>
+                                </div>
+                              )}
                             </div>
 
-                            {/* Applicants under this specific job requisition */}
+                            {isPublished && renderJobActions(jobGroup.jobId, jobGroup.jobTitle)}
+
+                            {/* Candidates under this specific job requisition */}
                             <div className={styles.applicantRowsList}>
                               {jobGroup.applicants.map((applicant) => {
-                                const isSelected = selectedApplicantIds.includes(applicant.applicationId);
-                                const isRequested = applicant.status === "HIRE_REQUESTED";
-                                const releaseStatus = applicant.isIdentityReleased
-                                  ? { label: "Identity released", tone: styles.releaseReleased }
-                                  : isRequested
-                                    ? applicant.doctorConsentStatus === "DECLINED"
-                                      ? { label: "Declined by doctor", tone: styles.releaseDeclined }
-                                      : { label: "Awaiting consent", tone: styles.releasePending }
-                                    : { label: "Not requested", tone: styles.releaseNone };
+                                const isSelected = selectedApplicantIds.includes(applicant.candidateId);
+                                const canSelect = isPublished && applicant.status === "FORWARDED";
+                                const isRequested = applicant.status !== "FORWARDED";
+                                const releaseStatus =
+                                  applicant.status === "HIRED"
+                                    ? { label: "Hired", tone: styles.releaseReleased }
+                                    : applicant.isIdentityReleased
+                                      ? { label: "Identity released", tone: styles.releaseReleased }
+                                      : isRequested
+                                        ? applicant.doctorConsentStatus === "DECLINED"
+                                          ? { label: "Declined by doctor", tone: styles.releaseDeclined }
+                                          : { label: "Awaiting consent", tone: styles.releasePending }
+                                        : { label: "Not requested", tone: styles.releaseNone };
 
                                 return (
                                   <div
-                                    key={applicant.applicationId}
+                                    key={applicant.candidateId}
+                                    data-testid="candidate-row"
                                     className={`${styles.applicantCardRow} ${isSelected ? styles.applicantCardRowSelected : ""}`}
                                   >
                                     <div className={styles.applicantRowLeft}>
@@ -728,12 +745,12 @@ export default function FacilityDashboardPage() {
                                         type="checkbox"
                                         className={styles.applicantCheckbox}
                                         checked={isSelected}
-                                        onChange={() => toggleSelectApplicant(applicant.applicationId)}
-                                        disabled={data.canManageApplicants === false}
+                                        onChange={() => toggleSelectApplicant(applicant.candidateId)}
+                                        disabled={data.canManageApplicants === false || !canSelect}
                                         aria-label={`Select ${applicant.candidateCode}`}
                                       />
                                       <div className={styles.applicantInfo}>
-                                        <h4 className={styles.applicantJobTitle}>{applicant.jobTitle}</h4>
+                                        <h4 className={styles.applicantJobTitle}>{applicant.title}</h4>
                                         <span className={styles.applicantMeta}>
                                           {applicant.specialty} • {applicant.yearsOfExperience} yrs
                                         </span>
@@ -750,7 +767,7 @@ export default function FacilityDashboardPage() {
                                           <button
                                             type="button"
                                             className={styles.hireRequestBtn}
-                                            onClick={() => handleOpenRevealedCandidate(applicant.applicationId)}
+                                            onClick={() => handleOpenRevealedCandidate(applicant.candidateId)}
                                             disabled={loadingRevealedCandidate}
                                           >
                                             View Details & CV
@@ -765,12 +782,12 @@ export default function FacilityDashboardPage() {
                                             </button>
                                           )}
                                         </>
-                                      ) : !isRequested ? (
+                                      ) : canSelect ? (
                                         <button
                                           type="button"
                                           className={styles.hireRequestBtn}
                                           disabled={submittingHireRequest || data.canManageApplicants === false}
-                                          onClick={() => handleSubmitHireRequest([applicant.applicationId], jobGroup.jobId)}
+                                          onClick={() => handleSubmitHireRequest([applicant.candidateId], jobGroup.jobId)}
                                         >
                                           Request to hire
                                         </button>
@@ -785,8 +802,8 @@ export default function FacilityDashboardPage() {
                       })}
                     </div>
                   ) : (
-                    <p style={{ color: "#8e9baa", fontSize: "14px", padding: "24px 0", textAlign: "center" }}>
-                      No candidate applicants currently awaiting review for your active job postings.
+                    <p className={styles.emptyInline}>
+                      No candidates yet. The platform sends suitable candidates here once they are reviewed.
                     </p>
                   )}
                 </div>
@@ -796,102 +813,70 @@ export default function FacilityDashboardPage() {
         ) : null}
       </main>
 
-      {/* Revealed Candidate Profile Modal */}
+      {/* Revealed Candidate Profile Modal (only reachable once identity release is approved with consent) */}
       {revealedCandidateModal && (
-        <div
-          style={{
-            position: "fixed",
-            inset: 0,
-            zIndex: 9998,
-            backgroundColor: "rgba(10, 38, 71, 0.65)",
-            backdropFilter: "blur(4px)",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            padding: "16px",
-          }}
-          onClick={() => setRevealedCandidateModal(null)}
-        >
+        <div className={styles.modalBackdrop} onClick={() => setRevealedCandidateModal(null)}>
           <div
-            style={{
-              width: "100%",
-              maxWidth: "700px",
-              maxHeight: "85vh",
-              overflowY: "auto",
-              backgroundColor: "#ffffff",
-              borderRadius: "20px",
-              padding: "32px",
-              boxShadow: "0 20px 40px rgba(0,0,0,0.2)",
-            }}
+            className={`${styles.modalCard} ${styles.candidateDialog}`}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="revealed-candidate-title"
             onClick={(e) => e.stopPropagation()}
           >
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "20px" }}>
+            <div className={styles.modalHeader}>
               <div>
-                <span style={{ fontSize: "12px", fontWeight: 700, color: "#1b8a8a", background: "#e8f3f3", padding: "2px 8px", borderRadius: "6px" }}>
-                  Candidate ID: {revealedCandidateModal.candidateCode}
-                </span>
-                <h2 style={{ fontSize: "22px", fontWeight: 700, color: "#0a2647", margin: "6px 0 0" }}>
+                <span className={styles.consentRef}>Candidate ID: {revealedCandidateModal.candidateCode}</span>
+                <h2 className={styles.modalTitle} id="revealed-candidate-title">
                   {revealedCandidateModal.fullName}
                 </h2>
-                <span style={{ fontSize: "14px", color: "#5b6e84" }}>
+                <p className={styles.modalSubtitle}>
                   {revealedCandidateModal.currentJobTitle} • {revealedCandidateModal.yearsOfExperience} years experience
-                </span>
+                </p>
               </div>
               <button
                 type="button"
                 onClick={() => setRevealedCandidateModal(null)}
-                style={{ background: "none", border: "none", cursor: "pointer", color: "#64748b" }}
+                className={styles.modalCloseBtn}
+                aria-label="Close candidate details"
+                autoFocus
               >
-                <CloseCircle size={26} color="currentColor" />
+                <CloseCircle size={22} color="currentColor" />
               </button>
             </div>
 
             {/* Contact Details */}
-            <div style={{ background: "#f8fafc", padding: "16px", borderRadius: "12px", marginBottom: "20px" }}>
-              <h3 style={{ fontSize: "14px", fontWeight: 700, color: "#0a2647", marginBottom: "10px" }}>
-                Contact Information
-              </h3>
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px", fontSize: "13px" }}>
+            <section className={styles.dialogSection}>
+              <h3 className={styles.dialogSectionTitle}>Contact Information</h3>
+              <dl className={styles.detailGrid}>
                 <div>
-                  <span style={{ color: "#5b6e84" }}>Email: </span>
-                  <strong style={{ color: "#0a2647" }}>{revealedCandidateModal.email || "N/A"}</strong>
+                  <dt className={styles.detailLabel}>Email</dt>
+                  <dd className={styles.detailValue}>{revealedCandidateModal.email || "N/A"}</dd>
                 </div>
                 <div>
-                  <span style={{ color: "#5b6e84" }}>Phone: </span>
-                  <strong style={{ color: "#0a2647" }}>{revealedCandidateModal.phone || "N/A"}</strong>
+                  <dt className={styles.detailLabel}>Phone</dt>
+                  <dd className={styles.detailValue}>{revealedCandidateModal.phone || "N/A"}</dd>
                 </div>
                 <div>
-                  <span style={{ color: "#5b6e84" }}>Nationality: </span>
-                  <strong style={{ color: "#0a2647" }}>{revealedCandidateModal.nationality || "N/A"}</strong>
+                  <dt className={styles.detailLabel}>Nationality</dt>
+                  <dd className={styles.detailValue}>{revealedCandidateModal.nationality || "N/A"}</dd>
                 </div>
                 <div>
-                  <span style={{ color: "#5b6e84" }}>Location: </span>
-                  <strong style={{ color: "#0a2647" }}>{revealedCandidateModal.currentLocation || "N/A"}</strong>
+                  <dt className={styles.detailLabel}>Location</dt>
+                  <dd className={styles.detailValue}>{revealedCandidateModal.currentLocation || "N/A"}</dd>
                 </div>
-              </div>
-            </div>
+              </dl>
+            </section>
 
             {/* CV Download Button */}
             {revealedCandidateModal.cv && (
-              <div style={{ marginBottom: "20px" }}>
+              <div>
                 <a
                   href={revealedCandidateModal.cv.downloadUrl}
                   target="_blank"
                   rel="noreferrer"
-                  style={{
-                    display: "inline-flex",
-                    alignItems: "center",
-                    gap: "8px",
-                    padding: "12px 20px",
-                    borderRadius: "10px",
-                    backgroundColor: "#1b8a8a",
-                    color: "#ffffff",
-                    fontWeight: 700,
-                    fontSize: "14px",
-                    textDecoration: "none",
-                  }}
+                  className={styles.btnSolidTeal}
                 >
-                  <DocumentDownload size={20} color="#ffffff" />
+                  <DocumentDownload size={20} color="currentColor" />
                   <span>Download Verified CV ({revealedCandidateModal.cv.originalName})</span>
                 </a>
               </div>
@@ -899,39 +884,35 @@ export default function FacilityDashboardPage() {
 
             {/* Experiences */}
             {revealedCandidateModal.experiences && revealedCandidateModal.experiences.length > 0 && (
-              <div style={{ marginBottom: "20px" }}>
-                <h3 style={{ fontSize: "14px", fontWeight: 700, color: "#0a2647", marginBottom: "8px" }}>
-                  Clinical Experience
-                </h3>
-                <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+              <section className={styles.dialogSection}>
+                <h3 className={styles.dialogSectionTitle}>Clinical Experience</h3>
+                <ul className={styles.detailList}>
                   {revealedCandidateModal.experiences.map((exp: any, idx: number) => (
-                    <div key={idx} style={{ padding: "10px 14px", background: "#f8fafc", borderRadius: "8px", fontSize: "13px" }}>
-                      <strong style={{ color: "#0a2647" }}>{exp.position}</strong> at {exp.organization}
-                    </div>
+                    <li key={idx}>
+                      <strong>{exp.position}</strong> at {exp.organization}
+                    </li>
                   ))}
-                </div>
-              </div>
+                </ul>
+              </section>
             )}
 
             {/* Licenses */}
             {revealedCandidateModal.licenses && revealedCandidateModal.licenses.length > 0 && (
-              <div style={{ marginBottom: "20px" }}>
-                <h3 style={{ fontSize: "14px", fontWeight: 700, color: "#0a2647", marginBottom: "8px" }}>
-                  Licenses & Accreditations
-                </h3>
-                <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+              <section className={styles.dialogSection}>
+                <h3 className={styles.dialogSectionTitle}>Licenses & Accreditations</h3>
+                <ul className={styles.detailList}>
                   {revealedCandidateModal.licenses.map((lic: any, idx: number) => (
-                    <div key={idx} style={{ padding: "10px 14px", background: "#f8fafc", borderRadius: "8px", fontSize: "13px" }}>
-                      <strong style={{ color: "#0a2647" }}>{lic.licenseType}</strong> ({lic.issuingAuthority}) • Reg: {lic.registrationNumber}
-                    </div>
+                    <li key={idx}>
+                      <strong>{lic.licenseType}</strong> ({lic.issuingAuthority}) • Reg: {lic.registrationNumber}
+                    </li>
                   ))}
-                </div>
-              </div>
+                </ul>
+              </section>
             )}
 
             {/* Launch chat action */}
             {revealedCandidateModal.conversationId && (
-              <div style={{ paddingTop: "16px", borderTop: "1px solid #e2e8f0" }}>
+              <div className={styles.dialogFooter}>
                 <button
                   type="button"
                   onClick={() => {
@@ -939,21 +920,9 @@ export default function FacilityDashboardPage() {
                     setRevealedCandidateModal(null);
                     setActiveChatConversationId(cid);
                   }}
-                  style={{
-                    padding: "12px 24px",
-                    borderRadius: "10px",
-                    backgroundColor: "#0a2647",
-                    color: "#ffffff",
-                    border: "none",
-                    fontWeight: 700,
-                    fontSize: "14px",
-                    cursor: "pointer",
-                    display: "inline-flex",
-                    alignItems: "center",
-                    gap: "8px",
-                  }}
+                  className={styles.btnNavy}
                 >
-                  <Messages1 size={18} color="#ffffff" />
+                  <Messages1 size={18} color="currentColor" />
                   <span>Open 3-Party Coordination Chat</span>
                 </button>
               </div>

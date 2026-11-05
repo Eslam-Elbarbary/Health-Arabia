@@ -17,8 +17,11 @@ const limitOf = (req: Request, max = 100, def = 25) => Math.min(max, Math.max(1,
 // ---------------------------------------------------------------------------
 adminPlatformRouter.get("/badge-counts", async (_req: Request, res: Response) => {
   try {
-    const [pendingAccounts, doctorChanges, facilityChanges, jobsPending, releasesToDecide, placementsReady, contactNew, deletionOpen] = await Promise.all([
+    const [pendingAccounts, pendingHealthcare, pendingHospitals, pendingSubscriptions, doctorChanges, facilityChanges, jobsPending, releasesToDecide, placementsReady, contactNew, deletionOpen] = await Promise.all([
       prisma.user.count({ where: { role: { in: ["DOCTOR", "FACILITY"] }, status: "PENDING_REVIEW" } }),
+      prisma.user.count({ where: { role: "DOCTOR", status: "PENDING_REVIEW" } }),
+      prisma.user.count({ where: { role: "FACILITY", status: "PENDING_REVIEW" } }),
+      prisma.facilitySubscription.count({ where: { status: "PENDING_ACTIVATION" } }),
       prisma.doctorProfileChangeRequest.count({ where: { status: "PENDING" } }),
       prisma.facilityProfileChangeRequest.count({ where: { status: "PENDING" } }),
       prisma.job.count({ where: { status: "PENDING_REVIEW" } }),
@@ -29,7 +32,7 @@ adminPlatformRouter.get("/badge-counts", async (_req: Request, res: Response) =>
       prisma.contactSubmission.count({ where: { status: "NEW" } }),
       prisma.accountDeletionRequest.count({ where: { status: { in: ["REQUESTED", "IN_REVIEW"] } } }),
     ]);
-    res.json({ status: "success", counts: { pendingAccounts, doctorChanges, facilityChanges, jobsPending, releasesToDecide, placementsReady, contactNew, deletionOpen } });
+    res.json({ status: "success", counts: { pendingAccounts, pendingHealthcare, pendingHospitals, pendingSubscriptions, doctorChanges, facilityChanges, jobsPending, releasesToDecide, placementsReady, contactNew, deletionOpen } });
   } catch (error) {
     console.error("Admin badge counts error:", error);
     res.status(500).json({ status: "error", message: "Failed to load counts." });
@@ -73,8 +76,8 @@ adminPlatformRouter.get("/overview", async (req: Request, res: Response) => {
       prisma.user.count({ where: { role: "FACILITY", status: "APPROVED" } }),
       prisma.job.count({ where: { status: "PENDING_REVIEW" } }),
       prisma.job.count({ where: { status: "PUBLISHED" } }),
-      prisma.application.groupBy({ by: ["status"], _count: { _all: true } }),
-      prisma.application.count({ where: { hireRequestItems: { none: {} } } }),
+      prisma.jobCandidate.groupBy({ by: ["status"], where: { source: "APPLIED" }, _count: { _all: true } }),
+      prisma.application.count({ where: { NOT: { candidate: { hireRequestItems: { some: {} } } } } }),
       prisma.hireRequest.groupBy({ by: ["status"], _count: { _all: true } }),
       prisma.identityRelease.count({ where: { status: "PENDING", doctorConsentStatus: "PENDING" } }),
       prisma.identityRelease.count({ where: { status: "PENDING", doctorConsentStatus: "GRANTED" } }),
@@ -97,10 +100,10 @@ adminPlatformRouter.get("/overview", async (req: Request, res: Response) => {
       prisma.$queryRaw<Array<{ day: string; n: bigint }>>`SELECT to_char(date_trunc('day', "submittedAt"), 'YYYY-MM-DD') AS day, count(*)::bigint AS n FROM "Application" WHERE "submittedAt" >= ${since} GROUP BY 1`,
       prisma.$queryRaw<Array<{ week: string; n: bigint }>>`SELECT to_char(date_trunc('week', "createdAt"), 'YYYY-MM-DD') AS week, count(*)::bigint AS n FROM "AuditLog" WHERE action = 'PLACEMENT_COMPLETED' AND "createdAt" >= ${since} GROUP BY 1`,
       prisma.application.count({ where: { submittedAt: { gte: since } } }),
-      prisma.application.count({ where: { submittedAt: { gte: since }, hireRequestItems: { some: {} } } }),
-      prisma.application.count({ where: { submittedAt: { gte: since }, hireRequestItems: { some: { identityRelease: { doctorConsentStatus: "GRANTED" } } } } }),
-      prisma.application.count({ where: { submittedAt: { gte: since }, hireRequestItems: { some: { identityRelease: { status: "APPROVED" } } } } }),
-      prisma.application.count({ where: { submittedAt: { gte: since }, status: "HIRED" } }),
+      prisma.application.count({ where: { submittedAt: { gte: since }, candidate: { hireRequestItems: { some: {} } } } }),
+      prisma.application.count({ where: { submittedAt: { gte: since }, candidate: { hireRequestItems: { some: { identityRelease: { doctorConsentStatus: "GRANTED" } } } } } }),
+      prisma.application.count({ where: { submittedAt: { gte: since }, candidate: { hireRequestItems: { some: { identityRelease: { status: "APPROVED" } } } } } }),
+      prisma.application.count({ where: { submittedAt: { gte: since }, candidate: { status: "HIRED" } } }),
       prisma.application.groupBy({ by: ["anonymousSpecialtyId"], where: { submittedAt: { gte: since } }, _count: { _all: true }, orderBy: { _count: { anonymousSpecialtyId: "desc" } }, take: 6 }),
       prisma.job.groupBy({ by: ["countryId"], where: { status: "PUBLISHED" }, _count: { _all: true }, orderBy: { _count: { countryId: "desc" } }, take: 6 }),
     ]);

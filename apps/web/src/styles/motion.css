@@ -1,0 +1,771 @@
+/* ==========================================================================
+   Motion layer (additive). Loaded after globals.css; behaviour lives in components/motion/MotionLayer.tsx.
+
+   Rules this file follows:
+   - Content is never hidden unless the script has run (html[data-motion-ready] / html[data-reveal-ready]).
+   - Only transform, opacity and filter are animated (no layout properties).
+   - Everything moving is switched off for prefers-reduced-motion and paused while the tab is hidden.
+   - Pointer effects only exist where there is a real mouse: (hover: hover) and (pointer: fine).
+   Tune the whole layer with the variables below.
+   ========================================================================== */
+
+:root {
+  --mo-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --mo-ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --mo-dur: 0.8s; /* reveal duration */
+  --mo-stagger: 90ms; /* gap between staggered children */
+  --mo-tilt: 5; /* max card tilt in degrees (see MotionLayer) */
+  --mo-parallax: 1; /* 0 turns pointer / scroll parallax off, 1 is normal */
+  --mo-float-dur: 22s; /* decorative shapes */
+  --mo-marquee-dur: 46s; /* time for one full ticker loop */
+  --mo-glow: rgba(27, 138, 138, 0.28);
+}
+
+/* --------------------------------------------------------------------------
+   Scroll progress bar (element rendered by MotionLayer)
+   -------------------------------------------------------------------------- */
+.mo-progress {
+  position: fixed;
+  inset: 0 0 auto 0;
+  z-index: 1500;
+  height: 3px;
+  pointer-events: none;
+  background: linear-gradient(90deg, var(--green-500), var(--green-400) 60%, #7cc6c6);
+  transform-origin: 0 50%;
+  transform: scaleX(0);
+  opacity: 0;
+  transition: opacity 0.3s ease;
+}
+
+html[data-scrolled] .mo-progress {
+  opacity: 1;
+}
+
+/* --------------------------------------------------------------------------
+   Header: hides while reading down, returns on any upward scroll (never while it is hovered,
+   focused or has an open menu - MotionLayer checks that before setting data-mo-hidden)
+   -------------------------------------------------------------------------- */
+body > header[class] {
+  transition:
+    transform 0.4s var(--mo-ease),
+    box-shadow var(--duration, 240ms) ease;
+}
+
+body > header[data-mo-hidden] {
+  transform: translateY(-101%);
+}
+
+/* --------------------------------------------------------------------------
+   Reveal variants: add the name as the value, e.g. data-reveal="left" or data-reveal-stagger="scale".
+   They reuse the existing is-revealed class, so ScrollReveal needs no change.
+   -------------------------------------------------------------------------- */
+@keyframes mo-fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes mo-left {
+  from { opacity: 0; transform: translate3d(-48px, 0, 0); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes mo-right {
+  from { opacity: 0; transform: translate3d(48px, 0, 0); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes mo-scale {
+  from { opacity: 0; transform: scale(0.9); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes mo-blur {
+  from { opacity: 0; filter: blur(14px); transform: translate3d(0, 14px, 0); }
+  to { opacity: 1; filter: none; transform: none; }
+}
+@keyframes mo-mask {
+  from { opacity: 0.4; clip-path: inset(0 0 100% 0 round 16px); transform: scale(1.04); }
+  to { opacity: 1; clip-path: inset(0 0 0 0 round 16px); transform: none; }
+}
+@keyframes mo-pop {
+  0% { opacity: 0; transform: scale(0.4) rotate(-12deg); }
+  70% { opacity: 1; transform: scale(1.12) rotate(3deg); }
+  100% { opacity: 1; transform: none; }
+}
+
+[data-reveal="fade"].is-revealed { animation: mo-fade var(--mo-dur) var(--mo-ease) backwards; }
+[data-reveal="left"].is-revealed { animation: mo-left var(--mo-dur) var(--mo-ease) backwards; }
+[data-reveal="right"].is-revealed { animation: mo-right var(--mo-dur) var(--mo-ease) backwards; }
+[data-reveal="scale"].is-revealed { animation: mo-scale var(--mo-dur) var(--mo-ease) backwards; }
+[data-reveal="blur"].is-revealed { animation: mo-blur calc(var(--mo-dur) + 0.2s) var(--mo-ease) backwards; }
+[data-reveal="mask"].is-revealed { animation: mo-mask 1.1s var(--mo-ease) backwards; }
+
+[data-reveal-stagger="fade"].is-revealed > * { animation: mo-fade var(--mo-dur) var(--mo-ease) calc(var(--reveal-i, 0) * var(--mo-stagger)) backwards; }
+[data-reveal-stagger="left"].is-revealed > * { animation: mo-left var(--mo-dur) var(--mo-ease) calc(var(--reveal-i, 0) * var(--mo-stagger)) backwards; }
+[data-reveal-stagger="right"].is-revealed > * { animation: mo-right var(--mo-dur) var(--mo-ease) calc(var(--reveal-i, 0) * var(--mo-stagger)) backwards; }
+[data-reveal-stagger="scale"].is-revealed > * { animation: mo-scale var(--mo-dur) var(--mo-ease) calc(var(--reveal-i, 0) * var(--mo-stagger)) backwards; }
+[data-reveal-stagger="blur"].is-revealed > * { animation: mo-blur var(--mo-dur) var(--mo-ease) calc(var(--reveal-i, 0) * var(--mo-stagger)) backwards; }
+[data-reveal-stagger="pop"].is-revealed > * { animation: mo-pop 0.7s var(--mo-ease-spring) calc(var(--reveal-i, 0) * var(--mo-stagger)) backwards; }
+
+/* Section headers: the eyebrow/title block draws an accent line once it has been revealed */
+[class*="sectionHeader"][data-reveal] {
+  position: relative;
+}
+[class*="sectionHeader"][data-reveal]::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  bottom: -18px;
+  width: 64px;
+  height: 3px;
+  border-radius: 3px;
+  background: linear-gradient(90deg, var(--green-500), var(--green-400));
+  transform: scaleX(0);
+  transform-origin: left center;
+  pointer-events: none;
+}
+[class*="sectionHeader"][data-reveal].is-revealed::after {
+  animation: mo-draw 0.9s var(--mo-ease) 0.35s both;
+}
+@keyframes mo-draw {
+  from { transform: scaleX(0); }
+  to { transform: scaleX(1); }
+}
+
+/* --------------------------------------------------------------------------
+   Headline word-by-word reveal ([data-split]; words are created by MotionLayer)
+   -------------------------------------------------------------------------- */
+.mo-word {
+  display: inline-block;
+  will-change: transform, opacity;
+}
+html[data-motion-ready] [data-split]:not(.is-split-in) .mo-word {
+  opacity: 0;
+}
+[data-split].is-split-in .mo-word {
+  animation: mo-word-in 0.9s var(--mo-ease) calc(var(--enter-delay, 0s) + var(--i, 0) * 70ms) backwards;
+}
+@keyframes mo-word-in {
+  from { opacity: 0; transform: translate3d(0, 0.6em, 0) rotate(2deg); filter: blur(6px); }
+  to { opacity: 1; transform: none; filter: none; }
+}
+
+/* --------------------------------------------------------------------------
+   Hero & page-hero atmosphere: slow Ken Burns on the photo, animated gradient glows, floating shapes
+   -------------------------------------------------------------------------- */
+@keyframes mo-kenburns {
+  from { transform: scale(1); }
+  to { transform: scale(1.09) translate3d(-1.2%, -1%, 0); }
+}
+@keyframes mo-float-a {
+  0%, 100% { transform: translate3d(0, 0, 0) scale(1); }
+  33% { transform: translate3d(5%, -7%, 0) scale(1.08); }
+  66% { transform: translate3d(-4%, 5%, 0) scale(0.96); }
+}
+@keyframes mo-float-b {
+  0%, 100% { transform: translate3d(0, 0, 0) rotate(0deg); }
+  50% { transform: translate3d(-6%, 8%, 0) rotate(18deg); }
+}
+@keyframes mo-drift {
+  from { transform: translate3d(0, 0, 0); }
+  to { transform: translate3d(-120px, 90px, 0); }
+}
+
+section[data-surface="dark"][class*="pageHero"] img[class*="pageHeroBgImg"],
+div[class*="heroBgWrap"] img[class*="heroBgImg"] {
+  animation:
+    settle-in 1.8s var(--ease-out) var(--enter-delay, 0s) both,
+    mo-kenburns 26s ease-in-out 2.6s infinite alternate;
+  will-change: transform;
+}
+
+/* Page heroes: two soft glows behind the text, no extra markup */
+section[data-surface="dark"][class*="pageHero"]::before,
+section[data-surface="dark"][class*="pageHero"]::after {
+  content: "";
+  position: absolute;
+  z-index: 1;
+  border-radius: 50%;
+  pointer-events: none;
+  will-change: transform;
+}
+section[data-surface="dark"][class*="pageHero"]::before {
+  width: 520px;
+  height: 520px;
+  right: -140px;
+  top: -220px;
+  background: radial-gradient(circle at 40% 40%, rgba(73, 161, 161, 0.5), rgba(73, 161, 161, 0) 68%);
+  animation: mo-float-a var(--mo-float-dur) ease-in-out infinite;
+}
+section[data-surface="dark"][class*="pageHero"]::after {
+  width: 380px;
+  height: 380px;
+  left: 18%;
+  bottom: -240px;
+  background: radial-gradient(circle at 50% 50%, rgba(27, 138, 138, 0.42), rgba(27, 138, 138, 0) 70%);
+  animation: mo-float-b calc(var(--mo-float-dur) * 1.25) ease-in-out infinite;
+}
+
+/* Home hero shapes (component FloatingShapes) */
+.mo-shapes {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+}
+.mo-blob,
+.mo-ring {
+  position: absolute;
+  will-change: transform;
+}
+.mo-blob {
+  border-radius: 50%;
+}
+.mo-blob-1 {
+  width: 560px;
+  height: 560px;
+  right: -120px;
+  top: -180px;
+  background: radial-gradient(circle at 40% 40%, rgba(73, 161, 161, 0.55), rgba(73, 161, 161, 0) 66%);
+  animation: mo-float-a var(--mo-float-dur) ease-in-out infinite;
+}
+.mo-blob-2 {
+  width: 420px;
+  height: 420px;
+  left: -140px;
+  bottom: -200px;
+  background: radial-gradient(circle at 50% 50%, rgba(27, 138, 138, 0.5), rgba(27, 138, 138, 0) 70%);
+  animation: mo-float-b calc(var(--mo-float-dur) * 1.2) ease-in-out infinite;
+}
+.mo-blob-3 {
+  width: 260px;
+  height: 260px;
+  right: 22%;
+  bottom: 6%;
+  background: radial-gradient(circle at 50% 50%, rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0) 70%);
+  animation: mo-float-a calc(var(--mo-float-dur) * 0.8) ease-in-out infinite reverse;
+}
+.mo-ring {
+  width: 320px;
+  height: 320px;
+  right: 8%;
+  top: 14%;
+  border: 1.5px solid rgba(255, 255, 255, 0.14);
+  border-radius: 50%;
+  animation: mo-float-b calc(var(--mo-float-dur) * 1.5) ease-in-out infinite;
+}
+.mo-ring::after {
+  content: "";
+  position: absolute;
+  inset: 36px;
+  border: 1.5px dashed rgba(255, 255, 255, 0.12);
+  border-radius: 50%;
+}
+
+/* Parallax: pointer (--px/--py between -1 and 1) and scroll (--sy in px) set by MotionLayer */
+/* The photo moves with the individual translate/scale properties, so it composes with its own animations
+   (settle-in, Ken Burns) and the clipped wrapper never grows past the hero */
+[data-parallax="bg"] > img {
+  translate: calc(var(--px, 0) * var(--mo-parallax) * -14px) calc((var(--py, 0) * -10px + var(--sy, 0) * 0.18px) * var(--mo-parallax));
+  scale: 1.07;
+  transition: translate 0.35s ease-out;
+}
+[data-parallax="shapes"] {
+  transform: translate3d(calc(var(--px, 0) * var(--mo-parallax) * 22px), calc((var(--py, 0) * 16px - var(--sy, 0) * 0.08px) * var(--mo-parallax)), 0);
+  transition: transform 0.5s ease-out;
+}
+
+/* Animated gradient behind the call-to-action banners */
+@keyframes mo-gradient {
+  0% { background-position: 0% 50%; }
+  50% { background-position: 100% 50%; }
+  100% { background-position: 0% 50%; }
+}
+[data-mo-gradient] {
+  background-size: 260% 260%;
+  animation: mo-gradient 18s ease-in-out infinite;
+}
+/* Same brand colours as the banners, with a slow light sweep through them */
+[data-mo-gradient="navy"] {
+  background-image: linear-gradient(115deg, #0a2647 0%, #22466f 35%, #1b6a7a 55%, #22466f 75%, #0a2647 100%);
+}
+[data-mo-gradient="green"] {
+  background-image: linear-gradient(115deg, #1b8a8a 0%, #145f5f 35%, #2aa3a3 55%, #145f5f 75%, #1b8a8a 100%);
+}
+
+/* --------------------------------------------------------------------------
+   Buttons: light sweep and arrow nudge (MotionLayer adds data-shine to the primary buttons)
+   -------------------------------------------------------------------------- */
+[data-shine] {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+}
+[data-shine]::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 -60%;
+  z-index: -1;
+  width: 45%;
+  background: linear-gradient(100deg, rgba(255, 255, 255, 0), rgba(255, 255, 255, 0.38), rgba(255, 255, 255, 0));
+  transform: skewX(-20deg) translateX(-120%);
+  pointer-events: none;
+}
+[data-shine]:hover::before,
+[data-shine]:focus-visible::before {
+  animation: mo-shine 0.9s var(--mo-ease);
+}
+@keyframes mo-shine {
+  to { transform: skewX(-20deg) translateX(520%); }
+}
+[data-shine] svg {
+  transition: transform 0.3s var(--mo-ease);
+}
+[data-shine]:hover svg:last-child {
+  transform: translateX(4px);
+}
+
+/* A soft idle pulse on the single most important button of a banner */
+@keyframes mo-pulse {
+  0% { box-shadow: 0 0 0 0 var(--mo-glow); }
+  70%, 100% { box-shadow: 0 0 0 14px rgba(27, 138, 138, 0); }
+}
+[data-mo-pulse] {
+  animation: mo-pulse 2.6s ease-out 1.5s infinite;
+}
+
+/* --------------------------------------------------------------------------
+   Cards and links
+   -------------------------------------------------------------------------- */
+[data-tilt] {
+  transition:
+    transform 0.28s var(--mo-ease),
+    box-shadow 0.28s ease,
+    border-color 0.28s ease;
+  transform-style: preserve-3d;
+}
+[data-magnetic] {
+  transition: transform 0.25s var(--mo-ease);
+}
+
+/* Icons inside revealed card grids pop in (About "why choose us" badges, stats icons) */
+[data-reveal-stagger].is-revealed [class*="whyBadge"],
+[data-reveal-stagger].is-revealed [class*="statItem"] > svg {
+  animation: mo-pop 0.75s var(--mo-ease-spring) calc(var(--reveal-i, 0) * var(--mo-stagger) + 200ms) backwards;
+}
+[class*="whyCard"]:hover [class*="whyBadge"] {
+  transform: rotate(-6deg) scale(1.08);
+}
+[class*="whyBadge"] {
+  transition: transform 0.35s var(--mo-ease-spring);
+}
+
+/* About "journey": the arrows between steps pulse in sequence, as if the path is being followed */
+@keyframes mo-step-nudge {
+  0%, 100% { transform: translateX(0); opacity: 0.7; }
+  50% { transform: translateX(6px); opacity: 1; }
+}
+[data-reveal-stagger].is-revealed [class*="stepArrow"] {
+  animation: mo-step-nudge 2.4s ease-in-out calc(var(--reveal-i, 0) * 0.35s + 1.2s) infinite;
+}
+
+/* Underline that grows from the left on text links inside content (not buttons, nav or cards) */
+main p a:not([class]),
+main li > a:not([class]) {
+  background-image: linear-gradient(currentColor, currentColor);
+  background-repeat: no-repeat;
+  background-position: 0 100%;
+  background-size: 0% 1.5px;
+  transition: background-size 0.35s var(--mo-ease);
+}
+main p a:not([class]):hover,
+main li > a:not([class]):hover {
+  background-size: 100% 1.5px;
+}
+
+/* --------------------------------------------------------------------------
+   Footer: columns rise in, links slide, social icons bounce
+   -------------------------------------------------------------------------- */
+footer [class*="footerLinks"] a,
+footer [class*="footerLinks"] span {
+  display: inline-block;
+  transition: transform 0.25s var(--mo-ease), color 0.2s ease;
+}
+footer [class*="footerLinks"] a:hover {
+  transform: translateX(5px);
+}
+footer [class*="footerSocial"] a {
+  display: inline-block;
+  transition: transform 0.35s var(--mo-ease-spring);
+}
+footer [class*="footerSocial"] a:hover {
+  transform: translateY(-4px) scale(1.08);
+}
+
+/* --------------------------------------------------------------------------
+   Forms: focus glow and a drawn success tick
+   -------------------------------------------------------------------------- */
+input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
+textarea,
+select {
+  transition:
+    border-color 0.2s ease,
+    box-shadow 0.25s ease,
+    background-color 0.2s ease;
+}
+input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):focus,
+textarea:focus,
+select:focus {
+  box-shadow: var(--ring);
+}
+
+.mo-tick {
+  width: 64px;
+  height: 64px;
+  display: block;
+  margin: 0 auto 12px;
+}
+.mo-tick circle {
+  fill: none;
+  stroke: var(--green-500);
+  stroke-width: 3;
+  stroke-dasharray: 164;
+  stroke-dashoffset: 164;
+  animation: mo-stroke 0.7s var(--mo-ease) forwards;
+  transform-origin: center;
+  transform: rotate(-90deg);
+}
+.mo-tick path {
+  fill: none;
+  stroke: var(--green-500);
+  stroke-width: 4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 40;
+  stroke-dashoffset: 40;
+  animation: mo-stroke 0.45s var(--mo-ease) 0.55s forwards;
+}
+@keyframes mo-stroke {
+  to { stroke-dashoffset: 0; }
+}
+
+/* Loading placeholders */
+@keyframes mo-shimmer {
+  from { background-position: 200% 0; }
+  to { background-position: -200% 0; }
+}
+.mo-skeleton {
+  border-radius: 8px;
+  background: linear-gradient(90deg, var(--blue-50) 25%, #f4f6f9 45%, var(--blue-50) 65%);
+  background-size: 200% 100%;
+  animation: mo-shimmer 1.6s linear infinite;
+}
+
+/* --------------------------------------------------------------------------
+   Ticker (components/motion/Marquee.tsx)
+   -------------------------------------------------------------------------- */
+.mo-marquee {
+  position: relative;
+  overflow: hidden;
+  padding-block: 18px;
+  background: var(--blue-500);
+  color: var(--white);
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 8%, #000 92%, transparent);
+  mask-image: linear-gradient(90deg, transparent, #000 8%, #000 92%, transparent);
+}
+.mo-marquee-track {
+  display: flex;
+  width: max-content;
+  animation: mo-marquee var(--mo-marquee-dur) linear infinite;
+  will-change: transform;
+}
+.mo-marquee:hover .mo-marquee-track,
+.mo-marquee:focus-within .mo-marquee-track {
+  animation-play-state: paused;
+}
+.mo-marquee-group {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+}
+.mo-marquee-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 28px;
+  padding-inline: 14px;
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+.mo-marquee-item::after {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--green-400);
+}
+@keyframes mo-marquee {
+  to { transform: translate3d(-50%, 0, 0); }
+}
+
+/* --------------------------------------------------------------------------
+   Pause everything endless while the tab is in the background
+   -------------------------------------------------------------------------- */
+html[data-mo-hidden-tab] .mo-blob,
+html[data-mo-hidden-tab] .mo-ring,
+html[data-mo-hidden-tab] .mo-marquee-track,
+html[data-mo-hidden-tab] [data-mo-gradient],
+html[data-mo-hidden-tab] [data-mo-pulse],
+html[data-mo-hidden-tab] section[class*="pageHero"]::before,
+html[data-mo-hidden-tab] section[class*="pageHero"]::after,
+html[data-mo-hidden-tab] [class*="stepArrow"],
+html[data-mo-hidden-tab] img[class*="BgImg"] {
+  animation-play-state: paused !important;
+}
+
+/* Small screens: lighter decoration */
+@media (max-width: 640px) {
+  .mo-blob-1 { width: 340px; height: 340px; }
+  .mo-blob-2 { width: 260px; height: 260px; }
+  .mo-ring { display: none; }
+  section[data-surface="dark"][class*="pageHero"]::before { width: 320px; height: 320px; }
+  .mo-marquee-item { font-size: 17px; }
+}
+
+/* Touch screens and anything without a real pointer: no pointer-driven movement */
+@media (hover: none), (pointer: coarse) {
+  [data-parallax],
+  [data-parallax] > img {
+    transform: none !important;
+    translate: none !important;
+  }
+}
+
+/* --------------------------------------------------------------------------
+   Reduced motion: final, static states
+   -------------------------------------------------------------------------- */
+@media (prefers-reduced-motion: reduce) {
+  .mo-marquee-track,
+  .mo-blob,
+  .mo-ring,
+  [data-mo-gradient],
+  [data-mo-pulse],
+  [class*="stepArrow"],
+  img[class*="BgImg"],
+  section[data-surface="dark"][class*="pageHero"]::before,
+  section[data-surface="dark"][class*="pageHero"]::after {
+    animation: none !important;
+  }
+  .mo-marquee {
+    overflow-x: auto;
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
+  .mo-marquee-group[aria-hidden="true"] {
+    display: none;
+  }
+  html[data-motion-ready] [data-split]:not(.is-split-in) .mo-word {
+    opacity: 1;
+  }
+  .mo-progress,
+  body > header[class] {
+    transition: none;
+  }
+  body > header[data-mo-hidden] {
+    transform: none;
+  }
+  [data-parallax],
+  [data-tilt],
+  [data-magnetic] {
+    transform: none !important;
+  }
+  [data-parallax] > img {
+    translate: none !important;
+  }
+  .mo-tick circle,
+  .mo-tick path {
+    animation: none;
+    stroke-dashoffset: 0;
+  }
+  .mo-skeleton {
+    animation: none;
+  }
+}
+
+@media print {
+  .mo-progress,
+  .mo-shapes,
+  .mo-marquee {
+    display: none;
+  }
+}
+
+/* --------------------------------------------------------------------------
+   Destination ticker (components/motion/DestinationTicker.tsx): country chips with their image,
+   two rows in opposite directions, edge fades that match the section background
+   -------------------------------------------------------------------------- */
+.mo-dest {
+  position: relative;
+  padding: 44px 0 48px;
+  background: linear-gradient(180deg, var(--white) 0%, var(--page-bg) 100%);
+  overflow: hidden;
+}
+.mo-dest-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 22px;
+}
+.mo-dest-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 14px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--green-500);
+}
+.mo-dest-eyebrow::before {
+  content: "";
+  width: 28px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--green-500);
+}
+.mo-dest-all {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--green-500);
+}
+.mo-dest-all svg {
+  transition: transform 0.25s var(--mo-ease);
+}
+.mo-dest-all:hover svg {
+  transform: translateX(4px);
+}
+.mo-dest-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 9%, #000 91%, transparent 100%);
+  mask-image: linear-gradient(90deg, transparent 0, #000 9%, #000 91%, transparent 100%);
+}
+.mo-dest-row {
+  overflow: hidden;
+  padding-block: 6px; /* room for the hover lift and shadow */
+}
+.mo-dest-track {
+  display: flex;
+  width: max-content;
+  animation: mo-dest-slide calc(var(--mo-marquee-dur) * 1.1) linear infinite;
+  will-change: transform;
+}
+.mo-dest-track-rev {
+  animation-name: mo-dest-slide-rev;
+  animation-duration: calc(var(--mo-marquee-dur) * 1.35);
+}
+.mo-dest-rows:hover .mo-dest-track,
+.mo-dest-rows:focus-within .mo-dest-track {
+  animation-play-state: paused;
+}
+.mo-dest-group {
+  display: flex;
+  flex-shrink: 0;
+  gap: 14px;
+  padding-right: 14px;
+  margin: 0;
+  list-style: none;
+}
+.mo-dest-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  padding: 7px 20px 7px 7px;
+  border: 1px solid var(--blue-50);
+  border-radius: 100px;
+  background: var(--white);
+  box-shadow: 0 4px 14px rgba(10, 38, 71, 0.06);
+  color: var(--blue-500);
+  font-size: 17px;
+  font-weight: 700;
+  white-space: nowrap;
+  transition:
+    transform 0.28s var(--mo-ease),
+    box-shadow 0.28s ease,
+    border-color 0.28s ease;
+}
+.mo-dest-chip:hover,
+.mo-dest-chip:focus-visible {
+  transform: translateY(-3px);
+  border-color: rgba(27, 138, 138, 0.5);
+  box-shadow: 0 12px 26px rgba(27, 138, 138, 0.2);
+}
+.mo-dest-chip:focus-visible {
+  outline: 3px solid var(--blue-500);
+  outline-offset: 3px;
+}
+.mo-dest-thumb {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 44px;
+  height: 44px;
+  overflow: hidden;
+  border-radius: 50%;
+  background: linear-gradient(135deg, var(--blue-500), var(--green-500));
+  box-shadow: 0 0 0 2px var(--white), 0 0 0 3px rgba(27, 138, 138, 0.35);
+  color: var(--white);
+  font-weight: 800;
+}
+.mo-dest-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transition: transform 0.5s var(--mo-ease);
+}
+.mo-dest-chip:hover .mo-dest-thumb img {
+  transform: scale(1.18);
+}
+.mo-dest-arrow {
+  flex-shrink: 0;
+  margin-left: -2px;
+  color: var(--green-500);
+  opacity: 0.55;
+  transition:
+    transform 0.28s var(--mo-ease),
+    opacity 0.28s ease;
+}
+.mo-dest-chip:hover .mo-dest-arrow {
+  opacity: 1;
+  transform: translateX(4px);
+}
+@keyframes mo-dest-slide {
+  to { transform: translate3d(-50%, 0, 0); }
+}
+@keyframes mo-dest-slide-rev {
+  from { transform: translate3d(-50%, 0, 0); }
+  to { transform: translate3d(0, 0, 0); }
+}
+html[data-mo-hidden-tab] .mo-dest-track {
+  animation-play-state: paused !important;
+}
+@media (max-width: 640px) {
+  .mo-dest { padding: 32px 0 36px; }
+  .mo-dest-row-2 { display: none; }
+  .mo-dest-chip { font-size: 15px; gap: 10px; padding-right: 16px; }
+  .mo-dest-thumb { width: 38px; height: 38px; }
+  .mo-dest-head { flex-wrap: wrap; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .mo-dest-track { animation: none !important; width: auto; }
+  .mo-dest-row-2,
+  .mo-dest-group[aria-hidden="true"],
+  .mo-dest-dup { display: none; }
+  .mo-dest-group { flex-wrap: wrap; justify-content: center; padding-inline: 20px; }
+  .mo-dest-rows { -webkit-mask-image: none; mask-image: none; }
+}

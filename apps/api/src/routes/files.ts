@@ -165,11 +165,11 @@ async function serveFileAsset(req: Request, res: Response) {
                 doctorConsentStatus: "GRANTED",
                 hireRequestItem: {
                   hireRequest: { facilityId: facility.id },
-                  application: {
+                  jobCandidate: {
                     OR: [
-                      { submission: { cvId: fileData.asset.id } },
+                      { application: { submission: { cvId: fileData.asset.id } } },
                       { doctor: { cvId: fileData.asset.id } },
-                      { documents: { some: { fileId: fileData.asset.id } } },
+                      { application: { documents: { some: { fileId: fileData.asset.id } } } },
                     ],
                   },
                 },
@@ -218,6 +218,21 @@ async function serveFileAsset(req: Request, res: Response) {
           code: "FORBIDDEN",
         });
         return;
+      }
+
+      // Every platform-admin read of someone else's private document is audited (record references only)
+      if (user.role === "PLATFORM_ADMIN" && fileData.asset.ownerId !== user.id) {
+        await prisma.auditLog
+          .create({
+            data: {
+              actorId: user.id,
+              action: "ADMIN_VIEWED_PRIVATE_DOCUMENT",
+              entityType: "FileAsset",
+              entityId: fileData.asset.id,
+              metadata: { kind: fileData.asset.kind, ownerId: fileData.asset.ownerId },
+            },
+          })
+          .catch((error) => console.error("Failed to record admin document access:", error));
       }
     }
 

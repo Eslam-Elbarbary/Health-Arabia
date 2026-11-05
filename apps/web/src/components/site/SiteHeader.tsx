@@ -1,12 +1,13 @@
 "use client";
 
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useId, useRef } from "react";
 import {
   ArrowDown2,
   Buildings2,
   Element3,
   HambergerMenu,
   Health,
+  MagicStar,
   Logout,
   Profile,
   SearchNormal1,
@@ -38,6 +39,172 @@ function MaybeLink({ item, className }: { item: LinkItem; className?: string }) 
     <Link href={item.href} className={className}>
       {item.label}
     </Link>
+  );
+}
+
+// Countries shown in the header menu come from the public Countries directory API, so a country an Admin
+// removed from the Countries page never appears here. Job-search country options are a separate list.
+type DirectoryCountry = { slug: string; name: string };
+const COUNTRIES_CACHE_MS = 60_000;
+let countriesCache: { at: number; items: DirectoryCountry[] } | null = null;
+
+function useDirectoryCountries(): DirectoryCountry[] {
+  const [items, setItems] = useState<DirectoryCountry[]>(() => countriesCache?.items ?? []);
+  useEffect(() => {
+    if (countriesCache && Date.now() - countriesCache.at < COUNTRIES_CACHE_MS) {
+      setItems(countriesCache.items);
+      return;
+    }
+    let mounted = true;
+    fetch("/api/public/countries?locale=en")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!mounted || !Array.isArray(data?.countries)) return;
+        const list: DirectoryCountry[] = data.countries.map((c: DirectoryCountry) => ({ slug: c.slug, name: c.name }));
+        countriesCache = { at: Date.now(), items: list };
+        setItems(list);
+      })
+      .catch(() => {
+        // The Countries link still works without the menu
+      });
+    return () => {
+      mounted = false;
+    };
+  }, []);
+  return items;
+}
+
+// Figma 441:3788: "All Countries" first, then one row per listed country. Desktop opens on mouse hover or
+// the chevron button (keyboard and touch); the mobile drawer shows the same list as an inline disclosure.
+function CountriesNav({
+  item,
+  pathname,
+  activeHref,
+  variant,
+}: {
+  item: LinkItem;
+  pathname: string;
+  activeHref: string;
+  variant: "desktop" | "mobile";
+}) {
+  const countries = useDirectoryCountries();
+  const [open, setOpen] = useState(false);
+  const menuId = useId();
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const toggleRef = useRef<HTMLButtonElement>(null);
+  const href = item.href ?? "/countries";
+  const onSection = pathname === href || pathname.startsWith(`${href}/`) || href === activeHref;
+
+  const linkClass = `${styles.navLink} ${onSection ? styles.navLinkActive : ""}`;
+  if (countries.length === 0) {
+    return (
+      <Link href={href} className={linkClass} aria-current={pathname === href ? "page" : undefined}>
+        {item.label}
+      </Link>
+    );
+  }
+
+  const links = () => Array.from(wrapRef.current?.querySelectorAll<HTMLAnchorElement>(`[data-country-link]`) ?? []);
+
+  const onKeyDown = (event: React.KeyboardEvent) => {
+    const all = links();
+    const index = all.indexOf(document.activeElement as HTMLAnchorElement);
+    if (event.key === "Escape" && open) {
+      event.stopPropagation();
+      setOpen(false);
+      toggleRef.current?.focus();
+    } else if (event.key === "ArrowDown") {
+      event.preventDefault();
+      if (open) {
+        all[Math.min(index + 1, all.length - 1)]?.focus();
+      } else {
+        // The list is still visibility:hidden until the open state renders, so focus on the next frame
+        setOpen(true);
+        requestAnimationFrame(() => links()[0]?.focus());
+      }
+    } else if (event.key === "ArrowUp" && index >= 0) {
+      event.preventDefault();
+      if (index === 0) toggleRef.current?.focus();
+      else all[index - 1]?.focus();
+    } else if (event.key === "Home" && index >= 0) {
+      event.preventDefault();
+      all[0]?.focus();
+    } else if (event.key === "End" && index >= 0) {
+      event.preventDefault();
+      all[all.length - 1]?.focus();
+    }
+  };
+
+  const rows = (
+    <ul
+      id={menuId}
+      className={variant === "desktop" ? styles.navMenuList : styles.navMenuInline}
+      data-open={open}
+      aria-label="Countries"
+    >
+      <li>
+        <Link
+          href={href}
+          data-country-link
+          className={`${styles.navMenuItem} ${pathname === href ? styles.navMenuItemActive : ""}`}
+          aria-current={pathname === href ? "page" : undefined}
+          onClick={() => setOpen(false)}
+        >
+          All Countries
+        </Link>
+      </li>
+      {countries.map((country) => {
+        const countryHref = `${href}/${country.slug}`;
+        const current = pathname === countryHref;
+        return (
+          <li key={country.slug}>
+            <Link
+              href={countryHref}
+              data-country-link
+              className={`${styles.navMenuItem} ${current ? styles.navMenuItemActive : ""}`}
+              aria-current={current ? "page" : undefined}
+              onClick={() => setOpen(false)}
+            >
+              {country.name}
+            </Link>
+          </li>
+        );
+      })}
+    </ul>
+  );
+
+  return (
+    <div
+      ref={wrapRef}
+      className={variant === "desktop" ? styles.navMenu : styles.navMenuMobile}
+      onKeyDown={onKeyDown}
+      // Mouse hover only: a touch tap also fires pointerenter and would otherwise reopen what the tap closes
+      onPointerEnter={variant === "desktop" ? (e) => e.pointerType === "mouse" && setOpen(true) : undefined}
+      onPointerLeave={variant === "desktop" ? (e) => e.pointerType === "mouse" && setOpen(false) : undefined}
+      onBlur={(e) => {
+        if (variant === "desktop" && !wrapRef.current?.contains(e.relatedTarget as Node | null)) setOpen(false);
+      }}
+    >
+      <Link
+        href={href}
+        className={`${linkClass} ${variant === "desktop" ? styles.navMenuLink : styles.navMenuLinkMobile}`}
+        aria-current={pathname === href ? "page" : undefined}
+      >
+        {item.label}
+      </Link>
+      <button
+        ref={toggleRef}
+        type="button"
+        className={styles.navMenuToggle}
+        aria-expanded={open}
+        aria-controls={menuId}
+        aria-label={open ? "Hide countries" : "Show countries"}
+        onClick={() => setOpen((value) => !value)}
+      >
+        <ArrowDown2 size={16} color="currentColor" variant="Outline" />
+      </button>
+      {rows}
+    </div>
   );
 }
 
@@ -149,19 +316,22 @@ export function SiteHeader({
     window.location.href = "/";
   };
 
-  const navLinks = (
+  const renderNavLinks = (variant: "desktop" | "mobile") => (
     <>
-      {content.nav.map((item) => (
-        <Link
-          key={item.label}
-          href={item.href ?? "#"}
-          className={`${styles.navLink} ${item.href === activeHref ? styles.navLinkActive : ""}`}
-          aria-current={item.href === activeHref ? "page" : undefined}
-        >
-          {item.label}
-          {item.hasMenu ? <ArrowDown2 size={16} color="currentColor" variant="Outline" /> : null}
-        </Link>
-      ))}
+      {content.nav.map((item) =>
+        item.hasMenu && item.href === "/countries" ? (
+          <CountriesNav key={item.label} item={item} pathname={pathname} activeHref={activeHref} variant={variant} />
+        ) : (
+          <Link
+            key={item.label}
+            href={item.href ?? "#"}
+            className={`${styles.navLink} ${item.href === activeHref ? styles.navLinkActive : ""}`}
+            aria-current={item.href === activeHref ? "page" : undefined}
+          >
+            {item.label}
+          </Link>
+        ),
+      )}
       <Link href={content.jobsLink.href ?? "#"} className={styles.navLink}>
         <SearchNormal1 size={16} color="currentColor" variant="Outline" />
         {content.jobsLink.label}
@@ -196,7 +366,7 @@ export function SiteHeader({
         </Link>
 
         <nav className={styles.nav} aria-label="Main">
-          {navLinks}
+          {renderNavLinks("desktop")}
         </nav>
 
         <div className={styles.headerActions}>
@@ -402,26 +572,30 @@ export function SiteHeader({
           ) : (
             // Signed-out Visitor: Public Join Us Action with Dropdown
             <div className={styles.joinMenu}>
+              {/* Radiating halo: a sibling of the button, so the button's own clipping never cuts the rings */}
+              <span className={styles.joinHalo} aria-hidden="true" />
               <Link href="/join" className={styles.joinButton}>
-                {content.joinMenu.label === "Join as" ? "Join Us" : (content.joinMenu.label || "Join Us")}
-                <ArrowDown2 size={20} color="currentColor" variant="Outline" />
+                <MagicStar size={18} color="currentColor" variant="Bold" className={styles.joinSpark} />
+                <span className={styles.joinLabel}>Apply For Free</span>
+                <ArrowDown2 size={20} color="currentColor" variant="Outline" className={styles.joinButtonChevron} />
               </Link>
               <ul className={styles.joinList}>
                 {content.joinMenu.items.map((item, index) => {
-                  const targetHref =
-                    item.icon === "doctor" ? "/login/doctor" : "/login/facility";
+                  const isDoctor = item.icon === "doctor";
+                  const targetHref = isDoctor ? "/login/doctor" : "/login/facility";
                   return (
-                    <li key={item.label}>
+                    <li key={item.label} className={styles.joinRow}>
                       <Link
                         href={targetHref}
                         className={`${styles.joinItem} ${index === 0 ? styles.joinItemActive : ""}`}
                       >
-                        {item.icon === "doctor" ? (
+                        {isDoctor ? (
                           <Health size={20} color="currentColor" variant="Outline" />
                         ) : (
                           <Buildings2 size={20} color="currentColor" variant="Outline" />
                         )}
-                        <span>{item.label}</span>
+                        <span>{item.label.replace(/^Join as\s+/i, "")}</span>
+                        {isDoctor ? <em className={styles.joinFree}>Free</em> : null}
                         <ArrowDown2
                           size={16}
                           color="currentColor"
@@ -429,9 +603,16 @@ export function SiteHeader({
                           className={styles.joinChevron}
                         />
                       </Link>
+                      {/* Hospitals subscribe to a plan: the plans page explains the options */}
+                      {!isDoctor ? (
+                        <Link href="/plans" className={styles.joinPlans}>
+                          View plans
+                        </Link>
+                      ) : null}
                     </li>
                   );
                 })}
+                <li className={styles.joinNote}>Free for healthcare professionals. Hospitals and clinics subscribe to a plan.</li>
               </ul>
             </div>
           )}
@@ -442,7 +623,7 @@ export function SiteHeader({
               <HambergerMenu size={24} color="currentColor" variant="Outline" />
             </summary>
             <nav className={styles.mobileNav} aria-label="Main mobile" onClick={closeMobileMenu}>
-              {navLinks}
+              {renderNavLinks("mobile")}
               {content.secondaryLink ? (
                 <MaybeLink item={content.secondaryLink} className={styles.navLink} />
               ) : null}
@@ -491,8 +672,9 @@ export function SiteHeader({
                   </button>
                 </div>
               ) : (
-                <Link href="/join" className={styles.navLink}>
-                  {content.joinMenu.label === "Join as" ? "Join Us" : (content.joinMenu.label || "Join Us")}
+                <Link href="/join" className={`${styles.navLink} ${styles.mobileApply}`}>
+                  <MagicStar size={18} color="currentColor" variant="Bold" />
+                  Apply For Free
                 </Link>
               )}
             </nav>

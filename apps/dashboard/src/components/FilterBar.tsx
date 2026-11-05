@@ -1,4 +1,11 @@
+import { HEALTHCARE_TYPES } from "../types";
+
+export type QueueScope = "all" | "healthcare" | "hospitals";
+
 interface FilterBarProps {
+  scope?: QueueScope;
+  healthcareType?: string;
+  onHealthcareTypeChange?: (slug: string) => void;
   role: string;
   status: string;
   search: string;
@@ -10,6 +17,9 @@ interface FilterBarProps {
 }
 
 export function FilterBar({
+  scope = "all",
+  healthcareType = "all",
+  onHealthcareTypeChange,
   role,
   status,
   search,
@@ -30,23 +40,48 @@ export function FilterBar({
         <input
           type="text"
           className="searchInput"
-          placeholder="Search by name, email, officer, or phone..."
+          placeholder={
+            scope === "healthcare"
+              ? "Search by name, email, phone, or job title..."
+              : scope === "hospitals"
+                ? "Search by hospital, officer, email, or phone..."
+                : "Search by name, email, officer, or phone..."
+          }
           value={search}
           onChange={(e) => onSearchChange(e.target.value)}
         />
       </div>
 
-      {/* Role Selector */}
-      <select
-        className="filterSelect"
-        value={role}
-        onChange={(e) => onRoleChange(e.target.value as any)}
-        aria-label="Filter by account role"
-      >
-        <option value="ALL">All Roles</option>
-        <option value="DOCTOR">Healthcare Professionals (Doctors)</option>
-        <option value="FACILITY">Hospitals &amp; Clinics</option>
-      </select>
+      {/* Role Selector (only on the combined view; each queue is locked to its own account type) */}
+      {scope === "all" && (
+        <select
+          className="filterSelect"
+          value={role}
+          onChange={(e) => onRoleChange(e.target.value as any)}
+          aria-label="Filter by account role"
+        >
+          <option value="ALL">All Roles</option>
+          <option value="DOCTOR">Healthcare Professionals</option>
+          <option value="FACILITY">Hospitals &amp; Clinics</option>
+        </select>
+      )}
+
+      {/* Healthcare Type (separate from medical specialty) */}
+      {scope === "healthcare" && (
+        <select
+          className="filterSelect"
+          value={healthcareType}
+          onChange={(e) => onHealthcareTypeChange?.(e.target.value)}
+          aria-label="Filter by Healthcare Type"
+        >
+          <option value="all">All types</option>
+          {HEALTHCARE_TYPES.map((t) => (
+            <option key={t.slug} value={t.slug}>
+              {t.name}
+            </option>
+          ))}
+        </select>
+      )}
 
       {/* Status Selector */}
       <select

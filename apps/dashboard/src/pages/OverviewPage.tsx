@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import type { AdminOverview, OverviewTrends } from "../types";
+import type { AdminOverview, CandidateStatus, OverviewTrends } from "../types";
+import { CANDIDATE_STATUS_LABEL } from "../components/JobCandidatesTab";
 import { getAdminOverview } from "../api";
 import { useRouter } from "../router";
 import { ErrorState, LoadingState } from "../components/ui";
@@ -59,9 +60,6 @@ function BarList({ rows, total, onRow }: { rows: Array<{ key: string; label: str
   );
 }
 
-const APPLICATION_LABELS: Record<string, string> = {
-  SUBMITTED: "Submitted", UNDER_REVIEW: "Under review", HIRE_REQUESTED: "Hire requested", HIRED: "Hired", NOT_SELECTED: "Not selected", WITHDRAWN: "Withdrawn",
-};
 const HIRE_LABELS: Record<string, string> = { SUBMITTED: "Submitted", IN_COORDINATION: "In coordination", COMPLETED: "Completed", CANCELLED: "Cancelled" };
 
 export function OverviewPage() {
@@ -98,9 +96,9 @@ export function OverviewPage() {
 
   const o = overview;
   const t = o.trends;
-  const pendingAccounts = o.accounts.pendingDoctors + o.accounts.pendingFacilities;
   const needs: ActionTile[] = [
-    { label: "Accounts to review", value: pendingAccounts, hint: `${o.accounts.pendingDoctors} doctor${o.accounts.pendingDoctors === 1 ? "" : "s"}, ${o.accounts.pendingFacilities} facilit${o.accounts.pendingFacilities === 1 ? "y" : "ies"}`, to: "/accounts?status=PENDING_REVIEW" },
+    { label: "Healthcare registrations to review", value: o.accounts.pendingDoctors, hint: "Professional profiles and private documents", to: "/healthcare-registrations?status=PENDING_REVIEW" },
+    { label: "Hospital registrations to review", value: o.accounts.pendingFacilities, hint: "Hospitals and clinics", to: "/accounts?status=PENDING_REVIEW" },
     { label: "Jobs to approve", value: o.jobs.pendingReview, hint: "Approve to publish, or ask for changes", to: "/jobs?status=PENDING_REVIEW" },
     { label: "Identity releases to decide", value: o.hireRequests.releasesAwaitingDecision, hint: "The doctor agreed — approve or decline", to: "/hire-requests?attention=decision" },
     { label: "Placements to complete", value: o.hireRequests.placementsReadyToComplete, hint: "Doctor and facility are connected", to: "/hire-requests?attention=complete" },
@@ -117,7 +115,9 @@ export function OverviewPage() {
     { key: "identityReleased", label: "Identity released by you", value: funnel.identityReleased },
     { key: "hired", label: "Hired", value: funnel.hired },
   ];
-  const appRows = Object.entries(o.applications.byStatus).filter(([, n]) => n > 0).map(([k, n]) => ({ key: k, label: APPLICATION_LABELS[k] ?? k, value: n }));
+  const appRows = Object.entries(o.applications.byStatus)
+    .filter((e): e is [string, number] => (e[1] ?? 0) > 0)
+    .map(([k, n]) => ({ key: k, label: CANDIDATE_STATUS_LABEL[k as CandidateStatus] ?? k, value: n }));
   const hireRows = Object.entries(o.hireRequests.byStatus).filter(([, n]) => n > 0).map(([k, n]) => ({ key: k, label: HIRE_LABELS[k] ?? k, value: n }));
   const totalApps = appRows.reduce((s, r) => s + r.value, 0);
   const rangeLabel = `${formatDate(t.since)} to today`;
@@ -219,7 +219,7 @@ export function OverviewPage() {
                 { key: "listed", label: "Facilities in the Hospitals directory", value: o.directory.listed },
                 { key: "unlisted", label: "Approved facilities not listed", value: o.directory.approvedUnlisted },
               ]}
-              onRow={(k) => navigate(k === "doctors" ? "/accounts?role=DOCTOR&status=APPROVED" : k === "facilities" ? "/accounts?role=FACILITY&status=APPROVED" : "/directory")}
+              onRow={(k) => navigate(k === "doctors" ? "/healthcare-registrations?status=APPROVED" : k === "facilities" ? "/accounts?role=FACILITY&status=APPROVED" : "/directory")}
             />
           </div>
         </div>

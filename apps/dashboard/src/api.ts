@@ -34,6 +34,7 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
     (error as any).status = response.status;
     (error as any).code = data?.code;
     (error as any).field = data?.field;
+    (error as any).data = data;
     throw error;
   }
 
@@ -79,6 +80,7 @@ export interface ReviewQueueFilters {
   role?: "ALL" | "DOCTOR" | "FACILITY";
   status?: "ALL" | "PENDING_REVIEW" | "APPROVED" | "REJECTED" | "SUSPENDED" | "DRAFT";
   search?: string;
+  healthcareType?: string;
   page?: number;
   limit?: number;
 }
@@ -91,6 +93,7 @@ export async function getReviewAccounts(filters: ReviewQueueFilters = {}): Promi
   if (filters.role && filters.role !== "ALL") params.set("role", filters.role);
   if (filters.status && filters.status !== "ALL") params.set("status", filters.status);
   if (filters.search) params.set("search", filters.search);
+  if (filters.healthcareType && filters.healthcareType !== "all") params.set("healthcareType", filters.healthcareType);
   if (filters.page) params.set("page", String(filters.page));
   if (filters.limit) params.set("limit", String(filters.limit));
 
@@ -350,7 +353,8 @@ export async function getAdminApplications(params: {
   limit?: number;
 }): Promise<import("./types").AdminApplicationsResponse> {
   const q = new URLSearchParams();
-  if (params.status && params.status !== "ALL") q.set("status", params.status);
+  // The API defaults to PLATFORM_REVIEW, so ALL is sent explicitly
+  if (params.status) q.set("status", params.status);
   if (params.search) q.set("search", params.search);
   if (params.jobId) q.set("jobId", params.jobId);
   if (params.facilityId) q.set("facilityId", params.facilityId);
@@ -367,6 +371,49 @@ export async function getAdminApplicationDetail(id: string): Promise<import("./t
 
 export async function completePlacement(id: string, note?: string): Promise<{ message: string; hireRequestCompleted: boolean }> {
   return request(`/admin/applications/${id}/complete-placement`, { method: "POST", body: JSON.stringify({ note }) });
+}
+
+/** Works for applied and recommended candidates (recommended ones have no application). */
+export async function completePlacementForItem(itemId: string, note?: string): Promise<{ message: string; hireRequestCompleted: boolean }> {
+  return request(`/admin/hire-requests/items/${itemId}/complete-placement`, { method: "POST", body: JSON.stringify({ note }) });
+}
+
+// ---------------------------------------------------------------------------
+// Candidate pipeline: platform screening, recommendations, close job
+// ---------------------------------------------------------------------------
+import type { AdminCandidate, CandidateStatus, CandidateSuggestion } from "./types";
+
+export async function getJobCandidates(
+  jobId: string,
+  status?: CandidateStatus,
+): Promise<{ items: AdminCandidate[]; moreCandidatesRequestedAt: string | null }> {
+  const qs = status ? `?status=${status}` : "";
+  const data = await request<{ items: AdminCandidate[]; moreCandidatesRequestedAt: string | null }>(`/admin/jobs/${jobId}/candidates${qs}`);
+  return { items: data.items, moreCandidatesRequestedAt: data.moreCandidatesRequestedAt };
+}
+
+export async function getCandidateSuggestions(
+  jobId: string,
+  page = 1,
+): Promise<{ items: CandidateSuggestion[]; page: number; hasMore: boolean }> {
+  const data = await request<{ items: CandidateSuggestion[]; page: number; hasMore: boolean }>(`/admin/jobs/${jobId}/candidate-suggestions?page=${page}`);
+  return { items: data.items, page: data.page, hasMore: data.hasMore };
+}
+
+export async function recommendCandidates(jobId: string, doctorIds: string[]): Promise<{ created: number }> {
+  return request(`/admin/jobs/${jobId}/candidates/recommend`, { method: "POST", body: JSON.stringify({ doctorIds }) });
+}
+
+export async function forwardCandidates(candidateIds: string[]): Promise<{ forwarded: number }> {
+  return request("/admin/candidates/forward", { method: "POST", body: JSON.stringify({ candidateIds }) });
+}
+
+export async function rejectCandidate(candidateId: string, note?: string): Promise<void> {
+  await request(`/admin/candidates/${candidateId}/reject`, { method: "POST", body: JSON.stringify(note ? { note } : {}) });
+}
+
+export async function closeJob(jobId: string): Promise<void> {
+  await request(`/admin/jobs/${jobId}/close`, { method: "POST" });
 }
 
 // ---------------------------------------------------------------------------
@@ -402,6 +449,11 @@ export const saveSeoSettings = (scope: string, values: Record<string, unknown>) 
 export const updateCountry = (id: string, body: Record<string, unknown>) => send("PATCH", `/admin/content/countries/${id}`, body);
 export const addGuideSection = (countryId: string, body: Record<string, unknown>) => send("POST", `/admin/content/countries/${countryId}/sections`, body);
 export const updateGuideSection = (id: string, body: Record<string, unknown>) => send("PATCH", `/admin/content/sections/${id}`, body);
+export const uploadCountryImage = (countryId: string, body: { filename: string; mimeType: string; base64Data: string }) => send("POST", `/admin/content/countries/${countryId}/image`, body);
+export const removeCountryImage = (countryId: string) => send("POST", `/admin/content/countries/${countryId}/image/remove`, {});
+// Content image URLs are site-relative: uploads come from the API (/api/files/...), seeded images from the website.
+export const contentImageUrl = (url: string | null | undefined) =>
+  !url ? null : url.startsWith("/api/") ? API_BASE.replace(/\/api$/, "") + url : (import.meta.env.VITE_WEB_URL || "http://localhost:3000") + url;
 export const getContentLists = () => request<{ lists: Record<string, import("./types").ListRow[]> }>("/admin/content/lists").then((r) => r.lists);
 export const updateListItem = (list: string, id: string, body: Record<string, unknown>) => send("PATCH", `/admin/content/lists/${list}/${id}`, body);
 export const createListItem = (list: string, body: Record<string, unknown>) => send("POST", `/admin/content/lists/${list}`, body);
@@ -490,3 +542,98 @@ export async function sendConversationMessage(
     body: JSON.stringify({ body }),
   });
 }
+
+// ---------------------------------------------------------------------------
+// Healthcare Database (Admin-only)
+// ---------------------------------------------------------------------------
+import type { HcAddResult, HcList, HcMeta, HcOptions, HcProfile, HcRow, HcSavedSearch } from "./types";
+
+type HcPage = { data: HcRow[]; meta: HcMeta; filters?: Record<string, unknown> };
+
+// ---------------------------------------------------------------------------
+// Specialties by Healthcare Type (Admin)
+// ---------------------------------------------------------------------------
+import type { SpecialtiesResponse, SpecialtyRow } from "./types";
+
+export async function getSpecialties(params: { type: string; status: string; q: string }): Promise<SpecialtiesResponse> {
+  const qs = new URLSearchParams({ type: params.type, status: params.status });
+  if (params.q) qs.set("q", params.q);
+  return request<SpecialtiesResponse>(`/admin/specialties?${qs.toString()}`);
+}
+export async function createSpecialty(body: { nameEn: string; nameAr: string; healthcareTypes: string[]; isActive?: boolean; sortOrder?: number }): Promise<SpecialtyRow> {
+  return (await request<{ specialty: SpecialtyRow }>("/admin/specialties", { method: "POST", body: JSON.stringify(body) })).specialty;
+}
+export async function updateSpecialty(id: string, body: Partial<{ nameEn: string; nameAr: string; healthcareTypes: string[]; isActive: boolean; sortOrder: number; confirmDetach: boolean }>): Promise<SpecialtyRow> {
+  return (await request<{ specialty: SpecialtyRow }>(`/admin/specialties/${id}`, { method: "PATCH", body: JSON.stringify(body) })).specialty;
+}
+
+export async function getHcOptions(): Promise<HcOptions> {
+  return request<HcOptions>("/admin/healthcare/options");
+}
+export async function searchHealthcare(params: URLSearchParams): Promise<HcPage> {
+  return request<HcPage>(`/admin/healthcare/profiles?${params.toString()}`);
+}
+export async function getHcProfile(id: string): Promise<HcProfile> {
+  return (await request<{ profile: HcProfile }>(`/admin/healthcare/profiles/${id}`)).profile;
+}
+export async function getHcSavedSearches(): Promise<HcSavedSearch[]> {
+  return (await request<{ data: HcSavedSearch[] }>("/admin/healthcare/saved-searches")).data;
+}
+export async function createHcSavedSearch(body: { name: string; filters: Record<string, unknown>; sort: string }): Promise<HcSavedSearch> {
+  return (await request<{ search: HcSavedSearch }>("/admin/healthcare/saved-searches", { method: "POST", body: JSON.stringify(body) })).search;
+}
+export async function updateHcSavedSearch(id: string, body: { name?: string; filters?: Record<string, unknown>; sort?: string }): Promise<HcSavedSearch> {
+  return (await request<{ search: HcSavedSearch }>(`/admin/healthcare/saved-searches/${id}`, { method: "PATCH", body: JSON.stringify(body) })).search;
+}
+export async function deleteHcSavedSearch(id: string): Promise<void> {
+  await request(`/admin/healthcare/saved-searches/${id}`, { method: "DELETE" });
+}
+export async function runHcSavedSearch(id: string, params: URLSearchParams): Promise<HcPage> {
+  return request<HcPage>(`/admin/healthcare/saved-searches/${id}/run?${params.toString()}`);
+}
+export async function getHcLists(): Promise<HcList[]> {
+  return (await request<{ data: HcList[] }>("/admin/healthcare/lists")).data;
+}
+export async function createHcList(body: { name: string; description?: string }): Promise<HcList> {
+  return (await request<{ list: HcList }>("/admin/healthcare/lists", { method: "POST", body: JSON.stringify(body) })).list;
+}
+export async function updateHcList(id: string, body: { name?: string; description?: string }): Promise<HcList> {
+  return (await request<{ list: HcList }>(`/admin/healthcare/lists/${id}`, { method: "PATCH", body: JSON.stringify(body) })).list;
+}
+export async function deleteHcList(id: string): Promise<void> {
+  await request(`/admin/healthcare/lists/${id}`, { method: "DELETE" });
+}
+export async function getHcList(id: string, params: URLSearchParams): Promise<{ list: HcList } & HcPage> {
+  return request<{ list: HcList } & HcPage>(`/admin/healthcare/lists/${id}?${params.toString()}`);
+}
+export async function addToHcList(listId: string, profileIds: string[]): Promise<HcAddResult> {
+  return request<HcAddResult>(`/admin/healthcare/lists/${listId}/members`, { method: "POST", body: JSON.stringify({ profileIds }) });
+}
+export async function removeFromHcList(listId: string, profileId: string): Promise<void> {
+  await request(`/admin/healthcare/lists/${listId}/members/${profileId}`, { method: "DELETE" });
+}
+
+// Country photo gallery
+export const getCountryGallery = (countryId: string) => request<import("./types").GalleryResponse>(`/admin/content/countries/${countryId}/gallery`);
+export const uploadGalleryPhoto = (countryId: string, body: { filename: string; mimeType: string; base64Data: string } & Partial<Record<"captionEn" | "captionAr" | "credit" | "licence" | "sourceUrl", string>>) =>
+  request<{ status: string; image: import("./types").GalleryPhoto }>(`/admin/content/countries/${countryId}/gallery`, { method: "POST", body: JSON.stringify(body) });
+export const updateGalleryPhoto = (countryId: string, photoId: string, body: Record<string, unknown>) =>
+  request<{ status: string; changed: boolean; image: import("./types").GalleryPhoto }>(`/admin/content/countries/${countryId}/gallery/${photoId}`, { method: "PATCH", body: JSON.stringify(body) });
+export const removeGalleryPhoto = (countryId: string, photoId: string) => request<{ status: string }>(`/admin/content/countries/${countryId}/gallery/${photoId}`, { method: "DELETE" });
+export const reorderGallery = (countryId: string, order: string[]) => request<{ status: string }>(`/admin/content/countries/${countryId}/gallery/reorder`, { method: "POST", body: JSON.stringify({ order }) });
+
+// Hospital plans and subscriptions
+export const getPlans = () => request<{ status: string } & import("./types").PlansResponse>("/admin/plans");
+export const createPlan = (body: Record<string, unknown>) => request<{ plan: import("./types").PlanRow }>("/admin/plans", { method: "POST", body: JSON.stringify(body) });
+export const updatePlan = (id: string, body: Record<string, unknown>) => request<{ plan: import("./types").PlanRow; changed: boolean }>(`/admin/plans/${id}`, { method: "PATCH", body: JSON.stringify(body) });
+export const getSubscriptions = (params: { status?: string; q?: string; page?: number }) => {
+  const qs = new URLSearchParams();
+  if (params.status) qs.set("status", params.status);
+  if (params.q) qs.set("q", params.q);
+  if (params.page) qs.set("page", String(params.page));
+  return request<{ status: string } & import("./types").SubscriptionsResponse>(`/admin/subscriptions?${qs.toString()}`);
+};
+export const activateSubscription = (id: string, body: Record<string, unknown>) => request(`/admin/subscriptions/${id}/activate`, { method: "POST", body: JSON.stringify(body) });
+export const rejectSubscription = (id: string, reason: string) => request(`/admin/subscriptions/${id}/reject`, { method: "POST", body: JSON.stringify({ reason }) });
+export const cancelSubscription = (id: string, reason: string) => request(`/admin/subscriptions/${id}/cancel`, { method: "POST", body: JSON.stringify({ reason }) });
+export const assignPlan = (body: Record<string, unknown>) => request("/admin/subscriptions/assign", { method: "POST", body: JSON.stringify(body) });

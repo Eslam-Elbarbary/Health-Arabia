@@ -1,8 +1,13 @@
 import { Router, type Request, type Response, type NextFunction } from "express";
 import { prisma } from "../lib/prisma";
+import { checkCanPostJob } from "../lib/plans";
+import { FACILITY_VISIBLE, facilityCandidateView, transitionCandidates, closeJobAndSweep, lockPublishedJob } from "../lib/candidates";
 import { getAuthenticatedUser } from "./auth";
 
 export const facilityRouter = Router();
+
+class JobNotOpen extends Error {}
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 // Middleware: Require FACILITY role
 export async function requireFacility(req: Request, res: Response, next: NextFunction) {
@@ -49,10 +54,13 @@ facilityRouter.get("/dashboard", async (req: Request, res: Response) => {
             employmentType: true,
             salaryCurrency: true,
             salaryPeriod: true,
-            applications: {
+            // CRITICAL PRIVACY: hospitals only ever see FORWARDED / SELECTED / HIRED candidates.
+            candidates: {
+              where: { status: { in: FACILITY_VISIBLE } },
               include: {
-                anonymousSpecialty: true,
+                anonymousSpecialty: { select: { nameEn: true } },
                 hireRequestItems: {
+                  orderBy: { createdAt: "asc" },
                   include: {
                     identityRelease: {
                       include: {
@@ -62,7 +70,7 @@ facilityRouter.get("/dashboard", async (req: Request, res: Response) => {
                   },
                 },
               },
-              orderBy: { submittedAt: "desc" },
+              orderBy: [{ forwardedAt: "desc" }, { createdAt: "desc" }],
             },
           },
           orderBy: { createdAt: "desc" },
@@ -77,39 +85,32 @@ facilityRouter.get("/dashboard", async (req: Request, res: Response) => {
 
     const allJobs = facility.jobs;
     const activeJobs = allJobs.filter((j) => j.status === "PUBLISHED");
-    const allApplications = allJobs.flatMap((j) =>
-      j.applications.map((app) => ({
-        ...app,
-        jobTitle: j.title,
-        jobRef: `JO${String(j.referenceNumber).padStart(10, "0")}`,
-      }))
-    );
+    // When the hospital received the candidate (forwardedAt; createdAt for rows forwarded before it existed).
+    const receivedAt = (c: { forwardedAt: Date | null; createdAt: Date }) => c.forwardedAt ?? c.createdAt;
+    const allCandidates = allJobs.flatMap((j) => j.candidates.map((c) => ({ c, job: j })));
 
     const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
-    const recentApplications = allApplications.filter((app) => app.submittedAt >= thirtyDaysAgo);
+    const recentCandidates = allCandidates.filter(({ c }) => receivedAt(c) >= thirtyDaysAgo);
 
-    // Group applicants under their job for selection and batch hire requests
-    // CRITICAL PRIVACY: Only expose job title, specialty, years of experience, and anonymous candidate code.
+    // Group candidates under their job for selection and batch hire requests.
+    // CRITICAL PRIVACY: candidate fields come from facilityCandidateView only.
     const jobsWithApplicants = allJobs
-      .filter((j) => j.applications.length > 0)
+      .filter((j) => j.candidates.length > 0)
       .map((j) => ({
         jobId: j.id,
         jobRef: `JO${String(j.referenceNumber).padStart(10, "0")}`,
         jobTitle: j.title,
-        totalApplicants: j.applications.length,
-        applicants: j.applications.map((app) => {
-          const latestItem = app.hireRequestItems[app.hireRequestItems.length - 1];
+        jobStatus: j.status,
+        moreCandidatesRequestedAt: j.moreCandidatesRequestedAt,
+        totalApplicants: j.candidates.length,
+        applicants: j.candidates.map((c) => {
+          const latestItem = c.hireRequestItems[c.hireRequestItems.length - 1];
           const release = latestItem?.identityRelease;
           const isReleased = release?.status === "APPROVED" && release?.doctorConsentStatus === "GRANTED";
 
           return {
-            applicationId: app.id,
-            candidateCode: app.candidateCode,
-            jobTitle: app.anonymousJobTitle,
-            specialty: app.anonymousSpecialty.nameEn,
-            yearsOfExperience: app.anonymousYearsOfExperience,
-            status: app.status,
-            submittedAt: app.submittedAt,
+            ...facilityCandidateView(c),
+            receivedAt: receivedAt(c),
             hireRequestItemId: latestItem?.id || null,
             hireRequestStatus: latestItem?.status || null,
             doctorConsentStatus: release?.doctorConsentStatus || null,
@@ -121,25 +122,20 @@ facilityRouter.get("/dashboard", async (req: Request, res: Response) => {
         }),
       }));
 
-    // Flat available applicants list matching Figma cards (440:2294) with privacy protection
-    // Every application (anonymous fields only); the dashboard select-all relies on the complete list
-    const availableApplicants = allApplications.map((app) => ({
-      applicationId: app.id,
-      jobId: app.jobId,
-      jobTitle: app.jobTitle,
-      candidateCode: app.candidateCode,
-      title: app.anonymousJobTitle,
-      specialty: app.anonymousSpecialty.nameEn,
-      experienceText: `${app.anonymousSpecialty.nameEn} • ${app.anonymousYearsOfExperience} yrs`,
-      status: app.status,
-      submittedAt: app.submittedAt,
+    // Flat available candidates list matching Figma cards (440:2294) with privacy protection.
+    // Every visible candidate (anonymous fields only); the dashboard select-all relies on the complete list.
+    const availableApplicants = allCandidates.map(({ c, job }) => ({
+      ...facilityCandidateView(c),
+      jobId: job.id,
+      jobTitle: job.title,
+      experienceText: `${c.anonymousSpecialty.nameEn} • ${c.anonymousYearsOfExperience} yrs`,
+      receivedAt: receivedAt(c),
     }));
 
-    // Monthly application analytics for the chart: last 6 calendar months (UTC), oldest first.
-    //   admitted  = applications received that month (by submittedAt)
-    //   completed = of those, applications that reached a final outcome (hired, not selected, withdrawn)
+    // Monthly candidate analytics for the chart: last 6 calendar months (UTC), oldest first.
+    //   admitted  = candidates the hospital received that month (forwardedAt)
+    //   completed = of those, candidates hired (the only final outcome a hospital can see)
     const CHART_MONTHS = 6;
-    const FINAL_STATUSES = new Set(["HIRED", "NOT_SELECTED", "WITHDRAWN"]);
     const now = new Date();
     const analytics = Array.from({ length: CHART_MONTHS }, (_, i) => {
       const monthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - (CHART_MONTHS - 1 - i), 1));
@@ -152,11 +148,11 @@ facilityRouter.get("/dashboard", async (req: Request, res: Response) => {
       };
     });
     const bucketByMonth = new Map(analytics.map((bucket) => [bucket.month, bucket]));
-    for (const app of allApplications) {
-      const bucket = bucketByMonth.get(app.submittedAt.toISOString().slice(0, 7));
+    for (const { c } of allCandidates) {
+      const bucket = bucketByMonth.get(receivedAt(c).toISOString().slice(0, 7));
       if (!bucket) continue;
       bucket.admitted++;
-      if (FINAL_STATUSES.has(app.status)) bucket.completed++;
+      if (c.status === "HIRED") bucket.completed++;
     }
 
     // Facility notifications
@@ -195,8 +191,8 @@ facilityRouter.get("/dashboard", async (req: Request, res: Response) => {
       canManageApplicants: isApproved,
       stats: {
         activeJobs: activeJobs.length,
-        totalApplicants: isApproved ? allApplications.length : 0,
-        recentApplicants: isApproved ? recentApplications.length : 0,
+        totalApplicants: isApproved ? allCandidates.length : 0,
+        recentApplicants: isApproved ? recentCandidates.length : 0,
       },
       analytics: isApproved ? analytics : [],
       lastAddedJobs: allJobs.slice(0, 10).map((j) => ({
@@ -217,7 +213,9 @@ facilityRouter.get("/dashboard", async (req: Request, res: Response) => {
             : "Competitive package",
         employmentType: j.employmentType.nameEn,
         isUrgent: j.isUrgent,
-        applicantsCount: isApproved ? j.applications.length : 0,
+        applicantsCount: isApproved ? j.candidates.length : 0,
+        // Request-more cooldown also applies to jobs with no candidates yet.
+        moreCandidatesRequestedAt: j.moreCandidatesRequestedAt,
       })),
       availableApplicants: isApproved ? availableApplicants : [],
       jobsWithApplicants: isApproved ? jobsWithApplicants : [],
@@ -496,12 +494,31 @@ facilityRouter.post("/hire-requests", async (req: Request, res: Response) => {
       return;
     }
 
-    const { jobId, applicationIds, facilityNote } = req.body;
+    const { jobId, candidateIds } = req.body ?? {};
+    const note = req.body?.note ?? req.body?.facilityNote;
 
-    if (!jobId || !Array.isArray(applicationIds) || applicationIds.length === 0) {
+    if (!jobId || !Array.isArray(candidateIds) || candidateIds.length === 0) {
       res.status(400).json({
         status: "error",
-        message: "A valid jobId and a non-empty array of applicationIds are required.",
+        code: "VALIDATION_ERROR",
+        message: "A valid jobId and a non-empty array of candidateIds are required.",
+      });
+      return;
+    }
+
+    if (!UUID_RE.test(String(jobId))) {
+      res.status(404).json({
+        status: "error",
+        code: "NOT_FOUND",
+        message: "Job requisition not found or does not belong to your healthcare facility.",
+      });
+      return;
+    }
+    if (candidateIds.some((id: unknown) => !UUID_RE.test(String(id)))) {
+      res.status(404).json({
+        status: "error",
+        code: "CANDIDATE_NOT_FOUND",
+        message: "One or more selected candidates were not found on this job or can no longer be requested.",
       });
       return;
     }
@@ -517,86 +534,71 @@ facilityRouter.post("/hire-requests", async (req: Request, res: Response) => {
     }
 
     const job = await prisma.job.findFirst({
-      where: { id: jobId, facilityId: facility.id },
+      where: { id: String(jobId), facilityId: facility.id },
     });
 
     if (!job) {
       res.status(404).json({
         status: "error",
+        code: "NOT_FOUND",
         message: "Job requisition not found or does not belong to your healthcare facility.",
       });
       return;
     }
 
-    // Deduplicate application IDs
-    const uniqueApplicationIds = Array.from(new Set(applicationIds.map((id) => String(id))));
-
-    // STRICT RULE: All selected applicants must belong to this specific job
-    const validApplications = await prisma.application.findMany({
-      where: {
-        id: { in: uniqueApplicationIds },
-        jobId: job.id,
-      },
-      select: {
-        id: true,
-        candidateCode: true,
-        anonymousJobTitle: true,
-        status: true,
-        doctor: { select: { userId: true } },
-      },
-    });
-
-    if (validApplications.length !== uniqueApplicationIds.length) {
-      res.status(400).json({
-        status: "error",
-        code: "INVALID_JOB_APPLICATIONS",
-        message: "A hire request may select one, several, or all applicants, but only from that same job requisition. One or more selected applicants do not belong to this job.",
-      });
-      return;
-    }
-
-    // Candidates who are already hired, or who withdrew, cannot be requested again
-    const closedApplications = validApplications.filter((app) => app.status === "HIRED" || app.status === "WITHDRAWN");
-    if (closedApplications.length > 0) {
+    const jobNotOpen = () =>
       res.status(409).json({
         status: "error",
-        code: "APPLICATION_CLOSED",
-        message: `These candidates can no longer be requested (already hired or withdrawn): ${closedApplications.map((app) => app.candidateCode).join(", ")}.`,
+        code: "INVALID_TRANSITION",
+        message: "Hire requests can be sent only while the job is published.",
       });
+    if (job.status !== "PUBLISHED") {
+      jobNotOpen();
       return;
     }
-    // An applicant can have only one open hire request item at a time (also enforced by the database)
-    const alreadyOpen = await prisma.hireRequestItem.findMany({
-      where: { applicationId: { in: validApplications.map((a) => a.id) }, status: { notIn: ["HIRED", "REJECTED", "WITHDRAWN", "CANCELLED"] } },
-      select: { application: { select: { candidateCode: true } } },
-    });
-    if (alreadyOpen.length > 0) {
-      res.status(409).json({
+
+    const uniqueCandidateIds = Array.from(new Set(candidateIds.map((id: unknown) => String(id))));
+    const candidateNotFound = () =>
+      res.status(404).json({
         status: "error",
-        code: "ALREADY_REQUESTED",
-        message: `A hire request is already open for: ${alreadyOpen.map((i) => i.application.candidateCode).join(", ")}. Remove them from this selection or wait for the open request to finish.`,
+        code: "CANDIDATE_NOT_FOUND",
+        message: "One or more selected candidates were not found on this job or can no longer be requested.",
       });
+
+    // STRICT RULE: every id must be a FORWARDED candidate on this job of this facility. Otherwise nothing is written.
+    const candidates = await prisma.jobCandidate.findMany({
+      where: { id: { in: uniqueCandidateIds }, jobId: job.id, facilityId: facility.id, status: "FORWARDED" },
+      select: { id: true, candidateCode: true, applicationId: true, doctor: { select: { userId: true } } },
+    });
+
+    if (candidates.length !== uniqueCandidateIds.length) {
+      candidateNotFound();
       return;
     }
 
-    // Execute in transaction: create HireRequest, individual HireRequestItems, IdentityReleases, and notify doctors
-    const result = await prisma.$transaction(async (tx) => {
-      const hireRequest = await tx.hireRequest.create({
-        data: {
-          jobId: job.id,
-          facilityId: facility.id,
-          status: "SUBMITTED",
-          facilityNote: facilityNote ? String(facilityNote).trim() : null,
-        },
-      });
+    // One transaction: candidates FORWARDED -> SELECTED (conditional, so a parallel request loses),
+    // HireRequest + items, IdentityReleases, consent requests to doctors, and a notice to platform admins.
+    let result: { hireRequest: { id: string }; itemsCount: number };
+    try {
+      result = await prisma.$transaction(async (tx) => {
+        if (!(await lockPublishedJob(tx, job.id))) throw new JobNotOpen();
+        await transitionCandidates(tx, uniqueCandidateIds, ["FORWARDED"], "SELECTED");
 
-      const items = await Promise.all(
-        validApplications.map(async (app) => {
+        const hireRequest = await tx.hireRequest.create({
+          data: {
+            jobId: job.id,
+            facilityId: facility.id,
+            status: "SUBMITTED",
+            facilityNote: note ? String(note).trim() : null,
+          },
+        });
+
+        for (const candidate of candidates) {
           const item = await tx.hireRequestItem.create({
             data: {
               hireRequestId: hireRequest.id,
               jobId: job.id,
-              applicationId: app.id,
+              jobCandidateId: candidate.id,
               status: "REQUESTED",
             },
           });
@@ -610,34 +612,55 @@ facilityRouter.post("/hire-requests", async (req: Request, res: Response) => {
             },
           });
 
-          if (app.doctor?.userId) {
-            await tx.notification.create({
+          await tx.notification.create({
+            data: {
+              userId: candidate.doctor.userId,
+              type: "IDENTITY_CONSENT_REQUEST",
               data: {
-                userId: app.doctor.userId,
-                type: "IDENTITY_CONSENT_REQUEST",
-                data: {
-                  title: `New Hiring Inquiry: ${job.title}`,
-                  body: `A healthcare facility has requested to review your candidate profile (Code: ${app.candidateCode}). Please review and provide consent.`,
-                  jobId: job.id,
-                  applicationId: app.id,
-                  hireRequestId: hireRequest.id,
-                },
+                title: `New Hiring Inquiry: ${job.title}`,
+                body: `A healthcare facility has requested to review your candidate profile (Code: ${candidate.candidateCode}). Please review and provide consent.`,
+                jobId: job.id,
+                candidateId: candidate.id,
+                applicationId: candidate.applicationId,
+                hireRequestId: hireRequest.id,
               },
-            });
-          }
+            },
+          });
+        }
 
-          return item;
-        })
-      );
+        const admins = await tx.user.findMany({
+          where: { role: "PLATFORM_ADMIN", status: "APPROVED" },
+          select: { id: true },
+        });
+        if (admins.length > 0) {
+          await tx.notification.createMany({
+            data: admins.map((admin) => ({
+              userId: admin.id,
+              type: "HIRE_REQUEST_UPDATE" as const,
+              data: {
+                title: `New hire request: ${job.title}`,
+                body: `${facility.name} selected ${candidates.length} candidate(s): ${candidates.map((c) => c.candidateCode).join(", ")}.`,
+                jobId: job.id,
+                hireRequestId: hireRequest.id,
+              },
+            })),
+          });
+        }
 
-      // Update application status to HIRE_REQUESTED
-      await tx.application.updateMany({
-        where: { id: { in: uniqueApplicationIds } },
-        data: { status: "HIRE_REQUESTED" },
+        return { hireRequest, itemsCount: candidates.length };
       });
-
-      return { hireRequest, itemsCount: items.length };
-    });
+    } catch (err) {
+      if (err instanceof JobNotOpen) {
+        jobNotOpen();
+        return;
+      }
+      // Lost a race: a candidate left FORWARDED between the check and the update. Nothing was written.
+      if ((err as { code?: string })?.code === "INVALID_TRANSITION") {
+        candidateNotFound();
+        return;
+      }
+      throw err;
+    }
 
     res.status(201).json({
       status: "success",
@@ -652,14 +675,14 @@ facilityRouter.post("/hire-requests", async (req: Request, res: Response) => {
 });
 
 // ---------------------------------------------------------------------------
-// GET /api/facility/candidates/:applicationId/revealed-profile
+// GET /api/facility/candidates/:candidateId/revealed-profile
 // Revealing candidate profile to authorized facility after doctor consent & admin approval
 // Strictly re-checks authorization on every request and writes an audit log entry.
 // ---------------------------------------------------------------------------
-facilityRouter.get("/candidates/:applicationId/revealed-profile", async (req: Request, res: Response) => {
+facilityRouter.get("/candidates/:candidateId/revealed-profile", async (req: Request, res: Response) => {
   try {
     const user = (req as any).facilityUser;
-    const applicationId = String(req.params.applicationId);
+    const candidateId = String(req.params.candidateId);
 
     if (user.status !== "APPROVED") {
       res.status(403).json({
@@ -679,60 +702,60 @@ facilityRouter.get("/candidates/:applicationId/revealed-profile", async (req: Re
       return;
     }
 
-    // Application must belong to a job owned by this facility
-    const application = await prisma.application.findUnique({
-      where: { id: applicationId },
-      include: {
-        job: true,
-        doctor: {
+    // Candidate must be on a job of this facility and visible to hospitals (FORWARDED / SELECTED / HIRED)
+    const candidate = UUID_RE.test(candidateId)
+      ? await prisma.jobCandidate.findFirst({
+          where: { id: candidateId, facilityId: facility.id, status: { in: FACILITY_VISIBLE } },
           include: {
-            user: { select: { email: true, mobileE164: true } },
-            nationality: true,
-            residenceCountry: true,
-            primarySpecialty: true,
-            additionalSpecialties: true,
-            educations: { orderBy: { sortOrder: "asc" } },
-            licenses: true,
-            experiences: { orderBy: { startDate: "desc" } },
-            languages: true,
-            cv: true,
-          },
-        },
-        submission: {
-          include: {
-            cv: true,
-            preferredCity: true,
-            preferredEmploymentType: true,
-            noticePeriod: true,
-          },
-        },
-        documents: {
-          include: {
-            file: true,
-          },
-        },
-        hireRequestItems: {
-          include: {
-            identityRelease: {
+            doctor: {
               include: {
-                conversation: { select: { id: true, status: true } },
+                user: { select: { email: true, mobileE164: true } },
+                nationality: true,
+                residenceCountry: true,
+                nationalityCountry: true,
+                residenceWorldCountry: true,
+                primarySpecialty: true,
+                additionalSpecialties: true,
+                educations: { orderBy: { sortOrder: "asc" } },
+                licenses: true,
+                experiences: { orderBy: { startDate: "desc" } },
+                languages: true,
+                cv: true,
+              },
+            },
+            // Submission data exists only for APPLIED candidates (RECOMMENDED have no application)
+            application: {
+              include: {
+                submission: { include: { cv: true } },
+                documents: { include: { file: true } },
+              },
+            },
+            hireRequestItems: {
+              where: { status: { notIn: ["REJECTED", "WITHDRAWN", "CANCELLED"] } },
+              orderBy: { createdAt: "desc" },
+              include: {
+                identityRelease: {
+                  include: {
+                    conversation: { select: { id: true, status: true } },
+                  },
+                },
               },
             },
           },
-        },
-      },
-    });
+        })
+      : null;
 
-    if (!application || application.job.facilityId !== facility.id) {
+    if (!candidate) {
       res.status(404).json({
         status: "error",
-        message: "Application candidate record not found or does not belong to your facility.",
+        code: "CANDIDATE_NOT_FOUND",
+        message: "Candidate not found or does not belong to your facility.",
       });
       return;
     }
 
-    // Find the approved identity release for this application
-    const approvedItem = application.hireRequestItems.find(
+    // Find the approved identity release on the candidate's open / completed hire request item
+    const approvedItem = candidate.hireRequestItems.find(
       (item) =>
         item.identityRelease?.status === "APPROVED" &&
         item.identityRelease?.doctorConsentStatus === "GRANTED"
@@ -747,8 +770,8 @@ facilityRouter.get("/candidates/:applicationId/revealed-profile", async (req: Re
       return;
     }
 
-    const doctor = application.doctor;
-    const submission = application.submission;
+    const doctor = candidate.doctor;
+    const submission = candidate.application?.submission ?? null;
     const cvFile = submission?.cv || doctor.cv;
 
     // Log the authorized access to revealed identity
@@ -759,7 +782,8 @@ facilityRouter.get("/candidates/:applicationId/revealed-profile", async (req: Re
         entityType: "DoctorProfile",
         entityId: doctor.id,
         metadata: {
-          applicationId: application.id,
+          candidateId: candidate.id,
+          applicationId: candidate.applicationId,
           facilityId: facility.id,
           hireRequestItemId: approvedItem.id,
           identityReleaseId: approvedItem.identityRelease.id,
@@ -770,16 +794,16 @@ facilityRouter.get("/candidates/:applicationId/revealed-profile", async (req: Re
     res.json({
       status: "success",
       revealedProfile: {
-        candidateCode: application.candidateCode,
+        candidateCode: candidate.candidateCode,
         fullName: doctor.fullName,
         email: doctor.user.email,
         phone: doctor.user.mobileE164,
         dateOfBirth: doctor.dateOfBirth,
         gender: doctor.gender,
-        nationality: doctor.nationality?.nameEn || null,
-        currentLocation: doctor.residenceCountry?.nameEn || submission?.currentLocation || null,
-        currentJobTitle: doctor.jobTitle || application.anonymousJobTitle,
-        yearsOfExperience: doctor.yearsOfExperience || application.anonymousYearsOfExperience,
+        nationality: doctor.nationalityCountry?.nameEn || doctor.nationality?.nameEn || null,
+        currentLocation: doctor.residenceWorldCountry?.nameEn || doctor.residenceCountry?.nameEn || submission?.currentLocation || null,
+        currentJobTitle: doctor.jobTitle || candidate.anonymousJobTitle,
+        yearsOfExperience: doctor.yearsOfExperience || candidate.anonymousYearsOfExperience,
         about: doctor.about,
         specialties: [
           ...(doctor.primarySpecialty ? [doctor.primarySpecialty.nameEn] : []),
@@ -811,7 +835,7 @@ facilityRouter.get("/candidates/:applicationId/revealed-profile", async (req: Re
               downloadUrl: `/api/files/${cvFile.id}/download`,
             }
           : null,
-        supportingDocuments: application.documents.map((doc) => ({
+        supportingDocuments: (candidate.application?.documents ?? []).map((doc) => ({
           id: doc.file.id,
           originalName: doc.file.originalName,
           sizeBytes: doc.file.sizeBytes,
@@ -935,6 +959,13 @@ facilityRouter.post("/jobs", async (req: Request, res: Response) => {
 
     if (!facility) {
       res.status(404).json({ status: "error", message: "Facility record not found." });
+      return;
+    }
+
+    // Plan: a hospital posts jobs under an active plan, within the plan's open-job limit
+    const planCheck = await checkCanPostJob(facility.id);
+    if (!planCheck.ok) {
+      res.status(403).json({ status: "error", code: planCheck.code, message: planCheck.message });
       return;
     }
 
@@ -1162,7 +1193,7 @@ facilityRouter.get("/jobs", async (req: Request, res: Response) => {
         employmentType: true,
         salaryCurrency: true,
         salaryPeriod: true,
-        _count: { select: { applications: true } },
+        _count: { select: { candidates: { where: { status: { in: FACILITY_VISIBLE } } } } },
       },
     });
 
@@ -1187,7 +1218,7 @@ facilityRouter.get("/jobs", async (req: Request, res: Response) => {
             : "Competitive package",
         employmentType: j.employmentType.nameEn,
         isUrgent: j.isUrgent,
-        applicantsCount: j._count.applications,
+        applicantsCount: j._count.candidates,
       })),
     });
   } catch (error) {
@@ -1205,7 +1236,19 @@ facilityRouter.get("/jobs/:id", async (req: Request, res: Response) => {
     const user = (req as any).facilityUser;
     const job = await prisma.job.findFirst({
       where: { id: String(req.params.id), facility: { userId: user.id } },
-      include: { specialty: true, country: true, city: true, employmentType: true, salaryPeriod: true },
+      include: {
+        specialty: true,
+        country: true,
+        city: true,
+        employmentType: true,
+        salaryPeriod: true,
+        // Hospitals only see FORWARDED / SELECTED / HIRED candidates, anonymised
+        candidates: {
+          where: { status: { in: FACILITY_VISIBLE } },
+          include: { anonymousSpecialty: { select: { nameEn: true } } },
+          orderBy: [{ forwardedAt: "desc" }, { createdAt: "desc" }],
+        },
+      },
     });
     if (!job) {
       res.status(404).json({ status: "error", code: "NOT_FOUND", message: "Job not found." });
@@ -1237,11 +1280,123 @@ facilityRouter.get("/jobs/:id", async (req: Request, res: Response) => {
         countryId: job.countryId,
         cityId: job.cityId,
         employmentTypeId: job.employmentTypeId,
+        moreCandidatesRequestedAt: job.moreCandidatesRequestedAt,
+        candidates: user.status === "APPROVED" ? job.candidates.map(facilityCandidateView) : [],
       },
     });
   } catch (error) {
     console.error("Facility get job error:", error);
     res.status(500).json({ status: "error", message: "Failed to load job." });
+  }
+});
+
+// ---------------------------------------------------------------------------
+// POST /api/facility/jobs/:id/request-more-candidates
+// Asks the platform for more candidates on one of the facility's jobs.
+// Once per 24 h per job (429 MORE_CANDIDATES_COOLDOWN with retryAt). Notifies platform admins.
+// ---------------------------------------------------------------------------
+const MORE_CANDIDATES_COOLDOWN_MS = 24 * 60 * 60 * 1000;
+
+facilityRouter.post("/jobs/:id/request-more-candidates", async (req: Request, res: Response) => {
+  try {
+    const user = (req as any).facilityUser;
+    if (user.status !== "APPROVED") {
+      res.status(403).json({ status: "error", code: "ACCOUNT_NOT_APPROVED", message: "Your facility account is not approved." });
+      return;
+    }
+    const id = String(req.params.id);
+    const job = UUID_RE.test(id)
+      ? await prisma.job.findFirst({
+          where: { id, facility: { userId: user.id } },
+          select: { id: true, title: true, status: true, referenceNumber: true, facility: { select: { name: true } } },
+        })
+      : null;
+    if (!job) {
+      res.status(404).json({ status: "error", code: "NOT_FOUND", message: "Job not found." });
+      return;
+    }
+    if (job.status !== "PUBLISHED") {
+      res.status(409).json({ status: "error", code: "INVALID_TRANSITION", message: "Candidates can only be requested for a published job." });
+      return;
+    }
+
+    const now = new Date();
+    const cutoff = new Date(now.getTime() - MORE_CANDIDATES_COOLDOWN_MS);
+    // Conditional update so two parallel requests cannot both pass the cooldown.
+    const updated = await prisma.$transaction(async (tx) => {
+      const { count } = await tx.job.updateMany({
+        where: { id: job.id, OR: [{ moreCandidatesRequestedAt: null }, { moreCandidatesRequestedAt: { lte: cutoff } }] },
+        data: { moreCandidatesRequestedAt: now },
+      });
+      if (count === 0) return false;
+
+      const admins = await tx.user.findMany({
+        where: { role: "PLATFORM_ADMIN", status: "APPROVED" },
+        select: { id: true },
+      });
+      if (admins.length > 0) {
+        await tx.notification.createMany({
+          data: admins.map((admin) => ({
+            userId: admin.id,
+            type: "MORE_CANDIDATES_REQUESTED" as const,
+            data: {
+              title: `More candidates requested: ${job.title}`,
+              body: `${job.facility.name} asked for more candidates on JO${String(job.referenceNumber).padStart(10, "0")}.`,
+              jobId: job.id,
+            },
+          })),
+        });
+      }
+      return true;
+    });
+
+    if (!updated) {
+      const current = await prisma.job.findUnique({ where: { id: job.id }, select: { moreCandidatesRequestedAt: true } });
+      const last = current?.moreCandidatesRequestedAt ?? now;
+      res.status(429).json({
+        status: "error",
+        code: "MORE_CANDIDATES_COOLDOWN",
+        message: "You can ask for more candidates on this job once every 24 hours.",
+        retryAt: new Date(last.getTime() + MORE_CANDIDATES_COOLDOWN_MS).toISOString(),
+      });
+      return;
+    }
+
+    res.json({ status: "success", moreCandidatesRequestedAt: now.toISOString() });
+  } catch (error) {
+    console.error("Facility request more candidates error:", error);
+    res.status(500).json({ status: "error", message: "Failed to request more candidates." });
+  }
+});
+
+// ---------------------------------------------------------------------------
+// POST /api/facility/jobs/:id/close
+// Closes a PUBLISHED job of this facility; waiting candidates become NOT_SELECTED (see closeJobAndSweep).
+// ---------------------------------------------------------------------------
+facilityRouter.post("/jobs/:id/close", async (req: Request, res: Response) => {
+  try {
+    const user = (req as any).facilityUser;
+    if (user.status !== "APPROVED") {
+      res.status(403).json({ status: "error", code: "ACCOUNT_NOT_APPROVED", message: "Your facility account is not approved." });
+      return;
+    }
+    const id = String(req.params.id);
+    const job = UUID_RE.test(id)
+      ? await prisma.job.findFirst({ where: { id, facility: { userId: user.id } }, select: { id: true, status: true } })
+      : null;
+    if (!job) {
+      res.status(404).json({ status: "error", code: "NOT_FOUND", message: "Job not found." });
+      return;
+    }
+    const result = await prisma.$transaction((tx) => closeJobAndSweep(tx, job.id, { id: user.id, role: "FACILITY" }));
+    if (!result) {
+      res.status(409).json({ status: "error", code: "INVALID_TRANSITION", message: "Only a published job can be closed." });
+      return;
+    }
+    res.json({ status: "success", message: "Job closed.", job: { id: job.id, status: "CLOSED" } });
+  } catch (error) {
+    console.error("Facility close job error:", error);
+    res.status(500).json({ status: "error", message: "Failed to close job." });
   }
 });
 

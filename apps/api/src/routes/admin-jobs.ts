@@ -1,6 +1,7 @@
 import { Router, type Request, type Response } from "express";
 import { prisma } from "../lib/prisma";
 import { requirePlatformAdmin } from "./admin-accounts";
+import { closeJobAndSweep } from "../lib/candidates";
 
 export const adminJobsRouter = Router();
 
@@ -568,5 +569,32 @@ adminJobsRouter.post("/:id/request-changes", async (req: Request, res: Response)
     }
     console.error("Admin request job changes error:", error);
     res.status(500).json({ status: "error", message: "Failed to request changes." });
+  }
+});
+
+// ---------------------------------------------------------------------------
+// POST /api/admin/jobs/:id/close
+// Closes a PUBLISHED job; waiting candidates become NOT_SELECTED and applicants are notified.
+// ---------------------------------------------------------------------------
+adminJobsRouter.post("/:id/close", async (req: Request, res: Response) => {
+  try {
+    const adminUser = (req as any).adminUser;
+    const id = String(req.params.id);
+    const job = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)
+      ? await prisma.job.findUnique({ where: { id }, select: { id: true, status: true } })
+      : null;
+    if (!job) {
+      res.status(404).json({ status: "error", message: "Job not found." });
+      return;
+    }
+    const result = await prisma.$transaction((tx) => closeJobAndSweep(tx, job.id, { id: adminUser.id, role: "PLATFORM_ADMIN" }));
+    if (!result) {
+      invalidTransition(res, job.status, "closed");
+      return;
+    }
+    res.json({ status: "success", message: "Job closed.", job: { id: job.id, status: "CLOSED" } });
+  } catch (error) {
+    console.error("Admin close job error:", error);
+    res.status(500).json({ status: "error", message: "Failed to close job." });
   }
 });

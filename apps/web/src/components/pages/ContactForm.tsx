@@ -69,6 +69,10 @@ export function ContactForm({ subjects }: { subjects: ContactSubjectItem[] }) {
   if (success) {
     return (
       <div className={styles.successMessage}>
+        <svg className="mo-tick" viewBox="0 0 56 56" aria-hidden="true">
+          <circle cx="28" cy="28" r="26" />
+          <path d="M16 29.5l8.5 8.5L40 20" />
+        </svg>
         <h3>Message Sent Successfully!</h3>
         <p style={{ marginTop: "8px", fontWeight: "normal", fontSize: "15px" }}>
           Thank you for reaching out to Health Arabia. A dedicated recruitment consultant will review your message

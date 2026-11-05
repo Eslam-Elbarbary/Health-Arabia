@@ -75,7 +75,7 @@ adminDeletionRequestsRouter.get("/:id", async (req: Request, res: Response) => {
     const uid = r.userId;
     const [applications, hireRequestItems, conversations, messages, jobs, history] = await Promise.all([
       prisma.application.count({ where: { doctor: { userId: uid } } }),
-      prisma.hireRequestItem.count({ where: { OR: [{ application: { doctor: { userId: uid } } }, { hireRequest: { facility: { userId: uid } } }] } }),
+      prisma.hireRequestItem.count({ where: { OR: [{ jobCandidate: { doctor: { userId: uid } } }, { hireRequest: { facility: { userId: uid } } }] } }),
       prisma.conversationParticipant.count({ where: { userId: uid } }),
       prisma.message.count({ where: { senderId: uid } }),
       prisma.job.count({ where: { facility: { userId: uid } } }),

@@ -1,7 +1,9 @@
 import React, { useEffect, useState } from "react";
 import type { JobSubmissionDetail } from "../types";
-import { requestJobChanges, getJobSubmissionDetail, approveJobSubmission, rejectJobSubmission } from "../api";
+import { requestJobChanges, getJobSubmissionDetail, approveJobSubmission, rejectJobSubmission, closeJob } from "../api";
 import { useRouter } from "../router";
+import { JobCandidatesTab } from "../components/JobCandidatesTab";
+import { HcDialog } from "../components/HcDialog";
 
 interface JobDetailPageProps {
   jobId: string;
@@ -9,7 +11,9 @@ interface JobDetailPageProps {
 }
 
 export function JobDetailPage({ jobId, onActionComplete }: JobDetailPageProps) {
-  const { navigate } = useRouter();
+  const { navigate, search } = useRouter();
+  const activeTab = new URLSearchParams(search).get("tab") === "candidates" ? "candidates" : "details";
+  const [showCloseConfirm, setShowCloseConfirm] = useState(false);
 
   const [loading, setLoading] = useState(true);
   const [job, setJob] = useState<JobSubmissionDetail | null>(null);
@@ -106,6 +110,21 @@ export function JobDetailPage({ jobId, onActionComplete }: JobDetailPageProps) {
       setJob(refreshed);
     } catch (err: any) {
       setActionError(err.message || "Failed to reject job requisition.");
+    } finally {
+      setProcessing(false);
+    }
+  };
+
+  const handleClose = async () => {
+    try {
+      setProcessing(true);
+      setActionError(null);
+      await closeJob(jobId);
+      setShowCloseConfirm(false);
+      onActionComplete(`Job '${job?.title}' was closed. Open candidates were marked not selected.`);
+      setJob(await getJobSubmissionDetail(jobId));
+    } catch (err: any) {
+      setActionError(err.message || "Failed to close the job.");
     } finally {
       setProcessing(false);
     }
@@ -317,10 +336,20 @@ export function JobDetailPage({ jobId, onActionComplete }: JobDetailPageProps) {
                 </button>
               </div>
             ) : isPublished ? (
-              <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+              <div style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
                 <span style={{ fontSize: "13px", color: "#047857", fontWeight: 600 }}>
                   ✓ Published to directory on {formatDate(job.publishedAt)}
                 </span>
+                <button
+                  type="button"
+                  className="rejectDecisionBtn"
+                  onClick={() => {
+                    setActionError(null);
+                    setShowCloseConfirm(true);
+                  }}
+                >
+                  <span>Close job</span>
+                </button>
                 <a
                   href={`http://localhost:3000/jobs/${job.id}`}
                   target="_blank"
@@ -373,7 +402,25 @@ export function JobDetailPage({ jobId, onActionComplete }: JobDetailPageProps) {
         )}
       </div>
 
-      {/* Main Review Grid */}
+      <div className="filterTabsRow" role="tablist" aria-label="Job sections" style={{ margin: "16px 0", borderBottom: "none", paddingBottom: 0 }}>
+        {(["details", "candidates"] as const).map((t) => (
+          <button
+            key={t}
+            type="button"
+            role="tab"
+            aria-selected={activeTab === t}
+            className={`filterTabBtn ${activeTab === t ? "filterTabActive" : ""}`}
+            onClick={() => navigate(t === "candidates" ? `/jobs/${job.id}?tab=candidates` : `/jobs/${job.id}`)}
+          >
+            {t === "details" ? "Details" : "Candidates"}
+          </button>
+        ))}
+      </div>
+
+      {activeTab === "candidates" ? (
+        <JobCandidatesTab jobId={job.id} isPublished={isPublished} />
+      ) : (
+      /* Main Review Grid */
       <div className="jobDetailGrid">
         {/* Left Column: Job Details & Figma 421:6082 Sections */}
         <div style={{ display: "flex", flexDirection: "column", gap: "20px" }}>
@@ -630,6 +677,25 @@ export function JobDetailPage({ jobId, onActionComplete }: JobDetailPageProps) {
           </div>
         </div>
       </div>
+      )}
+
+      {showCloseConfirm && (
+        <HcDialog title="Close this job?" onClose={() => setShowCloseConfirm(false)} labelledBy="job-close-title">
+          <p className="modalSubtitle" style={{ marginTop: 8 }}>
+            <strong>{job.title}</strong> will stop taking applications. Candidates still in platform review or with the hospital are marked
+            not selected, and applicants are told the opportunity is no longer open.
+          </p>
+          {actionError && <div className="modalErrorMessage" role="alert">{actionError}</div>}
+          <div className="hcDialogActions">
+            <button type="button" className="secondaryButton" onClick={() => setShowCloseConfirm(false)} disabled={processing} data-autofocus>
+              Cancel
+            </button>
+            <button type="button" className="confirmRejectBtn" onClick={handleClose} disabled={processing}>
+              {processing ? "Closing…" : "Yes, close job"}
+            </button>
+          </div>
+        </HcDialog>
+      )}
 
       {/* Confirmation Dialog: Approve & Publish */}
       {showApproveConfirm && (
