@@ -54,6 +54,8 @@
   .appCardRight {
     flex-shrink: 1;
     flex-wrap: wrap;
+    justify-content: space-between;
+    width: 100%;
     gap: 10px;
   }
 }
@@ -82,7 +84,7 @@
 /* Stat Cards Row */
 .statCardsGrid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
   gap: 16px;
 }
 
@@ -237,8 +239,9 @@
 
 .appMetaRow {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 2px 8px;
   font-size: 14px;
   color: #8e9baa;
 }
@@ -974,8 +977,9 @@
 
 .profileHeroMeta {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 16px;
+  gap: 6px 16px;
   font-size: 14px;
   color: #94a3b8;
   margin-top: 4px;
@@ -2286,7 +2290,7 @@
 
 .profileTwoCol {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr));
   gap: 40px;
 }
 
@@ -2328,4 +2332,40 @@
 
 .inputIconBtn:hover {
   color: var(--blue-500);
+}
+
+/* Phones: profile hero stacks the avatar above the name; settings actions become full-width buttons */
+@media (max-width: 640px) {
+  .profileHeroIdentity {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 16px;
+  }
+
+  .profileHeroName {
+    font-size: 24px;
+    line-height: 1.25;
+  }
+
+  .doctorAvatarWrap,
+  .facilityAvatarWrap {
+    width: 80px;
+    height: 80px;
+    font-size: 28px;
+  }
+
+  .profileHeroActions {
+    width: 100%;
+    flex-wrap: wrap;
+  }
+
+  .settingsActionsRow {
+    flex-direction: column-reverse;
+    align-items: stretch;
+  }
+
+  .settingsActionsRow > * {
+    width: 100%;
+    justify-content: center;
+  }
 }

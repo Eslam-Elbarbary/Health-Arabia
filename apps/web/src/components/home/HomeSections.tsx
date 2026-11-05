@@ -1,4 +1,4 @@
-import { ArrowDown2, ArrowRight, Briefcase, Building4, Export, Flash, Health, Hospital, Location, Moneys, People, ShieldTick, Verify } from "iconsax-react";
+import { ArrowDown2, ArrowRight, Briefcase, Export, Health, Hospital, People, ShieldTick, Verify } from "iconsax-react";
 import Link from "next/link";
 import type {
   CtaData,
@@ -14,6 +14,7 @@ import type {
   StatsData,
 } from "@/lib/home-content";
 import { FloatingShapes } from "@/components/motion/FloatingShapes";
+import { JobsSlider } from "./JobsSlider";
 import styles from "./home.module.css";
 
 function SeeMore({ link }: { link: LinkItem }) {
@@ -163,66 +164,6 @@ export function Stats({ section }: { section: Section<StatsData> }) {
   );
 }
 
-function formatSalary(salary: NonNullable<JobSummary["salary"]>) {
-  const format = (value: string | null) =>
-    value ? Number(value).toLocaleString("en-US", { maximumFractionDigits: 0 }) : null;
-  const range = [format(salary.min), format(salary.max)].filter(Boolean).join("–");
-  return [salary.currency, range].filter(Boolean).join(" ") + (salary.period ? ` / ${salary.period}` : "");
-}
-
-function JobCard({ job, labels }: { job: JobSummary; labels: LatestJobsData }) {
-  const location = [job.city, job.country].filter(Boolean).join(", ");
-  return (
-    <article className={`${styles.jobCard} ${job.isUrgent ? styles.jobCardUrgent : ""}`}>
-      <span className={styles.jobAccent} aria-hidden="true" />
-      <div className={styles.jobTop}>
-        <span className={styles.jobAvatar} aria-hidden="true">
-          <Hospital size={26} color="currentColor" variant="Bold" />
-        </span>
-        <div className={styles.jobBadges}>
-          {job.isUrgent ? (
-            <span className={styles.jobUrgentBadge}>
-              <Flash size={14} color="currentColor" variant="Bold" />
-              {labels.urgentLabel}
-            </span>
-          ) : null}
-          {job.employmentType ? <span className={styles.jobBadge}>{job.employmentType}</span> : null}
-        </div>
-      </div>
-      <h3 className={styles.jobTitle}>{job.title}</h3>
-      <p className={styles.jobFacility}>
-        <Building4 size={16} color="currentColor" variant="Outline" />
-        {job.facilityName}
-      </p>
-      <p className={styles.jobDescription}>{job.description}</p>
-      <div className={styles.jobMeta}>
-        {location ? (
-          <span className={styles.jobChip}>
-            <Location size={18} color="currentColor" variant="Outline" />
-            {location}
-          </span>
-        ) : null}
-        {job.salary ? (
-          <span className={`${styles.jobChip} ${styles.jobChipSalary}`}>
-            <Moneys size={18} color="currentColor" variant="Bold" />
-            {formatSalary(job.salary)}
-          </span>
-        ) : null}
-      </div>
-      <div className={styles.jobFooter}>
-        <span className={styles.jobRef}>
-          {labels.referencePrefix} JO{String(job.referenceNumber).padStart(10, "0")}
-        </span>
-        {/* The whole card is clickable through this one link (its ::after covers the card) */}
-        <Link href={`/jobs/${job.id}`} className={styles.jobDetails}>
-          {labels.viewDetailsLabel}
-          <ArrowRight size={18} color="currentColor" variant="Outline" />
-        </Link>
-      </div>
-    </article>
-  );
-}
-
 export function LatestJobs({ section, jobs }: { section: Section<LatestJobsData>; jobs: JobSummary[] }) {
   const seeMore = section.data.seeMore ?? { label: "See all jobs", href: "/jobs" };
   return (
@@ -244,10 +185,8 @@ export function LatestJobs({ section, jobs }: { section: Section<LatestJobsData>
           }
         />
         {jobs.length > 0 ? (
-          <div className={styles.jobList} data-reveal-stagger="blur">
-            {jobs.map((job) => (
-              <JobCard key={job.id} job={job} labels={section.data} />
-            ))}
+          <div className={styles.jobList} data-reveal>
+            <JobsSlider jobs={jobs} labels={section.data} />
           </div>
         ) : (
           <div className={styles.jobsEmpty} data-reveal>

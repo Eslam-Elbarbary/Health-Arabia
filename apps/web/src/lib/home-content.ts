@@ -96,7 +96,7 @@ export const defaultHeaderContent: HeaderContent = {
     { label: "Contact Us", href: "/contact" },
   ],
   jobsLink: { label: "Available Jobs", href: "/jobs" },
-  secondaryLink: { label: "Nursing Services for Homes", href: null },
+  secondaryLink: null,
   joinMenu: {
     label: "Join as",
     items: [
@@ -107,7 +107,7 @@ export const defaultHeaderContent: HeaderContent = {
 };
 
 // Signed-in portal pages: the portal frames (430:3164, 440:2294, 430:2811, 430:4258, 564:9584)
-// show no "Nursing Services for Homes" item.
+// show no secondary header link.
 export const portalHeaderContent: HeaderContent = {
   ...defaultHeaderContent,
   secondaryLink: null,

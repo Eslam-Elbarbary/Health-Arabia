@@ -38,7 +38,7 @@ publicHomeRouter.get("/", async (req, res) => {
       prisma.job.findMany({
         where: { status: "PUBLISHED", facility: { user: { status: "APPROVED" } } },
         orderBy: { publishedAt: "desc" },
-        take: 2,
+        take: 9,
         select: {
           id: true,
           referenceNumber: true,

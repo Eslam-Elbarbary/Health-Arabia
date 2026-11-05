@@ -7,7 +7,6 @@ import {
   Element3,
   HambergerMenu,
   Health,
-  MagicStar,
   Logout,
   Profile,
   SearchNormal1,
@@ -32,15 +31,6 @@ interface AuthUser {
 }
 
 const DASHBOARD_URL = process.env.NEXT_PUBLIC_DASHBOARD_URL ?? "http://localhost:5173";
-
-function MaybeLink({ item, className }: { item: LinkItem; className?: string }) {
-  if (!item.href) return <span className={className}>{item.label}</span>;
-  return (
-    <Link href={item.href} className={className}>
-      {item.label}
-    </Link>
-  );
-}
 
 // Countries shown in the header menu come from the public Countries directory API, so a country an Admin
 // removed from the Countries page never appears here. Job-search country options are a separate list.
@@ -370,10 +360,6 @@ export function SiteHeader({
         </nav>
 
         <div className={styles.headerActions}>
-          {content.secondaryLink ? (
-            <MaybeLink item={content.secondaryLink} className={styles.secondaryLink} />
-          ) : null}
-
           {/* Dynamic Authentication Header Section */}
           {loadingSession ? (
             // Reserved space during session verification to prevent layout flash
@@ -575,7 +561,6 @@ export function SiteHeader({
               {/* Radiating halo: a sibling of the button, so the button's own clipping never cuts the rings */}
               <span className={styles.joinHalo} aria-hidden="true" />
               <Link href="/join" className={styles.joinButton}>
-                <MagicStar size={18} color="currentColor" variant="Bold" className={styles.joinSpark} />
                 <span className={styles.joinLabel}>Apply For Free</span>
                 <ArrowDown2 size={20} color="currentColor" variant="Outline" className={styles.joinButtonChevron} />
               </Link>
@@ -624,9 +609,6 @@ export function SiteHeader({
             </summary>
             <nav className={styles.mobileNav} aria-label="Main mobile" onClick={closeMobileMenu}>
               {renderNavLinks("mobile")}
-              {content.secondaryLink ? (
-                <MaybeLink item={content.secondaryLink} className={styles.navLink} />
-              ) : null}
 
               {user ? (
                 <div className={styles.mobileUserSection}>
@@ -673,7 +655,6 @@ export function SiteHeader({
                 </div>
               ) : (
                 <Link href="/join" className={`${styles.navLink} ${styles.mobileApply}`}>
-                  <MagicStar size={18} color="currentColor" variant="Bold" />
                   Apply For Free
                 </Link>
               )}

@@ -118,7 +118,14 @@ export default function DoctorProfilePage() {
   }, [router]);
 
   const getInitials = (name: string) => {
-    const parts = name.replace(/^Dr\.\s*/i, "").trim().split(/\s+/);
+    // Ignore titles and bracketed notes such as "Dr." or "(Demo)"; keep letters only.
+    const parts = name
+      .replace(/\([^)]*\)/g, " ")
+      .replace(/^\s*Dr\.?\s+/i, "")
+      .split(/\s+/)
+      .map((part) => part.replace(/[^\p{L}]/gu, ""))
+      .filter(Boolean);
+    if (parts.length === 0) return "?";
     if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
     return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
   };

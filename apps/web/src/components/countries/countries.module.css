@@ -902,3 +902,8 @@
     animation: none !important;
   }
 }
+
+/* Four photos (one feature + three): the last one fills the row so the grid has no hole */
+.grid > :nth-child(4):last-child {
+  grid-column: span 2;
+}

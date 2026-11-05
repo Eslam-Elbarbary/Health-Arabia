@@ -266,7 +266,7 @@
 
 .countriesBottomRow {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
   gap: 24px;
 }
 
@@ -541,12 +541,12 @@
   display: flex;
   flex-direction: column;
   gap: 28px;
-  padding: 60px 0;
 }
 
 .hospitalDetailsCols {
   display: grid;
   grid-template-columns: 1.2fr 1fr;
+  align-items: start;
   gap: 28px;
 }
 
@@ -601,8 +601,9 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 32px;
-  height: 32px;
+  width: 40px;
+  height: 40px;
+  flex-shrink: 0;
   border-radius: 999px;
   color: var(--blue-300);
   font-size: 22px;
@@ -632,6 +633,7 @@
 .contactGrid {
   display: grid;
   grid-template-columns: 1.3fr 1fr;
+  align-items: start;
   gap: 32px;
 }
 
@@ -931,8 +933,10 @@
 /* Jobs Feed Top Bar */
 .jobsTopBar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
+  gap: 8px 16px;
   margin-bottom: 24px;
 }
 
@@ -1489,10 +1493,6 @@
     display: none;
   }
 
-  .countriesBottomRow {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
   .whyGrid,
   .hospitalsGrid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1930,7 +1930,18 @@
 .wizardTwoCol {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 16px;
+  gap: 20px 16px;
+  margin-bottom: 20px;
+}
+
+/* Fields inside a two-column row use the grid gap, not their own bottom margin */
+.wizardTwoCol > .wizardFormGroup {
+  margin-bottom: 0;
+}
+
+/* The step heading is focused by script for screen readers; it is not a control, so no focus ring */
+.wizardTitle:focus {
+  outline: none;
 }
 
 .wizardPhoneGroup {
@@ -1939,7 +1950,7 @@
 }
 
 .wizardPhoneCode {
-  width: 110px;
+  width: 136px;
   flex-shrink: 0;
 }
 
@@ -3166,8 +3177,7 @@ select.applyInput {
   cursor: default;
 }
 
-.stepperButton:focus-visible,
-.wizardTitle:focus-visible {
+.stepperButton:focus-visible {
   outline: 2px solid #1b8a8a;
   outline-offset: 4px;
   border-radius: 8px;
@@ -3318,5 +3328,69 @@ select.applyInput {
   .countryCard:hover .cardArrow,
   .countryCard:focus-within .cardArrow {
     transform: none;
+  }
+}
+
+/* Phones: roomier auth card, compact job-results bar, Save Job aligned with Apply */
+@media (max-width: 640px) {
+  .authFormSide {
+    padding: 32px 16px;
+  }
+
+  .authCard {
+    padding: 32px 20px;
+    border-radius: 20px;
+  }
+
+  .jobsCount {
+    flex: 1 1 100%;
+    font-size: 14px;
+  }
+
+  .saveJobButton {
+    justify-content: flex-start;
+    min-width: 0;
+    padding-left: 0;
+  }
+}
+
+/* Tablets and phones: the relocation steps stack vertically instead of a clipped sideways row */
+@media (max-width: 1024px) {
+  .stepsRow {
+    flex-direction: column;
+    align-items: stretch;
+    overflow: visible;
+  }
+
+  .stepCard {
+    min-width: 0;
+  }
+
+  .stepArrow {
+    align-self: center;
+    transform: rotate(90deg);
+  }
+}
+
+/* Phones: smaller About headings and card padding, compact map cards */
+@media (max-width: 640px) {
+  .approachTitle {
+    font-size: 28px;
+    line-height: 36px;
+    text-wrap: balance;
+  }
+
+  .visionMissionCard,
+  .contactFormCard {
+    padding: 24px;
+  }
+
+  .mapCard {
+    padding: 12px;
+  }
+
+  .mapIllustration {
+    max-height: 220px;
+    object-fit: cover;
   }
 }

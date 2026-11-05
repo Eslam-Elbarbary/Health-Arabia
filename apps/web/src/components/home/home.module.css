@@ -228,7 +228,7 @@
   color: var(--blue-200);
 }
 
-/* Latest opportunities: a two-column grid of job cards with an accent bar, badges and a highlighted salary */
+/* Latest opportunities: an auto-scrolling carousel of job cards (three per view on desktop) */
 .latestJobs {
   position: relative;
   padding: 88px 0 96px;
@@ -277,45 +277,81 @@
 }
 
 .jobList {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 24px;
   margin-top: 40px;
+}
+
+/* Carousel: native horizontal scroll with snap points; JobsSlider.tsx drives autoplay and the controls */
+.jobSlider {
+  position: relative;
+}
+
+.jobTrack {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: calc((100% - 48px) / 3);
+  gap: 24px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+  /* Room for the hover lift and shadow, which overflow would otherwise clip */
+  margin: -12px -12px 0;
+  padding: 12px 12px 18px;
+  scroll-padding-inline: 12px;
+  list-style: none;
+}
+
+.jobTrack::-webkit-scrollbar {
+  display: none;
+}
+
+.jobSlide {
+  display: flex;
+  min-width: 0;
+  scroll-snap-align: start;
+}
+
+.jobSliderBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-top: 14px;
+}
+
+.jobDots {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.jobDot {
+  width: 8px;
+  height: 8px;
+  border-radius: 100px;
+  background: var(--blue-50);
+  transition:
+    width var(--duration) var(--ease-out),
+    background-color var(--duration) ease;
+}
+
+.jobDotActive {
+  width: 26px;
+  background: var(--green-500);
 }
 
 .jobCard {
   position: relative;
   display: flex;
   flex-direction: column;
-  overflow: hidden;
-  padding: 26px 28px 20px 32px;
-  border: 1px solid var(--blue-50);
-  border-radius: 22px;
+  width: 100%;
+  padding: 24px;
+  border: 1px solid rgba(10, 38, 71, 0.08);
+  border-radius: 20px;
   background: var(--white);
-  box-shadow: 0 6px 18px rgba(10, 38, 71, 0.05);
-}
-
-.jobAccent {
-  position: absolute;
-  inset: 0 auto 0 0;
-  width: 5px;
-  background: linear-gradient(180deg, #25b0b0 0%, var(--green-500) 55%, var(--blue-500) 100%);
-}
-
-.jobCardUrgent {
-  border-color: rgba(239, 68, 68, 0.22);
-}
-
-.jobCardUrgent .jobAccent {
-  background: linear-gradient(180deg, #ff9f5a, #ef4444, #ff9f5a);
-  background-size: 100% 220%;
-  animation: job-urgent 2.8s linear infinite;
-}
-
-@keyframes job-urgent {
-  to {
-    background-position: 0 -220%;
-  }
+  box-shadow:
+    0 1px 2px rgba(10, 38, 71, 0.04),
+    0 8px 24px rgba(10, 38, 71, 0.04);
 }
 
 .jobTop {
@@ -323,6 +359,195 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px;
+}
+
+.jobBadges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.jobBadge {
+  padding: 4px 10px;
+  border-radius: 8px;
+  background: var(--green-50);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 18px;
+  color: var(--green-500);
+}
+
+.jobUrgentBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px 4px 8px;
+  border-radius: 8px;
+  background: #fef2f2;
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 18px;
+  color: #b91c1c;
+}
+
+.jobTitle {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  margin-top: 18px;
+  font-size: 19px;
+  font-weight: 700;
+  line-height: 26px;
+  color: var(--blue-500);
+}
+
+.jobFacility {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 18px;
+  color: var(--blue-300);
+}
+
+.jobFacility svg {
+  flex-shrink: 0;
+  color: var(--green-500);
+}
+
+.jobDescription {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  margin-top: 12px;
+  font-size: 14px;
+  line-height: 22px;
+  color: var(--blue-300);
+}
+
+.jobMeta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 16px 0 20px;
+}
+
+.jobChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--blue-400);
+}
+
+.jobChip svg {
+  flex-shrink: 0;
+  color: var(--blue-200);
+}
+
+.jobMeta .jobChip + .jobChip::before {
+  content: "";
+  width: 4px;
+  height: 4px;
+  margin-right: 2px;
+  border-radius: 50%;
+  background: var(--blue-100);
+}
+
+.jobChipSalary {
+  font-weight: 800;
+  color: #0f6f6f;
+}
+
+.jobChipSalary svg {
+  color: var(--green-500);
+}
+
+.jobFooter {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  margin-top: auto;
+  padding-top: 14px;
+  border-top: 1px solid rgba(10, 38, 71, 0.07);
+}
+
+.jobRef {
+  flex-shrink: 0;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: var(--blue-200);
+}
+
+.jobDetails {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 14px;
+  font-weight: 800;
+  color: var(--blue-500);
+}
+
+.jobDetailsIcon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: var(--green-50);
+  color: var(--green-500);
+  transition:
+    background-color var(--duration) ease,
+    color var(--duration) ease,
+    transform var(--duration) var(--ease-out);
+}
+
+/* One link makes the whole card clickable */
+.jobCard .jobDetails::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+}
+
+.jobCard:hover .jobDetailsIcon {
+  background: var(--green-500);
+  color: var(--white);
+  transform: translateX(3px);
+}
+
+.jobCard:has(.jobDetails:focus-visible) {
+  outline: 3px solid var(--green-500);
+  outline-offset: 3px;
+}
+
+.jobDetails:focus-visible {
+  outline: none;
+}
+
+@media (max-width: 1100px) {
+  .jobTrack {
+    grid-auto-columns: calc((100% - 24px) / 2);
+  }
+}
+
+@media (max-width: 680px) {
+  .jobTrack {
+    grid-auto-columns: 88%;
+    gap: 16px;
+  }
+
+  .jobCard {
+    padding: 20px;
+  }
 }
 
 .jobAvatar {
@@ -333,135 +558,8 @@
   width: 52px;
   height: 52px;
   border-radius: 16px;
-  background: linear-gradient(135deg, var(--blue-500), var(--green-500));
-  box-shadow: 0 8px 18px rgba(10, 38, 71, 0.18);
-  color: var(--white);
-}
-
-.jobBadges {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: 8px;
-}
-
-.jobBadge {
-  padding: 5px 12px;
-  border-radius: 100px;
   background: var(--green-50);
-  font-size: 13px;
-  font-weight: 700;
-  line-height: 18px;
   color: var(--green-500);
-}
-
-.jobUrgentBadge {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 5px 12px 5px 8px;
-  border-radius: 100px;
-  background: #fee2e2;
-  font-size: 13px;
-  font-weight: 800;
-  line-height: 18px;
-  color: #b91c1c;
-}
-
-.jobTitle {
-  margin-top: 18px;
-  font-size: 22px;
-  font-weight: 700;
-  line-height: 28px;
-  color: var(--blue-500);
-}
-
-.jobFacility {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin-top: 6px;
-  font-size: 14px;
-  font-weight: 700;
-  line-height: 18px;
-  color: var(--blue-400);
-}
-
-.jobDescription {
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-  margin-top: 8px;
-  font-size: 15px;
-  line-height: 23px;
-  color: var(--blue-300);
-}
-
-.jobMeta {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-  margin-top: 16px;
-}
-
-.jobChip {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 7px 12px;
-  border-radius: 100px;
-  background: var(--page-bg);
-  border: 1px solid var(--blue-50);
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--blue-400);
-}
-
-.jobChipSalary {
-  border-color: transparent;
-  background: linear-gradient(135deg, var(--green-50), #d3ecec);
-  font-weight: 800;
-  color: #0f6f6f;
-}
-
-.jobFooter {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  margin-top: auto;
-  padding-top: 18px;
-}
-
-.jobRef {
-  font-size: 12px;
-  font-weight: 700;
-  color: var(--blue-200);
-}
-
-.jobDetails {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 8px 16px;
-  border-radius: 100px;
-  background: var(--green-50);
-  font-size: 14px;
-  font-weight: 800;
-  color: var(--green-500);
-}
-
-/* One link makes the whole card clickable */
-.jobCard .jobDetails::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-}
-
-.jobCard:hover .jobDetails {
-  background: var(--green-500);
-  color: var(--white);
 }
 
 .jobsEmpty {
@@ -994,7 +1092,7 @@
 
 @media (max-width: 1240px) {
   .searchBar {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 
   .searchButton {
@@ -1097,11 +1195,6 @@
 
   .testimonials {
     padding: 64px 0;
-  }
-
-  .jobFooter {
-    flex-wrap: wrap;
-    gap: 8px;
   }
 
   .cvBannerBody {
@@ -1364,10 +1457,6 @@
 
 /* Jobs grid, banners and the CTA text: smaller screens */
 @media (max-width: 900px) {
-  .jobList {
-    grid-template-columns: 1fr;
-  }
-
   .jobsAside {
     gap: 14px;
   }
@@ -1389,10 +1478,6 @@
 @media (max-width: 640px) {
   .jobsAside {
     flex-wrap: wrap;
-  }
-
-  .jobCard {
-    padding: 22px 20px 18px 26px;
   }
 
   .cvBanner,
@@ -1436,13 +1521,23 @@
 
 @media (prefers-reduced-motion: reduce) {
   .liveDot,
-  .bannerOrb,
-  .jobCardUrgent .jobAccent {
+  .bannerOrb {
     animation: none;
   }
 
   .bannerEcg path {
     animation: none;
     stroke-dashoffset: 0;
+  }
+}
+
+/* Phones: tighter stats band */
+@media (max-width: 640px) {
+  .stats {
+    padding: 40px 0;
+  }
+
+  .statItem {
+    min-height: 0;
   }
 }

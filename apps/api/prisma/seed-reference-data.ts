@@ -14,7 +14,7 @@ export const header = {
       { label: "Contact Us", href: "/contact" },
     ],
     jobsLink: { label: "Available Jobs", href: "/jobs" },
-    secondaryLink: { label: "Nursing Services for Homes", href: null },
+    secondaryLink: null,
     joinMenu: {
       label: "Join as",
       items: [

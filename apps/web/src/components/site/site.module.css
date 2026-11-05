@@ -200,13 +200,6 @@
   gap: 20px;
 }
 
-.secondaryLink {
-  font-size: 16px;
-  font-weight: 700;
-  color: var(--blue-400);
-  white-space: nowrap;
-}
-
 .joinMenu {
   position: relative;
 }
@@ -266,11 +259,6 @@
 .joinButton:focus-visible {
   outline: 3px solid var(--blue-500);
   outline-offset: 3px;
-}
-
-.joinSpark {
-  flex-shrink: 0;
-  animation: join-twinkle 2.6s ease-in-out infinite;
 }
 
 .joinButtonChevron {
@@ -341,16 +329,14 @@
 
 :global(html[data-mo-hidden-tab]) .joinHalo::before,
 :global(html[data-mo-hidden-tab]) .joinHalo::after,
-:global(html[data-mo-hidden-tab]) .joinButton::after,
-:global(html[data-mo-hidden-tab]) .joinSpark {
+:global(html[data-mo-hidden-tab]) .joinButton::after {
   animation-play-state: paused;
 }
 
 @media (prefers-reduced-motion: reduce) {
   .joinHalo::before,
   .joinHalo::after,
-  .joinButton::after,
-  .joinSpark {
+  .joinButton::after {
     animation: none;
   }
 
@@ -915,8 +901,7 @@
 }
 
 @media (max-width: 1240px) {
-  .nav,
-  .secondaryLink {
+  .nav {
     display: none;
   }
 
@@ -926,9 +911,13 @@
 }
 
 @media (max-width: 480px) {
+  /* The logo PNG is 272px wide but its artwork fills only the left 157px: crop to the artwork on phones */
   .logo img {
-    width: 138px !important;
+    width: 132px !important;
     height: auto;
+    aspect-ratio: 157 / 48;
+    object-fit: cover;
+    object-position: left center;
   }
 }
 
@@ -1060,6 +1049,15 @@
   .footerGrid {
     grid-template-columns: 1fr;
     gap: 32px;
+  }
+
+  /* Easier tap targets on phones */
+  .footerLinks {
+    gap: 4px;
+  }
+
+  .footerLinks a {
+    padding: 8px 0;
   }
 
   .copyright {
