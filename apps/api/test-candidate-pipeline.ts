@@ -763,6 +763,83 @@ export async function sectionFixApplyAfterRecommend(ctx: Ctx) {
 }
 
 // ---------------------------------------------------------------------------
+// Privacy rule: applying after an Admin rejected the professional's nomination starts a fresh review
+// ---------------------------------------------------------------------------
+export async function sectionRejectedRecommendationThenApply(ctx: Ctx) {
+  logStep("Privacy: rejected recommendation, then the professional applies");
+  const doc = await makeTestDoctor(ctx, "RR", 51);
+  const rec = await api(ctx.adminToken, "POST", `/admin/jobs/${ctx.job.id}/candidates/recommend`, { doctorIds: [doc.profile.id] });
+  assert(rec.status === 200, `recommend 200 (got ${rec.status})`);
+  const cand = await prisma.jobCandidate.findUniqueOrThrow({ where: { jobId_doctorId: { jobId: ctx.job.id, doctorId: doc.profile.id } } });
+  const rej = await api(ctx.adminToken, "POST", `/admin/candidates/${cand.id}/reject`, { note: "ZZ P9 rejected nomination note" });
+  assert(rej.status === 200, `admin rejects the nomination (got ${rej.status})`);
+  const rejected = await prisma.jobCandidate.findUniqueOrThrow({ where: { id: cand.id } });
+  assert(rejected.status === "NOT_SELECTED" && rejected.source === "RECOMMENDED", "nomination is NOT_SELECTED");
+
+  // Approved-account and open-job checks still run before anything is touched.
+  await prisma.user.update({ where: { id: doc.user.id }, data: { status: "PENDING_REVIEW" } });
+  const notApproved = await api(doc.token, "POST", `/doctor/jobs/${ctx.job.id}/apply`, { yearsOfExperience: 9 });
+  assert(notApproved.status === 403 && notApproved.json?.code === "ACCOUNT_NOT_APPROVED", `unapproved account -> 403 ACCOUNT_NOT_APPROVED (got ${notApproved.status} ${notApproved.json?.code})`);
+  await prisma.user.update({ where: { id: doc.user.id }, data: { status: "APPROVED" } });
+  const closedJob = await prisma.job.create({
+    data: {
+      facilityId: ctx.facility.id, title: "ZZ P9 Closed Job RR", description: "ZZ P9 closed", specialtyId: ctx.specialty.id,
+      cityId: ctx.city.id, countryId: ctx.country.id, employmentTypeId: ctx.employmentType.id, status: "CLOSED", closedAt: new Date(),
+    },
+  });
+  const onClosed = await api(doc.token, "POST", `/doctor/jobs/${closedJob.id}/apply`, { yearsOfExperience: 9 });
+  assert(onClosed.status === 404, `apply to a closed job -> 404 (got ${onClosed.status})`);
+  const untouched = await prisma.jobCandidate.findUniqueOrThrow({ where: { id: cand.id } });
+  assert(untouched.status === "NOT_SELECTED" && untouched.applicationId === null, "failed checks leave the nomination untouched");
+
+  // Doctor applies: same row, fresh platform review, new code and snapshot.
+  const apply = await api(doc.token, "POST", `/doctor/jobs/${ctx.job.id}/apply`, { currentJobTitle: "ZZ P9 Fresh Title", yearsOfExperience: 9 });
+  assert(apply.status === 201, `apply after rejected nomination -> 201 (got ${apply.status} ${JSON.stringify(apply.json)})`);
+  const rows = await prisma.jobCandidate.findMany({ where: { jobId: ctx.job.id, doctorId: doc.profile.id } });
+  assert(rows.length === 1 && rows[0].id === cand.id, "no duplicate candidacy: the same row is reused");
+  const after = rows[0];
+  assert(after.status === "PLATFORM_REVIEW", `candidacy starts in PLATFORM_REVIEW (got ${after.status})`);
+  assert(after.source === "APPLIED" && after.applicationId === apply.json?.applicationId, "candidacy is APPLIED and linked to the application");
+  assert(after.candidateCode !== cand.candidateCode && apply.json?.candidateCode === after.candidateCode, "new candidate code (the hospital saw the old one)");
+  assert(after.anonymousJobTitle === "ZZ P9 Fresh Title" && after.anonymousYearsOfExperience === 9, "anonymous snapshot comes from the application");
+  assert(after.decidedAt === null && after.decisionNote === null && after.forwardedAt === null && after.closedAt === null, "rejection and forwarding fields cleared on the row");
+
+  // History is preserved internally.
+  const reopenAudit = await prisma.auditLog.findMany({ where: { entityType: "JobCandidate", entityId: cand.id, action: "REJECTED_RECOMMENDATION_REOPENED_BY_APPLICATION" } });
+  assert(reopenAudit.length === 1, `one reopen audit row (got ${reopenAudit.length})`);
+  const prev = (reopenAudit[0].metadata as any)?.previous;
+  assert(prev?.status === "NOT_SELECTED" && prev?.candidateCode === cand.candidateCode && prev?.decisionNote === "ZZ P9 rejected nomination note", "audit keeps the old status, code and rejection note");
+  const origAudits = await prisma.auditLog.count({ where: { entityId: cand.id, action: { not: "REJECTED_RECOMMENDATION_REOPENED_BY_APPLICATION" } } });
+  assert(origAudits >= 2, `earlier recommend/reject audit rows still exist (got ${origAudits})`);
+
+  // Nothing reveals the earlier nomination or rejection.
+  const forbidden = /recommend|nominat|reject|not.?selected/i;
+  const dash = await api(doc.token, "GET", "/doctor/dashboard");
+  const entry = (dash.json.applications || []).find((a: any) => a.jobId === ctx.job.id);
+  assert(entry?.displayStatus === "UNDER_REVIEW", `doctor dashboard shows UNDER_REVIEW (got ${entry?.displayStatus})`);
+  assert(!forbidden.test(JSON.stringify(entry)), "doctor dashboard entry has no trace of the nomination");
+  const form = await api(doc.token, "GET", `/doctor/jobs/${ctx.job.id}/application-form`);
+  assert(!forbidden.test(JSON.stringify(form.json?.existingApplication ?? {})), "doctor job detail has no trace of the nomination");
+  assert(!forbidden.test(JSON.stringify(apply.json)), "apply response has no trace of the nomination");
+  const docNotes = await prisma.notification.findMany({ where: { userId: doc.user.id } });
+  assert(!docNotes.some((n) => forbidden.test(JSON.stringify(n.data))), "doctor notifications have no trace of the nomination");
+  const hosp = await api(ctx.facilityToken, "GET", "/facility/dashboard");
+  const hospJson = JSON.stringify(hosp.json);
+  assert(!hospJson.includes(after.candidateCode) && !hospJson.includes(cand.id), "hospital does not see the candidacy while it is in platform review");
+  assert(!hospJson.includes(cand.candidateCode), "hospital no longer sees the old code");
+
+  // Normal review flow continues: forward -> hospital sees it under the new code only.
+  const fwd = await api(ctx.adminToken, "POST", "/admin/candidates/forward", { candidateIds: [cand.id] });
+  assert(fwd.status === 200, `admin forwards the fresh application (got ${fwd.status})`);
+  const hosp2 = await api(ctx.facilityToken, "GET", "/facility/dashboard");
+  const row = (hosp2.json.availableApplicants || []).find((a: any) => a.candidateId === cand.id);
+  assert(row?.candidateCode === after.candidateCode && row?.status === "FORWARDED", "hospital sees the candidate under the new code after forwarding");
+
+  const again = await api(doc.token, "POST", `/doctor/jobs/${ctx.job.id}/apply`, { yearsOfExperience: 9 });
+  assert(again.status === 409 && again.json?.code === "ALREADY_APPLIED", `second apply -> 409 ALREADY_APPLIED (got ${again.status} ${again.json?.code})`);
+}
+
+// ---------------------------------------------------------------------------
 // Fix wave: placement for recommended + applied candidates (finding 1), consent guards (finding 3)
 // ---------------------------------------------------------------------------
 async function hireFlow(ctx: Ctx, candidateId: string) {
@@ -847,6 +924,7 @@ async function main() {
   await sectionAdminSuggestions(ctx);
   await sectionHospital(ctx);
   await sectionFixApplyAfterRecommend(ctx);
+  await sectionRejectedRecommendationThenApply(ctx);
   await sectionFixPlacementAndConsent(ctx);
   await sectionCloseJob(ctx);
   console.log("\nALL CANDIDATE PIPELINE CHECKS PASSED");

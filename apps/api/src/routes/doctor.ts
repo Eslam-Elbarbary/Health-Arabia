@@ -486,13 +486,21 @@ doctorRouter.post("/jobs/:id/apply", async (req: Request, res: Response) => {
 
     // The platform may already have put this professional forward for the job. A hidden recommendation
     // (no application yet) is followed by this application: the candidacy keeps its status and code, gets
-    // linked to the new Application and becomes APPLIED, so the hospital sees no change. Any other
-    // existing candidacy is a 409.
+    // linked to the new Application and becomes APPLIED, so the hospital sees no change.
+    // Privacy rule: if an Admin had rejected that recommendation (NOT_SELECTED, never in a hire request),
+    // the application starts fresh in PLATFORM_REVIEW with a new code and snapshot, so neither the
+    // professional nor the hospital can tell an earlier nomination existed. The old values stay in the audit log.
+    // Any other existing candidacy is a 409.
     const existingCandidate = await prisma.jobCandidate.findUnique({
       where: { jobId_doctorId: { jobId: job.id, doctorId: doctorProfile.id } },
-      select: { id: true, source: true, applicationId: true, candidateCode: true, status: true },
+      select: {
+        id: true, source: true, applicationId: true, candidateCode: true, status: true,
+        decidedAt: true, decidedById: true, decisionNote: true, recommendedById: true, forwardedAt: true,
+        _count: { select: { hireRequestItems: true } },
+      },
     });
     const followed = existingCandidate && existingCandidate.source === "RECOMMENDED" && !existingCandidate.applicationId ? existingCandidate : null;
+    const reopensRejected = !!followed && followed.status === "NOT_SELECTED" && followed._count.hireRequestItems === 0;
     if (existingCandidate && !followed) {
       res.status(409).json(alreadyCandidateBody);
       return;
@@ -529,7 +537,7 @@ doctorRouter.post("/jobs/:id/apply", async (req: Request, res: Response) => {
     try {
       application = await withCandidateCodeRetry(() => prisma.$transaction(async (tx) => {
         // Same code format for every source (see generateCandidateCode); a followed recommendation keeps its code.
-        const candidateCode = followed?.candidateCode ?? generateCandidateCode();
+        const candidateCode = followed && !reopensRejected ? followed.candidateCode : generateCandidateCode();
         const app = await tx.application.create({
           data: {
             jobId: job.id,
@@ -542,7 +550,51 @@ doctorRouter.post("/jobs/:id/apply", async (req: Request, res: Response) => {
           },
         });
 
-        if (followed) {
+        if (followed && reopensRejected) {
+          // Same row (no duplicate candidacy), reset to the normal review flow. Only a still-rejected,
+          // never-selected recommendation is reopened; anything that changed meanwhile is a 409.
+          const reopened = await tx.jobCandidate.updateMany({
+            where: { id: followed.id, source: "RECOMMENDED", applicationId: null, status: "NOT_SELECTED", hireRequestItems: { none: {} } },
+            data: {
+              applicationId: app.id,
+              source: "APPLIED",
+              status: "PLATFORM_REVIEW",
+              candidateCode: app.candidateCode,
+              anonymousJobTitle: app.anonymousJobTitle,
+              anonymousSpecialtyId: app.anonymousSpecialtyId,
+              anonymousYearsOfExperience: app.anonymousYearsOfExperience,
+              forwardedAt: null,
+              forwardedById: null,
+              decidedAt: null,
+              decidedById: null,
+              decisionNote: null,
+              closedAt: null,
+            },
+          });
+          if (reopened.count === 0) throw new CandidacyChanged();
+          await tx.auditLog.create({
+            data: {
+              actorId: user.id,
+              action: "REJECTED_RECOMMENDATION_REOPENED_BY_APPLICATION",
+              entityType: "JobCandidate",
+              entityId: followed.id,
+              metadata: {
+                jobId: job.id,
+                applicationId: app.id,
+                previous: {
+                  status: followed.status,
+                  candidateCode: followed.candidateCode,
+                  recommendedById: followed.recommendedById,
+                  forwardedAt: followed.forwardedAt?.toISOString() ?? null,
+                  decidedAt: followed.decidedAt?.toISOString() ?? null,
+                  decidedById: followed.decidedById,
+                  decisionNote: followed.decisionNote,
+                },
+                note: "An Admin had rejected this recommendation; the professional's own application starts a fresh platform review.",
+              },
+            },
+          });
+        } else if (followed) {
           const linked = await tx.jobCandidate.updateMany({
             where: { id: followed.id, source: "RECOMMENDED", applicationId: null },
             data: { applicationId: app.id, source: "APPLIED" },
@@ -642,7 +694,9 @@ doctorRouter.post("/jobs/:id/apply", async (req: Request, res: Response) => {
               type: "APPLICATION_UPDATE" as const,
               data: {
                 title: `New application: ${job.title}`,
-                body: followed
+                body: reopensRejected
+                  ? `Candidate ${app.candidateCode} applied and is waiting for platform review (an earlier recommendation for this job was rejected; see the audit log).`
+                  : followed
                   ? `Candidate ${app.candidateCode}, already recommended for this job, applied to it as well.`
                   : `Candidate ${app.candidateCode} applied and is waiting for platform review.`,
                 applicationId: app.id,
