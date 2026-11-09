@@ -1,4 +1,5 @@
 import type { CountryContentRow } from "../types";
+import { StatusPill } from "./ui";
 
 export type SetupItem = { key: string; label: string; done: boolean; detail: string; action?: { label: string; target: string } };
 
@@ -44,7 +45,7 @@ export function CountrySetupChecklist({ country, cities, photos }: { country: Co
     <section className="contentCard ccCard" aria-labelledby="cc-title">
       <div className="cardHeader">
         <h2 className="cardTitle" id="cc-title">Setup checklist</h2>
-        <span className={`cardPill ${complete ? "ccPillDone" : ""}`}>{done} of {total} done</span>
+        <StatusPill label={`${done} of ${total} done`} tone={complete ? "success" : "warning"} />
       </div>
       <div className="ccBar" role="progressbar" aria-valuemin={0} aria-valuemax={total} aria-valuenow={done} aria-label="Country setup progress">
         <span style={{ width: `${(done / total) * 100}%` }} />
@@ -59,7 +60,7 @@ export function CountrySetupChecklist({ country, cities, photos }: { country: Co
               <span className="ccDetail">{i.done ? "Done · " : "Missing · "}{i.detail}</span>
             </span>
             {i.action && (
-              <button type="button" className="secondaryButton btnCompact" onClick={() => scrollTo(i.action!.target)}>
+              <button type="button" className="ccAction" onClick={() => scrollTo(i.action!.target)}>
                 {i.done ? "Edit" : i.action.label}
               </button>
             )}

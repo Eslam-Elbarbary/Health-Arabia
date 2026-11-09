@@ -539,6 +539,7 @@ authRouter.post("/register/doctor", registrationRateLimiter, async (req: Request
       healthcareType,
       jobTitle,
       primarySpecialty,
+      otherSpecialty,
       additionalSpecialties,
       about,
       yearsOfExperience,
@@ -598,9 +599,33 @@ authRouter.post("/register/doctor", registrationRateLimiter, async (req: Request
     if (typeof primarySpecialty === "string" && primarySpecialty.trim() && !primarySpecialtyRecord) {
       return fail("This specialty is not available for the selected Healthcare Type.", "INVALID_SPECIALTY", "primarySpecialty");
     }
-    if (typeRecord.slug === "doctors" && !primarySpecialtyRecord) {
-      return fail("Please choose your medical specialty.", "MISSING_SPECIALTY", "primarySpecialty");
+    // A specialty is required: picked from the list, or typed when it is not listed
+    const typedSpecialty = typeof otherSpecialty === "string" ? otherSpecialty.trim().slice(0, 120) : "";
+    if (!primarySpecialtyRecord && !typedSpecialty) {
+      return fail("Please choose your specialty, or type it if it is not listed.", "MISSING_SPECIALTY", "primarySpecialty");
     }
+
+    // Required profile fields (the registration form marks them with a star)
+    const blank = (v: unknown) => typeof v !== "string" || !v.trim();
+    if (blank(email)) return fail("Email is required.", "MISSING_EMAIL", "email");
+    if (blank(dateOfBirth)) return fail("Date of birth is required.", "MISSING_DATE_OF_BIRTH", "dateOfBirth");
+    if (blank(gender)) return fail("Gender is required.", "MISSING_GENDER", "gender");
+    if (blank(nationality)) return fail("Nationality is required.", "MISSING_NATIONALITY", "nationality");
+    if (blank(residenceCountry)) return fail("Country of residence is required.", "MISSING_RESIDENCE", "residenceCountry");
+    if (blank(photoAssetId)) return fail("A profile photograph is required.", "MISSING_PHOTO", "photo");
+    if (blank(jobTitle)) return fail("Job title is required.", "MISSING_JOB_TITLE", "jobTitle");
+    if (blank(about)) return fail("Please write a short summary about you.", "MISSING_ABOUT", "about");
+    if (yearsOfExperience === undefined || yearsOfExperience === null || yearsOfExperience === "") {
+      return fail("Years of experience is required.", "MISSING_YEARS", "yearsOfExperience");
+    }
+    if (blank(currentPosition)) return fail("Current position is required.", "MISSING_POSITION", "currentPosition");
+    if (!Array.isArray(preferredCountries) || preferredCountries.length === 0) {
+      return fail("Choose at least one preferred country.", "MISSING_PREFERRED_COUNTRIES", "preferredCountries");
+    }
+    if (!Array.isArray(certificates) || certificates.length === 0) {
+      return fail("Add at least one certificate.", "MISSING_CERTIFICATE", "certificates");
+    }
+    if (blank(cvAssetId)) return fail("Your CV is required.", "MISSING_CV", "cv");
     const additionalSpecialtyIds: string[] = [];
     if (Array.isArray(additionalSpecialties)) {
       for (const name of additionalSpecialties.slice(0, MAX_LIST_ENTRIES)) {
@@ -724,6 +749,7 @@ authRouter.post("/register/doctor", registrationRateLimiter, async (req: Request
           residenceIso: residenceWorld?.isoCode ?? null,
           healthcareTypeId: typeRecord.id,
           primarySpecialtyId: primarySpecialtyRecord?.id ?? null,
+          otherSpecialty: typedSpecialty || null,
           jobTitle: cleanText(jobTitle, 200),
           about: cleanText(about, 4000),
           yearsOfExperience: years !== null && years >= 0 && years <= 70 ? years : null,

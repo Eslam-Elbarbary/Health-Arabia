@@ -1,44 +1,65 @@
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import type { AdminApplicationItem, CandidateStatus } from "../types";
 import { forwardCandidates, getAdminApplications } from "../api";
 import { useRouter } from "../router";
-import { CANDIDATE_STATUS_LABEL, CandidateStatusPill, RejectCandidateDialog } from "../components/JobCandidatesTab";
+import { ActionBar, Button, Card, DataTable, EmptyState, ErrorState, PageHeader, Pagination, StatusPill, Tabs, type DataColumn } from "../components/ui";
+import { formatDate } from "../lib/format";
 
-const DEFAULT_STATUS: CandidateStatus = "PLATFORM_REVIEW";
+type TabKey = "ALL" | CandidateStatus;
+const DEFAULT_STATUS: TabKey = "PLATFORM_REVIEW";
 
-const STATUS_TABS: Array<{ key: "ALL" | CandidateStatus; label: string; dot?: string }> = [
-  { key: "PLATFORM_REVIEW", label: "To review", dot: "pendingDot" },
-  { key: "FORWARDED", label: CANDIDATE_STATUS_LABEL.FORWARDED, dot: "doctorDot" },
-  { key: "SELECTED", label: CANDIDATE_STATUS_LABEL.SELECTED, dot: "doctorDot" },
-  { key: "HIRED", label: CANDIDATE_STATUS_LABEL.HIRED, dot: "approvedDot" },
-  { key: "NOT_SELECTED", label: CANDIDATE_STATUS_LABEL.NOT_SELECTED, dot: "rejectedDot" },
-  { key: "WITHDRAWN", label: CANDIDATE_STATUS_LABEL.WITHDRAWN, dot: "rejectedDot" },
-  { key: "ALL", label: "All Applications" },
+const TABS: Array<{ id: TabKey; label: string }> = [
+  { id: "PLATFORM_REVIEW", label: "To review" },
+  { id: "FORWARDED", label: "With hospital" },
+  { id: "SELECTED", label: "Selected" },
+  { id: "HIRED", label: "Hired" },
+  { id: "NOT_SELECTED", label: "Not selected" },
+  { id: "WITHDRAWN", label: "Withdrawn" },
+  { id: "ALL", label: "All" },
 ];
 
-const humanize = (value: string | null | undefined) =>
-  value ? value.toLowerCase().replace(/_/g, " ").replace(/^\w/, (c) => c.toUpperCase()) : "";
+const EMPTY_TEXT: Record<TabKey, string> = {
+  PLATFORM_REVIEW: "Nothing is waiting for review. New applications will appear here.",
+  FORWARDED: "No applications are with a hospital right now.",
+  SELECTED: "No hospital has selected a doctor yet.",
+  HIRED: "No completed placements yet.",
+  NOT_SELECTED: "No applications were turned down.",
+  WITHDRAWN: "No doctor has withdrawn an application.",
+  ALL: "No doctor has applied to a job yet.",
+};
+
+/** Where the application page's "Back" link returns to (keeps tab, search and page). */
+export const APPLICATIONS_LIST_KEY = "ha.applications.listUrl";
 
 export function ApplicationsQueuePage() {
   const { navigate, search } = useRouter();
-  const searchParams = new URLSearchParams(search);
-  const currentStatus = (searchParams.get("status") || DEFAULT_STATUS) as "ALL" | CandidateStatus;
-  const currentSearch = searchParams.get("search") || "";
-  const currentJobId = searchParams.get("jobId") || "";
-  const currentPage = parseInt(searchParams.get("page") || "1", 10);
+  const params = new URLSearchParams(search);
+  const rawStatus = params.get("status") as TabKey | null;
+  const currentStatus: TabKey = rawStatus && TABS.some((t) => t.id === rawStatus) ? rawStatus : DEFAULT_STATUS;
+  const currentSearch = params.get("search") || "";
+  const currentJobId = params.get("jobId") || "";
+  const currentPage = Math.max(1, parseInt(params.get("page") || "1", 10) || 1);
+  const isReview = currentStatus === "PLATFORM_REVIEW";
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [items, setItems] = useState<AdminApplicationItem[]>([]);
-  const [counts, setCounts] = useState<Record<string, number>>({ ALL: 0 });
+  const [counts, setCounts] = useState<Record<string, number>>({});
   const [meta, setMeta] = useState({ page: 1, limit: 20, total: 0, totalPages: 1 });
   const [searchInput, setSearchInput] = useState(currentSearch);
   const [reloadKey, setReloadKey] = useState(0);
-  const [busyId, setBusyId] = useState<string | null>(null);
-  const [rejecting, setRejecting] = useState<AdminApplicationItem | null>(null);
+  const [selected, setSelected] = useState<string[]>([]);
+  const [forwarding, setForwarding] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
-  const reload = useCallback(() => setReloadKey((k) => k + 1), []);
+
+  // Remember the list URL so the application page can link straight back to this view.
+  useEffect(() => {
+    try { sessionStorage.setItem(APPLICATIONS_LIST_KEY, `/applications${search}`); } catch { /* storage unavailable */ }
+  }, [search]);
+
+  useEffect(() => setSearchInput(currentSearch), [currentSearch]);
+  useEffect(() => setSelected([]), [currentStatus, currentSearch, currentJobId, currentPage]);
 
   useEffect(() => {
     let mounted = true;
@@ -50,303 +71,172 @@ export function ApplicationsQueuePage() {
         setItems(res.items);
         setCounts(res.meta.counts);
         setMeta(res.meta);
-        setLoading(false);
       })
-      .catch((err) => {
-        if (!mounted) return;
-        setError(err.message || "Failed to load applications.");
-        setLoading(false);
-      });
-    return () => {
-      mounted = false;
-    };
+      .catch((err) => mounted && setError(err.message || "Could not load applications."))
+      .finally(() => mounted && setLoading(false));
+    return () => { mounted = false; };
   }, [currentStatus, currentSearch, currentJobId, currentPage, reloadKey]);
 
-  const forward = async (a: AdminApplicationItem) => {
-    setBusyId(a.candidateId);
+  const go = (next: { status?: TabKey; search?: string; page?: number; jobId?: string }) => {
+    const q = new URLSearchParams();
+    const s = next.status ?? currentStatus;
+    const text = next.search ?? currentSearch;
+    const job = next.jobId ?? currentJobId;
+    if (s !== DEFAULT_STATUS) q.set("status", s);
+    if (text) q.set("search", text);
+    if (job) q.set("jobId", job);
+    if (next.page && next.page > 1) q.set("page", String(next.page));
+    const qs = q.toString();
+    navigate(`/applications${qs ? `?${qs}` : ""}`);
+  };
+
+  const selectedRows = items.filter((a) => selected.includes(a.candidateId));
+  const unpublished = selectedRows.filter((a) => a.job.status !== "PUBLISHED");
+
+  const forwardSelected = async () => {
+    setForwarding(true);
     setActionError(null);
     setNotice(null);
     try {
-      await forwardCandidates([a.candidateId]);
-      setNotice(`${a.doctor.fullName} was sent to ${a.facility.name}.`);
-      reload();
+      const res = await forwardCandidates(selected);
+      setNotice(`${res.forwarded} ${res.forwarded === 1 ? "application was" : "applications were"} sent to the hospital.`);
+      setSelected([]);
+      setReloadKey((k) => k + 1);
     } catch (e: any) {
-      setActionError(e.message || "Could not forward the candidate.");
+      setActionError(e.message || "Could not forward the selected applications.");
     } finally {
-      setBusyId(null);
+      setForwarding(false);
     }
   };
 
-  const updateFilters = (newStatus?: string, newSearch?: string, newPage: number = 1) => {
-    const params = new URLSearchParams();
-    const s = newStatus !== undefined ? newStatus : currentStatus;
-    const q = newSearch !== undefined ? newSearch : currentSearch;
-    if (s && s !== DEFAULT_STATUS) params.set("status", s);
-    if (q) params.set("search", q);
-    if (currentJobId) params.set("jobId", currentJobId);
-    if (newPage > 1) params.set("page", String(newPage));
-    navigate(`/applications${params.toString() ? `?${params.toString()}` : ""}`);
-  };
+  const columns: DataColumn<AdminApplicationItem>[] = [
+    {
+      key: "doctor",
+      header: "Doctor",
+      width: "26%",
+      render: (a) => (
+        <div className="appsCell">
+          <span className="uiCellPrimary">{a.doctor.fullName}</span>
+          <span className="uiCellSecondary">{a.candidateCode}</span>
+        </div>
+      ),
+    },
+    {
+      key: "job",
+      header: "Job",
+      width: "28%",
+      render: (a) => (
+        <div className="appsCell">
+          <span className="uiCellPrimary">{a.job.title}</span>
+          <span className="uiCellSecondary">{a.job.ref}</span>
+          <span className="uiCellSecondary appsJobHospital">{a.facility.name}</span>
+        </div>
+      ),
+    },
+    { key: "hospital", header: "Hospital", render: (a) => <span className="appsCellText">{a.facility.name}</span> },
+    { key: "status", header: "Status", width: 140, render: (a) => <StatusPill value={a.status} kind="candidate" /> },
+    { key: "submitted", header: "Submitted", width: 120, render: (a) => <span className="appsCellDate">{formatDate(a.submittedAt)}</span> },
+  ];
 
+  const hasFilters = !!currentSearch || !!currentJobId;
   const filteredJobTitle = currentJobId ? items[0]?.job.title : null;
 
   return (
-    <div className="reviewQueuePage">
-      <div className="pageHeaderSection">
-        <div>
-          <h1 className="pageHeaderTitle">Doctor Applications</h1>
-          <p className="pageHeaderSubtitle">
-            The screening queue: applications wait here until the platform forwards them to the hospital or rejects them.
-            Hospitals only see the anonymous candidate code, job title, specialty, and years of experience until an
-            identity release is approved with the doctor&apos;s consent.
-          </p>
-        </div>
-      </div>
+    <div className="appsPage">
+      <PageHeader
+        title="Applications"
+        subtitle="Review new applications, then follow each doctor through the hospital's decision and hiring."
+      />
 
       {notice && (
-        <div className="hcNotice" role="status">
+        <div className="appsNotice" role="status">
           <span>{notice}</span>
-          <button type="button" className="hcLinkButton" onClick={() => setNotice(null)}>
-            Dismiss
-          </button>
+          <button type="button" className="appsLinkButton" onClick={() => setNotice(null)}>Dismiss</button>
         </div>
       )}
-      {actionError && (
-        <div className="alertBox" role="alert">
-          {actionError}
-        </div>
-      )}
+      {actionError && <ErrorState message={actionError} />}
 
-      {currentJobId && (
-        <div className="noticeBanner pendingBanner" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "12px", flexWrap: "wrap" }}>
-          <span>
-            Showing applications for {filteredJobTitle ? <strong>{filteredJobTitle}</strong> : "one job"}.
-          </span>
-          <button type="button" className="emptyStateResetBtn" onClick={() => navigate("/applications")}>
-            Show all jobs
-          </button>
-        </div>
-      )}
-
-      <div className="queueFiltersCard">
-        <div className="filterTabsRow" role="tablist" aria-label="Application status">
-          {STATUS_TABS.map((tab) => (
-            <button
-              key={tab.key}
-              type="button"
-              role="tab"
-              aria-selected={currentStatus === tab.key}
-              className={`filterTabBtn ${currentStatus === tab.key ? "filterTabActive" : ""}`}
-              onClick={() => updateFilters(tab.key, undefined, 1)}
+      <Card flush className="appsCard">
+        <div className="appsToolbar">
+          <Tabs
+            ariaLabel="Application status"
+            active={currentStatus}
+            onChange={(id) => go({ status: id as TabKey, page: 1 })}
+            items={TABS.map((t) => ({ id: t.id, label: t.label, count: counts[t.id] ?? (loading ? null : 0) }))}
+          />
+          <div className="appsFilterRow">
+            <form
+              className="appsSearch"
+              role="search"
+              onSubmit={(e) => {
+                e.preventDefault();
+                go({ search: searchInput.trim(), page: 1 });
+              }}
             >
-              {tab.dot && <span className={`tabDot ${tab.dot}`} />}
-              <span>{tab.label}</span>
-              <span className="tabCounterPill">{counts[tab.key] ?? 0}</span>
-            </button>
-          ))}
-        </div>
-
-        <form
-          className="queueSearchForm"
-          role="search"
-          onSubmit={(e) => {
-            e.preventDefault();
-            updateFilters(undefined, searchInput.trim(), 1);
-          }}
-        >
-          <div className="searchFieldWrap">
-            <svg className="searchIcon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#64748b" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <circle cx="11" cy="11" r="8" />
-              <line x1="21" y1="21" x2="16.65" y2="16.65" />
-            </svg>
-            <input
-              type="text"
-              className="queueSearchInput"
-              placeholder="Search by doctor, candidate code, job title, or facility..."
-              aria-label="Search applications"
-              value={searchInput}
-              onChange={(e) => setSearchInput(e.target.value)}
-            />
-          </div>
-          <button type="submit" className="queueSearchBtn">
-            Search
-          </button>
-        </form>
-      </div>
-
-      <div className="queueTableCard">
-        {loading ? (
-          <div className="tableLoadingState">
-            <div className="tableSpinner" />
-            <p>Loading applications...</p>
-          </div>
-        ) : error ? (
-          <div className="tableEmptyState">
-            <h3 className="emptyStateTitle">Could not load applications</h3>
-            <p className="emptyStateSubtitle">{error}</p>
-          </div>
-        ) : items.length === 0 ? (
-          <div className="tableEmptyState">
-            <h3 className="emptyStateTitle">No Applications Found</h3>
-            <p className="emptyStateSubtitle">
-              {currentSearch
-                ? "No applications match the current filters."
-                : currentStatus === DEFAULT_STATUS
-                  ? "Nothing waiting for review."
-                  : "No applications with this status."}
-            </p>
-            {(currentSearch || currentStatus !== DEFAULT_STATUS) && (
-              <button
-                type="button"
-                className="emptyStateResetBtn"
-                onClick={() => {
-                  setSearchInput("");
-                  updateFilters(DEFAULT_STATUS, "", 1);
-                }}
-              >
-                Reset Filters
-              </button>
+              <svg className="appsSearchIcon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <circle cx="11" cy="11" r="7" />
+                <path d="M20 20l-3.5-3.5" />
+              </svg>
+              <input
+                type="search"
+                className="appsSearchInput"
+                placeholder="Search doctor, candidate code, job or hospital"
+                aria-label="Search applications"
+                value={searchInput}
+                onChange={(e) => setSearchInput(e.target.value)}
+              />
+            </form>
+            {currentJobId && (
+              <span className="appsFilterChip">
+                Job: {filteredJobTitle ?? "selected job"}
+                <button type="button" aria-label="Show all jobs" onClick={() => go({ jobId: "", page: 1 })}>×</button>
+              </span>
             )}
           </div>
+        </div>
+
+        {error ? (
+          <div className="appsStateBox"><ErrorState message={error} onRetry={() => setReloadKey((k) => k + 1)} /></div>
         ) : (
-          <div className="tableResponsiveWrap">
-            <table className="queueTable">
-              <thead>
-                <tr>
-                  <th>Doctor (platform only)</th>
-                  <th>Job</th>
-                  <th>Facility &amp; Recruitment Contact</th>
-                  <th>Application</th>
-                  <th>Hire Request / Identity</th>
-                  <th>Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {items.map((a) => (
-                  <tr key={a.id}>
-                    <td>
-                      <div className="facilityNameCell">
-                        <strong>{a.doctor.fullName}</strong>
-                        {a.doctor.mobileE164 && <span style={{ fontSize: "12px", color: "#475569" }}>{a.doctor.mobileE164}</span>}
-                        {a.doctor.email && <span style={{ fontSize: "12px", color: "#475569" }}>{a.doctor.email}</span>}
-                        <span className="subRefId" title="Anonymous code shown to the facility">
-                          {a.candidateCode} · {a.anonymous.specialty} · {a.anonymous.yearsOfExperience} yrs
-                        </span>
-                      </div>
-                    </td>
-                    <td>
-                      <div className="facilityNameCell">
-                        <strong>{a.job.title}</strong>
-                        <span className="subRefId">
-                          {a.job.ref} · {humanize(a.job.status)}
-                        </span>
-                      </div>
-                    </td>
-                    <td>
-                      <div className="facilityNameCell">
-                        <strong>{a.facility.name}</strong>
-                        <span style={{ fontSize: "12px", color: "#475569" }}>
-                          {a.facility.recruitmentContact.name}
-                          {a.facility.recruitmentContact.phone ? ` · ${a.facility.recruitmentContact.phone}` : ""}
-                        </span>
-                        {a.facility.recruitmentContact.email && (
-                          <span style={{ fontSize: "12px", color: "#475569" }}>{a.facility.recruitmentContact.email}</span>
-                        )}
-                      </div>
-                    </td>
-                    <td>
-                      <CandidateStatusPill status={a.status} />
-                      <div style={{ fontSize: "12px", color: "#64748b", marginTop: "4px" }}>
-                        {new Date(a.submittedAt).toLocaleDateString(undefined, { dateStyle: "medium" })}
-                      </div>
-                    </td>
-                    <td>
-                      {a.hireRequest ? (
-                        <div style={{ fontSize: "12px", color: "#334155", display: "flex", flexDirection: "column", gap: "2px" }}>
-                          <span>
-                            Request: <strong>{humanize(a.hireRequest.requestStatus)}</strong>
-                          </span>
-                          <span>Candidate: {humanize(a.hireRequest.itemStatus)}</span>
-                          {a.hireRequest.identityReleaseStatus && (
-                            <span>
-                              Identity: {humanize(a.hireRequest.identityReleaseStatus)} · consent{" "}
-                              {humanize(a.hireRequest.doctorConsentStatus)}
-                            </span>
-                          )}
-                        </div>
-                      ) : (
-                        <span style={{ color: "#94a3b8", fontSize: "13px" }}>No hire request yet</span>
-                      )}
-                    </td>
-                    <td>
-                      <div style={{ display: "flex", flexDirection: "column", gap: "6px", alignItems: "flex-start" }}>
-                        {a.status === "PLATFORM_REVIEW" && (
-                          <>
-                            <button
-                              type="button"
-                              className="confirmApproveBtn btnCompact"
-                              disabled={busyId !== null || a.job.status !== "PUBLISHED"}
-                              title={a.job.status !== "PUBLISHED" ? "The job is not published" : "Send to the hospital"}
-                              onClick={() => forward(a)}
-                            >
-                              {busyId === a.candidateId ? "Forwarding…" : "Forward"}
-                            </button>
-                            <button type="button" className="btnReviewAction" disabled={busyId !== null} onClick={() => setRejecting(a)}>
-                              Reject
-                            </button>
-                          </>
-                        )}
-                        <button type="button" className="btnReviewAction" onClick={() => navigate(`/applications/${a.id}`)}>
-                          Details
-                        </button>
-                        <button type="button" className="btnReviewAction" onClick={() => navigate(`/healthcare-registrations/${a.doctor.accountId}`)}>
-                          Doctor
-                        </button>
-                        <button type="button" className="btnReviewAction" onClick={() => navigate(`/jobs/${a.job.id}`)}>
-                          Job
-                        </button>
-                        {a.hireRequest && (
-                          <button type="button" className="btnReviewAction" onClick={() => navigate("/hire-requests")}>
-                            Hire request
-                          </button>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <DataTable
+            caption="Applications"
+            columns={columns}
+            rows={items}
+            loading={loading}
+            getRowKey={(a) => a.candidateId}
+            rowLabel={(a) => `${a.doctor.fullName}, ${a.job.title}`}
+            // Rows whose application record is gone (older data) open the job instead.
+            onRowClick={(a) => navigate(a.id ? `/applications/${a.id}` : `/jobs/${a.job.id}`)}
+            selectable={isReview}
+            selectedIds={selected}
+            onSelect={setSelected}
+            empty={
+              <div>
+                <EmptyState
+                  title={hasFilters ? "No matching applications" : "Nothing here"}
+                  text={hasFilters ? "Try a different search or clear the filters." : EMPTY_TEXT[currentStatus]}
+                />
+                {hasFilters && (
+                  <Button compact onClick={() => { setSearchInput(""); go({ search: "", jobId: "", page: 1 }); }}>Clear filters</Button>
+                )}
+              </div>
+            }
+          />
         )}
 
-        {meta.totalPages > 1 && (
-          <div className="tablePaginationFooter">
-            <span>
-              Page {meta.page} of {meta.totalPages} ({meta.total} applications)
-            </span>
-            <div className="paginationBtnGroup">
-              <button type="button" className="paginationBtn" disabled={meta.page <= 1} onClick={() => updateFilters(undefined, undefined, meta.page - 1)}>
-                Previous
-              </button>
-              <button type="button" className="paginationBtn" disabled={meta.page >= meta.totalPages} onClick={() => updateFilters(undefined, undefined, meta.page + 1)}>
-                Next
-              </button>
-            </div>
-          </div>
-        )}
-      </div>
+        <Pagination page={meta.page} totalPages={meta.totalPages} total={meta.total} onPage={(p) => go({ page: p })} />
+      </Card>
 
-      {rejecting && (
-        <RejectCandidateDialog
-          name={rejecting.doctor.fullName}
-          candidateId={rejecting.candidateId}
-          onClose={() => setRejecting(null)}
-          onDone={() => {
-            setNotice(`${rejecting.doctor.fullName} was not sent to ${rejecting.facility.name}.`);
-            setRejecting(null);
-            reload();
-          }}
-        />
+      {isReview && (
+        <ActionBar
+          count={selected.length}
+          label={`${selected.length} selected${unpublished.length ? ` · ${unpublished.length} on a job that is not published` : ""}`}
+          onClear={() => setSelected([])}
+        >
+          <button type="button" className="appsBarPrimary" onClick={forwardSelected} disabled={forwarding || unpublished.length > 0} aria-busy={forwarding || undefined}>
+            {forwarding ? "Forwarding..." : `Forward selected (${selected.length})`}
+          </button>
+        </ActionBar>
       )}
     </div>
   );

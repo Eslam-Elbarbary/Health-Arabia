@@ -90,6 +90,14 @@ const FIELD_STEP: Record<string, number> = {
   residenceCountry: 1,
   "profile photo": 1,
   healthcareType: 2,
+  jobTitle: 2,
+  otherSpecialty: 2,
+  about: 2,
+  yearsOfExperience: 2,
+  currentPosition: 2,
+  preferredCountries: 2,
+  photo: 1,
+  cv: 7,
   primarySpecialty: 2,
   additionalSpecialties: 2,
   educations: 3,
@@ -121,6 +129,15 @@ function parseDate(value: string): Date | null | undefined {
   return date;
 }
 
+// Red star after the label of a required field
+function Req() {
+  return (
+    <span className={styles.wizardReq} aria-hidden="true">
+      *
+    </span>
+  );
+}
+
 function Field({
   id,
   label,
@@ -137,7 +154,7 @@ function Field({
   return (
     <div className={styles.wizardFormGroup}>
       <label className={styles.wizardLabel} htmlFor={id}>
-        {label} {optional ? <span className={styles.wizardHint}>(Optional)</span> : null}
+        {label} {optional ? <span className={styles.wizardHint}>(Optional)</span> : <Req />}
       </label>
       {children}
       {error ? (
@@ -194,6 +211,7 @@ export function DoctorRegistrationWizard() {
   const [about, setAbout] = useState("");
   const [yearsOfExperience, setYearsOfExperience] = useState("");
   const [currentPosition, setCurrentPosition] = useState("");
+  const [otherSpecialty, setOtherSpecialty] = useState("");
   const [preferredCountries, setPreferredCountries] = useState<string[]>([]);
 
   // Step 3
@@ -363,12 +381,18 @@ export function DoctorRegistrationWizard() {
     if (!fullName.trim()) e.fullName = "Enter your full name as shown in your passport.";
     if (!phoneNumber.trim()) e.mobileE164 = "Enter your mobile phone number.";
     else if (!/^\d{5,15}$/.test(phoneNumber.replace(/\s+/g, ""))) e.mobileE164 = "Enter digits only, without the country code.";
-    if (email.trim() && !/^\S+@\S+\.\S+$/.test(email.trim())) e.email = "Enter a valid email address or leave it empty.";
+    if (!email.trim()) e.email = "Enter your email address.";
+    else if (!/^\S+@\S+\.\S+$/.test(email.trim())) e.email = "Enter a valid email address.";
+    if (!photo) e.photo = "Upload a professional photograph.";
+    if (!gender) e.gender = "Choose your gender.";
+    if (!nationality) e.nationality = "Choose your nationality.";
+    if (!residenceCountry) e.residenceCountry = "Choose your country of residence.";
     if (!password) e.password = "Enter a password.";
     else if (password.length < 8) e.password = "Password must be at least 8 characters.";
     if (password && password !== confirmPassword) e.confirmPassword = "Passwords do not match.";
     const dob = parseDate(dateOfBirth);
-    if (dob === undefined) e.dateOfBirth = "Enter a real date as DD / MM / YYYY.";
+    if (dob === null) e.dateOfBirth = "Enter your date of birth as DD / MM / YYYY.";
+    else if (dob === undefined) e.dateOfBirth = "Enter a real date as DD / MM / YYYY.";
     else if (dob && (dob.getTime() > Date.now() || dob.getUTCFullYear() < 1900)) e.dateOfBirth = "Date of birth must be in the past.";
     return e;
   };
@@ -376,15 +400,26 @@ export function DoctorRegistrationWizard() {
   const checkStep2 = (): Errors => {
     const e: Errors = {};
     if (!healthcareType) e.healthcareType = "Choose your Healthcare Type.";
-    if (isDoctor && hasTypeSpecialties && !specialty) e.primarySpecialty = "Choose your medical specialty.";
+    if (!jobTitle.trim()) e.jobTitle = "Enter your job title.";
+    if (healthcareType && !specialty && !otherSpecialty.trim()) {
+      e.primarySpecialty = hasTypeSpecialties ? "Choose your specialty, or type it below if it is not listed." : "Type your specialty.";
+    }
+    if (!about.trim()) e.about = "Write a short summary about you.";
+    const years = Number(yearsOfExperience);
+    if (!yearsOfExperience.trim()) e.yearsOfExperience = "Enter your years of experience.";
+    else if (!Number.isInteger(years) || years < 0 || years > 70) e.yearsOfExperience = "Enter a whole number from 0 to 70.";
+    if (!currentPosition.trim()) e.currentPosition = "Enter your current position.";
+    if (preferredCountries.length === 0) e.preferredCountries = "Choose at least one country.";
     return e;
   };
 
   const draftEducation = (): { entry?: EducationEntry; error?: string } => {
     if (!newDegree.trim() && !newSchool.trim() && !newGradYear.trim()) return {};
-    if (!newDegree.trim() || !newSchool.trim()) return { error: "Enter both the degree and the institution, or clear them." };
-    const year = newGradYear.trim() ? parseInt(newGradYear, 10) : undefined;
-    if (year !== undefined && (!Number.isFinite(year) || year < 1930 || year > new Date().getFullYear() + 6)) {
+    if (!newDegree.trim() || !newSchool.trim() || !newGradYear.trim()) {
+      return { error: "Enter the degree, the institution and the graduation year, or clear them." };
+    }
+    const year = parseInt(newGradYear, 10);
+    if (!Number.isFinite(year) || year < 1930 || year > new Date().getFullYear() + 6) {
       return { error: "Enter a valid graduation year." };
     }
     return { entry: { degree: newDegree.trim(), institution: newSchool.trim(), graduationYear: year, isPrimary: false } };
@@ -503,7 +538,9 @@ export function DoctorRegistrationWizard() {
     }
     if (step === 6) {
       const r = commitList(certificates, draftCertificate(), setCertificates, clearCertificateDraft);
-      return r.error ? { certificates: r.error } : {};
+      if (r.error) return { certificates: r.error };
+      if (r.list.length === 0) return { certificates: "Add at least one certificate with its file." };
+      return {};
     }
     return {};
   };
@@ -554,10 +591,18 @@ export function DoctorRegistrationWizard() {
         return;
       }
     }
-    if (educations.length === 0) {
-      setErrors({ educations: "Add at least one qualification." });
+    const missing: [number, string, string] | null =
+      educations.length === 0
+        ? [3, "educations", "Add at least one qualification."]
+        : certificates.length === 0
+          ? [6, "certificates", "Add at least one certificate with its file."]
+          : !cv
+            ? [7, "cv", "Upload your CV to finish your application."]
+            : null;
+    if (missing) {
+      setErrors({ [missing[1]]: missing[2] });
       setErrorMessage("Please fix the highlighted fields before submitting.");
-      setCurrentStep(3);
+      setCurrentStep(missing[0]);
       return;
     }
     setErrors({});
@@ -577,6 +622,7 @@ export function DoctorRegistrationWizard() {
       healthcareType,
       jobTitle: jobTitle.trim() || undefined,
       primarySpecialty: specialty || undefined,
+      otherSpecialty: otherSpecialty.trim() || undefined,
       additionalSpecialties: additionalSpecialties.filter((s) => s !== specialty),
       about: about.trim() || undefined,
       yearsOfExperience: Number.isFinite(years) ? years : undefined,
@@ -630,9 +676,9 @@ export function DoctorRegistrationWizard() {
     1: ["Personal Information", "Tell us about yourself to customize your placement preferences"],
     2: ["Professional Information", "Share your professional expertise and target destinations"],
     3: ["Education & Qualifications", "Add your academic qualifications, starting with your primary degree"],
-    4: ["Licenses & Certifications", "Add active practice licenses and registrations (SCFHS, DHCC, etc.)"],
-    5: ["Work Experience", "Add your professional history to showcase your background"],
-    6: ["Certificates & DataFlow", "Upload your certificates and tell us where your DataFlow verification stands"],
+    4: ["Licenses", "Optional: add your active practice licenses and registrations (SCFHS, DHCC, etc.)"],
+    5: ["Work Experience", "Optional: add your professional history to showcase your background"],
+    6: ["Certificates & DataFlow", "Upload at least one certificate. DataFlow details are optional"],
     7: ["CV", "Upload your professional curriculum vitae to complete your application"],
   };
 
@@ -750,7 +796,7 @@ export function DoctorRegistrationWizard() {
                   </button>
                   <div className={styles.photoUploadText}>
                     <h3>
-                      Profile Photograph <span className={styles.wizardHint}>(Optional)</span>
+                      Profile Photograph <Req />
                     </h3>
                     <p>
                       {uploading === "photo"
@@ -769,6 +815,11 @@ export function DoctorRegistrationWizard() {
                         Remove photo
                       </button>
                     ) : null}
+                    {errors.photo ? (
+                      <div className={styles.wizardFieldError} role="alert">
+                        {errors.photo}
+                      </div>
+                    ) : null}
                   </div>
                 </div>
 
@@ -785,7 +836,7 @@ export function DoctorRegistrationWizard() {
                   />
                 </Field>
 
-                <Field id="reg-email" label="Email" optional error={errors.email}>
+                <Field id="reg-email" label="Email" error={errors.email}>
                   <input
                     id="reg-email"
                     type="email"
@@ -799,7 +850,7 @@ export function DoctorRegistrationWizard() {
                 </Field>
 
                 <div className={`${styles.wizardFormGroup} ${styles.wizardTwoCol}`}>
-                  <Field id="reg-dob" label="Date of Birth" optional error={errors.dateOfBirth}>
+                  <Field id="reg-dob" label="Date of Birth" error={errors.dateOfBirth}>
                     <input
                       id="reg-dob"
                       type="text"
@@ -812,8 +863,14 @@ export function DoctorRegistrationWizard() {
                       {...aria("dateOfBirth", "reg-dob")}
                     />
                   </Field>
-                  <Field id="reg-gender" label="Gender" optional error={errors.gender}>
-                    <select id="reg-gender" className={styles.wizardSelect} value={gender} onChange={(e) => setGender(e.target.value)}>
+                  <Field id="reg-gender" label="Gender" error={errors.gender}>
+                    <select
+                      id="reg-gender"
+                      className={`${styles.wizardSelect} ${inv("gender")}`}
+                      value={gender}
+                      onChange={(e) => setGender(e.target.value)}
+                      {...aria("gender", "reg-gender")}
+                    >
                       <option value="">Select</option>
                       <option value="MALE">Male</option>
                       <option value="FEMALE">Female</option>
@@ -822,8 +879,14 @@ export function DoctorRegistrationWizard() {
                 </div>
 
                 <div className={`${styles.wizardFormGroup} ${styles.wizardTwoCol}`}>
-                  <Field id="reg-nationality" label="Nationality" optional error={errors.nationality}>
-                    <select id="reg-nationality" className={styles.wizardSelect} value={nationality} onChange={(e) => setNationality(e.target.value)}>
+                  <Field id="reg-nationality" label="Nationality" error={errors.nationality}>
+                    <select
+                      id="reg-nationality"
+                      className={`${styles.wizardSelect} ${inv("nationality")}`}
+                      value={nationality}
+                      onChange={(e) => setNationality(e.target.value)}
+                      {...aria("nationality", "reg-nationality")}
+                    >
                       <option value="">Select a country</option>
                       {(options?.worldCountries ?? []).map((c) => (
                         <option key={c.value} value={c.value}>
@@ -832,8 +895,14 @@ export function DoctorRegistrationWizard() {
                       ))}
                     </select>
                   </Field>
-                  <Field id="reg-residence" label="Current Country of Residence" optional error={errors.residenceCountry}>
-                    <select id="reg-residence" className={styles.wizardSelect} value={residenceCountry} onChange={(e) => setResidenceCountry(e.target.value)}>
+                  <Field id="reg-residence" label="Current Country of Residence" error={errors.residenceCountry}>
+                    <select
+                      id="reg-residence"
+                      className={`${styles.wizardSelect} ${inv("residenceCountry")}`}
+                      value={residenceCountry}
+                      onChange={(e) => setResidenceCountry(e.target.value)}
+                      {...aria("residenceCountry", "reg-residence")}
+                    >
                       <option value="">Select a country</option>
                       {(options?.worldCountries ?? []).map((c) => (
                         <option key={c.value} value={c.value}>
@@ -956,19 +1025,20 @@ export function DoctorRegistrationWizard() {
                   </select>
                 </Field>
 
-                <Field id="reg-job" label="Job Title" optional>
+                <Field id="reg-job" label="Job Title" error={errors.jobTitle}>
                   <input
                     id="reg-job"
                     type="text"
-                    className={styles.wizardInput}
+                    className={`${styles.wizardInput} ${inv("jobTitle")}`}
                     value={jobTitle}
                     onChange={(e) => setJobTitle(e.target.value)}
                     placeholder="Consultant Cardiologist"
+                    {...aria("jobTitle", "reg-job")}
                   />
                 </Field>
 
                 {!healthcareType ? (
-                  <Field id="reg-specialty" label={specialtyLabel} optional>
+                  <Field id="reg-specialty" label={specialtyLabel}>
                     <select id="reg-specialty" className={styles.wizardSelect} value="" disabled aria-describedby="reg-specialty-hint">
                       <option value="">Select a specialty</option>
                     </select>
@@ -976,12 +1046,8 @@ export function DoctorRegistrationWizard() {
                       Choose your Healthcare Type first.
                     </p>
                   </Field>
-                ) : !hasTypeSpecialties ? (
-                  <p className={styles.wizardHint} role="note">
-                    No specialties are listed for this Healthcare Type yet.
-                  </p>
-                ) : (
-                  <Field id="reg-specialty" label={specialtyLabel} optional={!isDoctor} error={errors.primarySpecialty}>
+                ) : !hasTypeSpecialties ? null : (
+                  <Field id="reg-specialty" label={specialtyLabel} error={errors.primarySpecialty}>
                     <select
                       id="reg-specialty"
                       className={`${styles.wizardSelect} ${inv("primarySpecialty")}`}
@@ -1027,46 +1093,73 @@ export function DoctorRegistrationWizard() {
                   </div>
                 ) : null}
 
-                <Field id="reg-about" label="About You" optional>
+                {healthcareType ? (
+                  <Field
+                    id="reg-other-specialty"
+                    label={hasTypeSpecialties ? "Type your Specialty (if it is not in the list)" : "Type your Specialty"}
+                    optional={Boolean(specialty)}
+                    error={!hasTypeSpecialties ? errors.primarySpecialty : undefined}
+                  >
+                    <input
+                      id="reg-other-specialty"
+                      type="text"
+                      maxLength={120}
+                      className={`${styles.wizardInput} ${!hasTypeSpecialties ? inv("primarySpecialty") : ""}`}
+                      value={otherSpecialty}
+                      onChange={(e) => setOtherSpecialty(e.target.value)}
+                      placeholder="e.g. Pediatric Cardiology"
+                    />
+                  </Field>
+                ) : null}
+
+                <Field id="reg-about" label="About You" error={errors.about}>
                   <textarea
                     id="reg-about"
-                    className={styles.wizardTextarea}
+                    className={`${styles.wizardTextarea} ${inv("about")}`}
                     value={about}
                     onChange={(e) => setAbout(e.target.value)}
                     placeholder="Summarize your professional background and areas of practice."
+                    {...aria("about", "reg-about")}
                   />
                 </Field>
 
                 <div className={`${styles.wizardFormGroup} ${styles.wizardTwoCol}`}>
-                  <Field id="reg-years" label="Years of Experience" optional>
+                  <Field id="reg-years" label="Years of Experience" error={errors.yearsOfExperience}>
                     <input
                       id="reg-years"
                       type="number"
                       min={0}
                       max={70}
                       inputMode="numeric"
-                      className={styles.wizardInput}
+                      className={`${styles.wizardInput} ${inv("yearsOfExperience")}`}
                       value={yearsOfExperience}
                       onChange={(e) => setYearsOfExperience(e.target.value)}
                       placeholder="3"
+                      {...aria("yearsOfExperience", "reg-years")}
                     />
                   </Field>
-                  <Field id="reg-position" label="Current Position" optional>
+                  <Field id="reg-position" label="Current Position" error={errors.currentPosition}>
                     <input
                       id="reg-position"
                       type="text"
-                      className={styles.wizardInput}
+                      className={`${styles.wizardInput} ${inv("currentPosition")}`}
                       value={currentPosition}
                       onChange={(e) => setCurrentPosition(e.target.value)}
                       placeholder="Head of Department"
+                      {...aria("currentPosition", "reg-position")}
                     />
                   </Field>
                 </div>
 
                 <div className={styles.wizardFormGroup}>
                   <span className={styles.wizardLabel} id="reg-dest-label">
-                    Preferred Countries (GCC Destination Tags) <span className={styles.wizardHint}>(Optional)</span>
+                    Preferred Countries (GCC Destination Tags) <Req />
                   </span>
+                  {errors.preferredCountries ? (
+                    <div className={styles.wizardFieldError} role="alert" style={{ marginBottom: 8 }}>
+                      {errors.preferredCountries}
+                    </div>
+                  ) : null}
                   <div className={styles.countryPillsWrap} role="group" aria-labelledby="reg-dest-label">
                     {GCC_COUNTRIES.map((country) => {
                       const selected = preferredCountries.includes(country);
@@ -1141,7 +1234,7 @@ export function DoctorRegistrationWizard() {
                     placeholder="e.g. University of London"
                   />
                 </Field>
-                <Field id="reg-gradyear" label="Graduation Year" optional>
+                <Field id="reg-gradyear" label="Graduation Year">
                   <input
                     id="reg-gradyear"
                     type="number"
@@ -1249,7 +1342,7 @@ export function DoctorRegistrationWizard() {
                     setErrors(r.error ? { licenses: r.error } : {});
                   }}
                 >
-                  + Add Another License or Certification
+                  + Add Another License
                 </button>
 
                 {stepActions()}
@@ -1357,7 +1450,7 @@ export function DoctorRegistrationWizard() {
             {currentStep === 6 && (
               <div>
                 <h2 className={styles.wizardSectionTitle} style={{ marginTop: 0 }}>
-                  Certificates
+                  Certificates <Req />
                 </h2>
                 <p className={styles.wizardHelp}>Certificate files are private. Only you and the platform review team can open them.</p>
 
@@ -1388,7 +1481,7 @@ export function DoctorRegistrationWizard() {
                 ) : null}
 
                 <div style={{ marginTop: 16 }}>
-                  <Field id="reg-certtitle" label="Certificate Title" optional>
+                  <Field id="reg-certtitle" label="Certificate Title">
                     <input
                       id="reg-certtitle"
                       type="text"
@@ -1455,8 +1548,10 @@ export function DoctorRegistrationWizard() {
                   + Add Another Certificate
                 </button>
 
-                <h2 className={styles.wizardSectionTitle}>DataFlow</h2>
-                <Field id="reg-dataflow" label="DataFlow Status" error={errors.dataflowStatus}>
+                <h2 className={styles.wizardSectionTitle}>
+                  DataFlow <span className={styles.wizardHint}>(Optional)</span>
+                </h2>
+                <Field id="reg-dataflow" label="DataFlow Status" optional error={errors.dataflowStatus}>
                   <select id="reg-dataflow" className={styles.wizardSelect} value={dataflowStatus} onChange={(e) => setDataflowStatus(e.target.value)}>
                     {(options?.dataflowStatuses ?? [
                       { value: "NOT_STARTED", label: "Not started" },
@@ -1503,11 +1598,16 @@ export function DoctorRegistrationWizard() {
                     {uploading === "cv" ? "Uploading CV..." : "Click to browse for your CV"}
                   </span>
                   <span className={styles.cvDropSubtitle} style={{ display: "block" }}>
-                    Supported formats: PDF, DOC, DOCX (Max 10MB). Your CV is optional and stays private.
+                    Required. Supported formats: PDF, DOC, DOCX (Max 10MB). Your CV stays private.
                   </span>
                 </button>
 
                 {cv ? fileRow(cv, () => setCv(null)) : null}
+                {errors.cv && !cv ? (
+                  <div className={styles.wizardFieldError} role="alert" style={{ marginTop: 12 }}>
+                    {errors.cv}
+                  </div>
+                ) : null}
 
                 {stepActions(true)}
               </div>

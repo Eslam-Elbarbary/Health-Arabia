@@ -1,8 +1,9 @@
-import { ArrowDown2, ArrowRight, Briefcase, Export, Health, Hospital, People, ShieldTick, Verify } from "iconsax-react";
+import { ArrowDown2, ArrowRight, Briefcase, Export, Health, Hospital, People, Profile2User, SearchNormal1, ShieldTick, Verify } from "iconsax-react";
 import Link from "next/link";
 import type {
   CtaData,
   HeroData,
+  HeroSlide,
   JobSummary,
   LatestJobsData,
   LinkItem,
@@ -13,7 +14,7 @@ import type {
   SectionIntro,
   StatsData,
 } from "@/lib/home-content";
-import { FloatingShapes } from "@/components/motion/FloatingShapes";
+import { HeroSlider, type HeroSlideView } from "./HeroSlider";
 import { JobsSlider } from "./JobsSlider";
 import styles from "./home.module.css";
 
@@ -75,45 +76,65 @@ function SearchSelect({
   );
 }
 
+// Static hero photos (supplied assets): landscape for tablets and desktops, portrait crop for phones. Used when the
+// Admin has published no hero slides. The photo is decorative (empty alt); all copy is real HTML.
+const HERO_PHOTO_DESKTOP = "/images/home/healthcare-team-desktop.png";
+const HERO_PHOTO_MOBILE = "/images/home/healthcare-team-mobile.png";
+// The static hero's primary call to action matches the header button and keeps the existing /join route; the
+// secondary button stays Admin-managed in Site content. The trust line follows the client mockup.
+const PRIMARY_CTA_LABEL = "Apply For Free";
+const STATIC_TRUST_LINE = "Trusted healthcare careers across the Middle East";
+
+// Search labels come from Site content; these code defaults only apply when the content leaves one empty
+const SEARCH_DEFAULTS = {
+  specialtyLabel: "Specialty",
+  specialtyPlaceholder: "Select Specialty",
+  locationLabel: "Destination",
+  locationPlaceholder: "All GCC Countries",
+  jobTypeLabel: "Position Type",
+  jobTypePlaceholder: "All Positions",
+  submitLabel: "Search Jobs",
+};
+
+function staticSlide(section: Section<HeroData>): HeroSlideView {
+  const primary = section.data.actions.find((action) => action.variant === "primary");
+  const secondary =
+    section.data.actions.find((action) => action !== primary && action.variant === "outline") ??
+    section.data.actions.find((action) => action !== primary);
+  return {
+    id: "static-hero",
+    title: section.title ?? "",
+    body: section.body,
+    trustLine: STATIC_TRUST_LINE,
+    primary: { label: PRIMARY_CTA_LABEL, href: primary?.href ?? "/join" },
+    secondary: secondary?.href ? { label: secondary.label, href: secondary.href } : null,
+    desktopImageUrl: HERO_PHOTO_DESKTOP,
+    mobileImageUrl: HERO_PHOTO_MOBILE,
+    desktopSize: { width: 1672, height: 941 },
+    mobileSize: { width: 1122, height: 1402 },
+  };
+}
+
 export function Hero({
   section,
   options,
+  slides,
 }: {
   section: Section<HeroData>;
   options: { specialties: Option[]; countries: Option[]; employmentTypes: Option[] };
+  slides: HeroSlide[];
 }) {
-  const { search, bgImage } = section.data;
+  const content = section.data.search;
+  const search = Object.fromEntries(
+    Object.entries({ action: "/jobs", ...SEARCH_DEFAULTS }).map(([key, fallback]) => [
+      key,
+      content?.[key as keyof HeroData["search"]] || fallback,
+    ]),
+  ) as HeroData["search"];
+  const views: HeroSlideView[] = slides.length > 0 ? slides : [staticSlide(section)];
   return (
     <section className={styles.heroFrame} data-surface="dark">
-      <div className={styles.hero}>
-        <FloatingShapes />
-        {bgImage ? (
-          <div className={styles.heroBgWrap} aria-hidden="true" data-parallax="bg">
-            <img src={bgImage} alt="" className={styles.heroBgImg} />
-            <div className={styles.heroBgOverlay} />
-          </div>
-        ) : null}
-        <div className={`container ${styles.heroContent}`}>
-          <h1 className={styles.heroTitle} data-split>
-            {section.title}
-          </h1>
-          <p className={styles.heroText}>{section.body}</p>
-          <div className={styles.heroActions}>
-            {section.data.actions.map((action) => (
-              <Link
-                key={action.label}
-                href={action.href ?? "#"}
-                className={`${styles.heroAction} ${styles[`heroAction_${action.variant}`]}`}
-              >
-                {action.label}
-                {action.variant === "link" ? (
-                  <ArrowRight size={20} color="currentColor" variant="Outline" />
-                ) : null}
-              </Link>
-            ))}
-          </div>
-        </div>
-      </div>
+      <HeroSlider slides={views} label="Featured opportunities" />
 
       <form action={search.action} method="get" className={`container ${styles.searchBar}`}>
         <SearchSelect
@@ -135,6 +156,7 @@ export function Hero({
           options={options.employmentTypes}
         />
         <button type="submit" className={styles.searchButton}>
+          <SearchNormal1 size={20} color="currentColor" variant="Outline" />
           {search.submitLabel}
         </button>
       </form>
@@ -142,17 +164,25 @@ export function Hero({
   );
 }
 
+function StatIcon({ icon }: { icon: StatsData["items"][number]["icon"] }) {
+  const props = { size: 44, color: "var(--green-500)", variant: "Linear" as const };
+  if (icon === "hospital") return <Hospital {...props} />;
+  if (icon === "people") return <Profile2User {...props} />;
+  return <Briefcase {...props} />;
+}
+
 export function Stats({ section }: { section: Section<StatsData> }) {
+  const items = section.data.items;
   return (
     <section className={styles.stats}>
-      <div className={`container ${styles.statsGrid}`} data-reveal-stagger="scale">
-        {section.data.items.map((item, index) => (
+      <div
+        className={`container ${styles.statsGrid}`}
+        style={{ "--stat-count": Math.max(1, items.length) } as React.CSSProperties}
+        data-reveal-stagger="scale"
+      >
+        {items.map((item, index) => (
           <div key={`${item.label}-${index}`} className={styles.statItem}>
-            {item.icon === "hospital" ? (
-              <Hospital size={48} color="var(--green-500)" variant="Linear" />
-            ) : (
-              <Briefcase size={48} color="var(--green-500)" variant="Linear" />
-            )}
+            <StatIcon icon={item.icon} />
             <p className={styles.statValue} data-countup>
               {item.value}
             </p>

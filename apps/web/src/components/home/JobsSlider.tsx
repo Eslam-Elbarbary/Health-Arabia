@@ -15,7 +15,7 @@ function formatSalary(salary: NonNullable<JobSummary["salary"]>) {
   return [salary.currency, range].filter(Boolean).join(" ") + (salary.period ? ` / ${salary.period}` : "");
 }
 
-function JobCard({ job, labels }: { job: JobSummary; labels: LatestJobsData }) {
+export function JobCard({ job, labels }: { job: JobSummary; labels: LatestJobsData }) {
   const location = [job.city, job.country].filter(Boolean).join(", ");
   return (
     <article className={styles.jobCard}>

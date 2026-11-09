@@ -1,0 +1,269 @@
+/**
+ * Dashboard redesign phase 2: Jobs list (tabs, counts, URL state, row click), job page (tabs, approve a pending
+ * job, candidates sections, recommend from suggestions, recommend from a list with one ineligible member,
+ * forward one applicant, history, close job), no raw enum codes, no horizontal overflow at 1440/1024/768.
+ * Needs: API on :4000, dashboard dev server on :5173.
+ * Run: node scripts/e2e/dashboard-p2.cjs
+ * Fixtures are named "ZZ DP2 ..." (created by dashboard-p2-seed.ts). At the end the fixture jobs are closed,
+ * fixture accounts deactivated, the test list deleted and sessions removed. Audit rows are never deleted.
+ */
+const path = require("path");
+const { spawnSync } = require("child_process");
+const { chromium } = require("playwright");
+
+const ROOT = path.resolve(__dirname, "../..");
+const DASH = "http://localhost:5173";
+const API = "http://localhost:4000/api";
+const SHOTS = process.env.DP2_SHOTS || "C:/Users/qeema/AppData/Local/Temp/claude/592b4bcd2530d7db/9c6d650e-0a63-407c-afb8-77a961bfbd21/scratchpad";
+
+let failed = 0;
+function check(ok, label) {
+  console.log(`${ok ? "PASS" : "FAIL"}: ${label}`);
+  if (!ok) failed += 1;
+}
+
+function tsx(script, args, extraEnv = {}) {
+  return spawnSync("npx", ["tsx", path.join(ROOT, "scripts/e2e", script), ...args], {
+    cwd: path.join(ROOT, "apps/api"),
+    shell: true,
+    encoding: "utf8",
+    windowsHide: true,
+    env: { ...process.env, ...extraEnv },
+  });
+}
+
+function lineWith(r, prefix) {
+  const line = (r.stdout || "").split(/\r?\n/).find((l) => l.startsWith(prefix));
+  if (!line) console.error(r.stdout, r.stderr);
+  return line ? line.slice(prefix.length) : null;
+}
+
+async function apiJson(token, method, p, body) {
+  const res = await fetch(`${API}${p}`, {
+    method,
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  let json = null;
+  try { json = await res.json(); } catch { /* empty */ }
+  return { status: res.status, json };
+}
+
+async function noRawEnums(page, label) {
+  const text = await page.evaluate(() => document.body.innerText);
+  const hits = [...new Set(text.match(/\b[A-Z]{2,}(?:_[A-Z]+)+\b/g) || [])];
+  check(hits.length === 0, `${label}: no raw enum codes${hits.length ? ` (found ${hits.join(", ")})` : ""}`);
+}
+
+async function noHorizontalScroll(page, label) {
+  const r = await page.evaluate(() => ({ sw: document.documentElement.scrollWidth, iw: window.innerWidth }));
+  check(r.sw <= r.iw, `${label}: no horizontal scroll (${r.sw} <= ${r.iw})`);
+  if (r.sw > r.iw) {
+    const wide = await page.evaluate(() =>
+      [...document.querySelectorAll("body *")]
+        .filter((el) => el.getBoundingClientRect().right > window.innerWidth + 1)
+        .slice(0, 6)
+        .map((el) => `${el.tagName}.${el.className}`)
+    );
+    console.log("  widest:", wide.join(" | "));
+  }
+}
+
+async function settle(page) {
+  await page.waitForLoadState("networkidle").catch(() => undefined);
+  await page.waitForTimeout(250);
+}
+
+/** Runs `fn` at 1440, 1024 and 768 wide, checking overflow; screenshots at 1440 and 768 when `shot` is given. */
+async function atWidths(page, label, shot, fn) {
+  for (const w of [1440, 1024, 768]) {
+    await page.setViewportSize({ width: w, height: 900 });
+    await settle(page);
+    if (fn) await fn(w);
+    await noHorizontalScroll(page, `${label} ${w}`);
+    if (shot && w !== 1024) await page.evaluate(() => window.scrollTo(0, 0));
+    if (shot && w !== 1024) await page.screenshot({ path: `${SHOTS}/${shot}-${w}.png`, fullPage: true });
+  }
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await settle(page);
+}
+
+const card = (page, title) => page.locator(".uiCard", { has: page.locator(".uiCardTitle", { hasText: title }) });
+
+(async () => {
+  const token = lineWith(tsx("admin-token.ts", []), "TOKEN ");
+  if (!token) throw new Error("no admin token");
+  const seedRaw = lineWith(tsx("dashboard-p2-seed.ts", ["setup"]), "DP2SEED ");
+  if (!seedRaw) throw new Error("seed failed");
+  const seed = JSON.parse(seedRaw);
+
+  const browser = await chromium.launch({ channel: "chrome" });
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  await context.addCookies([{ name: "ha_admin_session", value: token, domain: "localhost", path: "/", httpOnly: true, sameSite: "Lax" }]);
+  const page = await context.newPage();
+  const pageErrors = [];
+  page.on("pageerror", (e) => pageErrors.push(e.message));
+
+  try {
+    // ---- Jobs list ----
+    await page.goto(`${DASH}/jobs`);
+    await page.waitForSelector(".uiTable tbody tr");
+    await settle(page);
+    const tabTexts = (await page.locator('[role="tab"]').allInnerTexts()).map((t) => t.replace(/\s+/g, " ").trim());
+    check(tabTexts.length === 7, `7 job tabs (${tabTexts.join(" | ")})`);
+    for (const l of ["To approve", "Live", "Changes requested", "Rejected", "Closed", "Drafts", "All"]) {
+      check(tabTexts.some((t) => new RegExp(`^${l} \\d+$`).test(t)), `tab "${l}" has a count`);
+    }
+    check((await page.locator('[role="tab"][aria-selected="true"]').innerText()).startsWith("To approve"), "To approve is the default tab");
+    check((await page.locator(".uiTable tbody button").count()) === 0, "no per-row buttons");
+    const headers = (await page.locator(".uiTable thead th").allInnerTexts()).map((t) => t.trim()).filter(Boolean);
+    check(headers.join(",") === "Job,Hospital,Specialty · location,Candidates,Status,Date", `columns: ${headers.join(", ")}`);
+    await noRawEnums(page, "jobs list");
+    await atWidths(page, "jobs list", "p2-jobs-list");
+
+    // Live tab + search in the URL, marker + counts
+    await page.locator('[role="tab"]', { hasText: "Live" }).click();
+    await page.waitForURL(/status=PUBLISHED/);
+    await page.fill('input[aria-label="Search jobs"]', `ZZ DP2 Job Live ${seed.tag}`);
+    await page.press('input[aria-label="Search jobs"]', "Enter");
+    await page.waitForURL(/search=/);
+    await page.waitForSelector(`.uiTable tbody tr:has-text("ZZ DP2 Job Live ${seed.tag}")`);
+    check(page.url().includes("status=PUBLISHED") && page.url().includes("search="), "tab and search kept in the URL");
+    const liveRow = page.locator(".uiTable tbody tr", { hasText: `ZZ DP2 Job Live ${seed.tag}` });
+    check((await liveRow.innerText()).includes("Hospital asked for more"), "row shows the 'Hospital asked for more' marker");
+    check(/1 to review/.test(await liveRow.innerText()), "row shows 1 to review");
+    await page.reload();
+    await page.waitForSelector(`.uiTable tbody tr:has-text("ZZ DP2 Job Live ${seed.tag}")`);
+    check((await page.locator('[role="tab"][aria-selected="true"]').innerText()).startsWith("Live"), "Live tab restored from the URL");
+
+    // ---- Pending job: row click, details, approve ----
+    await page.goto(`${DASH}/jobs?search=${encodeURIComponent(`ZZ DP2 Job Pending ${seed.tag}`)}`);
+    await page.locator(".uiTable tbody tr", { hasText: `ZZ DP2 Job Pending ${seed.tag}` }).click();
+    await page.waitForURL(new RegExp(`/jobs/${seed.pendingJobId}`));
+    await page.waitForSelector(".jobTabs");
+    await settle(page);
+    check(true, "row click opens the job page");
+    check((await page.locator('.jobTabs [role="tab"][aria-selected="true"]').innerText()).startsWith("Job details"), "Job details is the default tab for a job to approve");
+    for (const t of ["Role and location", "Contract and salary", "Requirements", "Description", "Hospital"]) {
+      check((await card(page, t).count()) > 0, `details section "${t}"`);
+    }
+    check((await page.locator(".uiDetailMain").innerText()).includes("ZZ DP2 Board certification"), "requirements listed");
+    await noRawEnums(page, "job details");
+    await atWidths(page, "job details", "p2-job-details");
+    await page.getByRole("button", { name: "Approve and publish" }).first().click();
+    const approveDialog = page.locator('[role="alertdialog"]');
+    await approveDialog.getByRole("button", { name: "Approve and publish" }).click();
+    await page.waitForSelector(".appsNotice");
+    await page.waitForFunction(() => document.querySelector(".pageHeaderSection .uiPill")?.textContent === "Live");
+    const approved = await apiJson(token, "GET", `/admin/jobs/${seed.pendingJobId}`);
+    check(approved.json?.job?.status === "PUBLISHED", `API: pending job approved (got ${approved.json?.job?.status})`);
+    check((await page.locator('.jobTabs [role="tab"][aria-selected="true"]').innerText()).startsWith("Candidates"), "after approval the Candidates tab opens");
+
+    // ---- Live job: candidates tab ----
+    await page.goto(`${DASH}/jobs/${seed.liveJobId}`);
+    await page.waitForSelector(".jobChips");
+    await settle(page);
+    check((await page.locator('.jobTabs [role="tab"][aria-selected="true"]').innerText()).startsWith("Candidates"), "Candidates is the default tab for a live job");
+    check((await page.locator(".jobBanner").innerText()).includes("asked for more candidates"), "banner: hospital asked for more");
+    const chips = (await page.locator(".jobChip").allInnerTexts()).map((t) => t.replace(/\s+/g, " ").trim());
+    check(chips.join("|") === "1 To review|0 With hospital|0 Selected|0 Hired|0 Not selected", `pipeline chips: ${chips.join(" | ")}`);
+    check((await card(page, "To review").innerText()).includes(seed.applicant.name), "applicant in To review");
+    check((await card(page, "With the hospital").innerText()).includes("No candidates sent yet"), "With the hospital empty");
+    check((await page.locator('.pageHeaderSection a', { hasText: "View on website" }).count()) === 1, "View on website for a live job");
+
+    // Recommend from suggestions
+    const rec = page.locator(".jobRecommendCard");
+    await rec.locator(`tr:has-text("${seed.suggest.name}")`).waitFor();
+    check((await rec.locator(`tr:has-text("${seed.suggest.name}")`).innerText()).includes("Same specialty"), "suggestion shows match chips");
+    await rec.locator(`tr:has-text("${seed.suggest.name}") input[type=checkbox]`).check();
+    await rec.getByRole("button", { name: "Recommend selected (1)" }).click();
+    let dlg = page.locator('[role="alertdialog"]');
+    check((await dlg.locator(".modalTitle").innerText()).includes(`Send 1 professional to ${seed.hospitalName}?`), "confirm step names the count and hospital");
+    check((await dlg.innerText()).includes("anonymously"), "confirm says they appear anonymously");
+    await dlg.getByRole("button", { name: "Send 1" }).click();
+    await rec.locator(".jobNotice").waitFor();
+    check((await rec.locator(".jobNotice").innerText()).includes("1 sent"), "suggestions result: 1 sent");
+    await card(page, "With the hospital").locator(`tr:has-text("${seed.suggest.name}")`).waitFor();
+    check((await card(page, "With the hospital").locator(`tr:has-text("${seed.suggest.name}")`).innerText()).includes("Recommended"), "recommended professional with the hospital, marked Recommended");
+
+    // Side detail for a recommended professional
+    await card(page, "With the hospital").locator(`tr:has-text("${seed.suggest.name}")`).click();
+    await page.waitForSelector(".jobDrawer");
+    check((await page.locator(".jobDrawer").innerText()).includes("Recommended by the platform"), "recommended row opens a side detail");
+    await page.locator(".jobDrawer").getByRole("button", { name: "Close" }).click();
+
+    // From a list (one ineligible member)
+    await rec.locator('[role="tab"]', { hasText: "From a list" }).click();
+    await rec.locator("#recommendList option", { hasText: seed.listName }).waitFor({ state: "attached" });
+    await rec.locator("#recommendList").selectOption({ label: `${seed.listName} (2)` });
+    await rec.locator(`tr:has-text("${seed.listAway.name}")`).waitFor();
+    check((await rec.locator(`tr:has-text("${seed.listAway.name}")`).innerText()).includes("Not available"), "list member shows Not available");
+    check((await rec.locator(`tr:has-text("${seed.listOk.name}")`).innerText()).includes("Eligible"), "list member shows Eligible");
+    check((await rec.locator(".jobRecommendSummary").innerText()).includes("1 of 2 can be sent"), "list summary 1 of 2");
+    await noRawEnums(page, "job candidates (from a list)");
+    await atWidths(page, "job candidates", "p2-job-candidates");
+    await rec.getByRole("button", { name: "Recommend all eligible (1)" }).click();
+    dlg = page.locator('[role="alertdialog"]');
+    await dlg.getByRole("button", { name: "Send 1" }).click();
+    await page.waitForFunction(() => /1 sent, 1 skipped/.test(document.querySelector(".jobRecommendCard .jobNotice")?.textContent || ""));
+    const listMsg = await rec.locator(".jobNotice").innerText();
+    check(listMsg.includes("1 sent, 1 skipped (1 not available)"), `list result message: ${listMsg.trim()}`);
+    const listOkCand = await apiJson(token, "GET", `/admin/jobs/${seed.liveJobId}/candidates`);
+    const ids = (listOkCand.json?.items || []).map((c) => c.doctor.id);
+    check(ids.includes(seed.listOk.doctorId) && !ids.includes(seed.listAway.doctorId), "API: eligible member recommended, unavailable one skipped");
+
+    // Forward one applicant
+    await card(page, "To review").locator(`tr:has-text("${seed.applicant.name}") input[type=checkbox]`).check();
+    await page.locator(".uiActionBar").getByRole("button", { name: "Forward selected (1)" }).click();
+    await page.waitForFunction(() => /sent to/.test(document.querySelector(".jobCandidates > .jobNotice")?.textContent || ""));
+    const fwd = await apiJson(token, "GET", `/admin/jobs/${seed.liveJobId}/candidates`);
+    const appCand = (fwd.json?.items || []).find((c) => c.id === seed.applicant.candidateId);
+    check(appCand?.status === "FORWARDED", `API: applicant forwarded (got ${appCand?.status})`);
+    const chips2 = (await page.locator(".jobChip").allInnerTexts()).map((t) => t.replace(/\s+/g, " ").trim());
+    check(chips2[0] === "0 To review" && chips2[1] === "3 With hospital", `chips after actions: ${chips2.join(" | ")}`);
+    check((await card(page, "With the hospital").locator(`tr:has-text("${seed.applicant.name}")`).innerText()).includes("Applied"), "applicant with the hospital, marked Applied");
+
+    // Applicant row opens the application page
+    await card(page, "With the hospital").locator(`tr:has-text("${seed.applicant.name}")`).click();
+    await page.waitForURL(new RegExp(`/applications/${seed.applicant.applicationId}`));
+    check(true, "applicant row opens the application page");
+    await page.goBack();
+    await page.waitForSelector(".jobChips");
+
+    // History
+    await page.locator('.jobTabs [role="tab"]', { hasText: "History" }).click();
+    await page.waitForSelector(".uiTimeline");
+    const hist = await page.locator(".uiTimeline").innerText();
+    check(/2 professionals recommended|1 professional recommended/.test(hist), "history lists recommendations");
+    check(hist.includes("1 candidate forwarded to the hospital"), "history lists the forward");
+    check(hist.includes("Submitted by the hospital"), "history starts with the submission");
+    await noRawEnums(page, "job history");
+
+    // Close job
+    await page.getByRole("button", { name: "Close job" }).first().click();
+    dlg = page.locator('[role="alertdialog"]');
+    await dlg.getByRole("button", { name: "Close job" }).click();
+    await page.waitForFunction(() => document.querySelector(".pageHeaderSection .uiPill")?.textContent === "Closed");
+    const closed = await apiJson(token, "GET", `/admin/jobs/${seed.liveJobId}`);
+    check(closed.json?.job?.status === "CLOSED", `API: job closed (got ${closed.json?.job?.status})`);
+    check((await page.locator(".jobRecommendCard").innerText()).includes("opens when the job is live"), "recommend card disabled on a closed job");
+    await noRawEnums(page, "closed job");
+
+    check(pageErrors.length === 0, `no page errors${pageErrors.length ? `: ${pageErrors.join(" | ")}` : ""}`);
+  } catch (e) {
+    failed += 1;
+    console.error("FAIL: unexpected error", e);
+    await page.screenshot({ path: `${SHOTS}/p2-error.png`, fullPage: true }).catch(() => undefined);
+  } finally {
+    await browser.close();
+    for (const id of [seed.pendingJobId, seed.liveJobId]) await apiJson(token, "POST", `/admin/jobs/${id}/close`);
+    const clean = lineWith(
+      tsx("dashboard-p2-seed.ts", ["cleanup"], { DP2_CLEANUP: JSON.stringify({ jobIds: [seed.pendingJobId, seed.liveJobId], listId: seed.listId, sessions: seed.sessions }) }),
+      "DP2CLEAN ",
+    );
+    check(!!clean, `cleanup ran ${clean || ""}`);
+    lineWith(tsx("admin-token.ts", ["--revoke", token]), "revoked");
+    console.log(failed ? `\n${failed} CHECK(S) FAILED` : "\nALL DASHBOARD P2 CHECKS PASSED");
+    process.exitCode = failed ? 1 : 0;
+  }
+})();

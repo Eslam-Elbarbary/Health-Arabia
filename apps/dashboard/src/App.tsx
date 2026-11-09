@@ -23,12 +23,13 @@ import { DirectoryPage, AuditPage } from "./pages/PlatformPages";
 import { ContactDetailPage, ContactSubmissionsPage } from "./pages/ContactPages";
 import { HireRequestDetailPage } from "./pages/HireRequestDetailPage";
 import { ContentPage } from "./pages/ContentPage";
+import { HomeBannersPage } from "./pages/HomeBannersPage";
 import { HealthcareDatabasePage } from "./pages/HealthcareDatabasePage";
 import { HealthcareProfilePage } from "./pages/HealthcareProfilePage";
 import { SpecialtiesPage } from "./pages/SpecialtiesPage";
 import { PlansPage } from "./pages/PlansPage";
 import { SubscriptionsPage } from "./pages/SubscriptionsPage";
-import { HealthcareListsPage, HealthcareListDetailPage } from "./pages/HealthcareListsPage";
+import { Redirect } from "./components/Redirect";
 import "./dashboard.css";
 
 function DashboardContent() {
@@ -170,9 +171,9 @@ function DashboardContent() {
       ) : path === "/healthcare-database" ? (
         <HealthcareDatabasePage />
       ) : path === "/healthcare-lists/:id" && params.id ? (
-        <HealthcareListDetailPage listId={params.id} />
+        <Redirect to={`/healthcare-database?list=${encodeURIComponent(params.id)}`} />
       ) : path === "/healthcare-lists" ? (
-        <HealthcareListsPage />
+        <Redirect to="/healthcare-database" />
       ) : path === "/specialties" ? (
         <SpecialtiesPage />
       ) : path === "/healthcare-registrations" ? (
@@ -224,6 +225,8 @@ function DashboardContent() {
         <DirectoryPage onActionComplete={handleActionComplete} />
       ) : path === "/reference-data" ? (
         <ContentPage onActionComplete={handleActionComplete} />
+      ) : path === "/home-banners" ? (
+        <HomeBannersPage onActionComplete={handleActionComplete} />
       ) : path === "/contact-submissions/:id" && params.id ? (
         <ContactDetailPage submissionId={params.id} onActionComplete={handleActionComplete} />
       ) : path === "/contact-submissions" ? (

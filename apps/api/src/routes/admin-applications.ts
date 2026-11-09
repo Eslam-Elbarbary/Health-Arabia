@@ -180,6 +180,10 @@ adminApplicationsRouter.get("/", async (req: Request, res: Response) => {
 adminApplicationsRouter.get("/:id", async (req: Request, res: Response) => {
   try {
     const adminUser = (req as any).adminUser;
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(req.params.id))) {
+      res.status(404).json({ status: "error", message: "Application not found.", code: "NOT_FOUND" });
+      return;
+    }
     const application = await prisma.application.findUnique({
       where: { id: String(req.params.id) },
       include: {
@@ -204,11 +208,27 @@ adminApplicationsRouter.get("/:id", async (req: Request, res: Response) => {
             },
           },
         },
+        // Additive (dashboard redesign): what the doctor submitted with this application, and private documents.
+        submission: {
+          include: {
+            nationality: { select: { nameEn: true } },
+            specialty: { select: { nameEn: true } },
+            preferredCity: { select: { nameEn: true } },
+            preferredEmploymentType: { select: { nameEn: true } },
+            noticePeriod: { select: { nameEn: true } },
+            referralSource: { select: { nameEn: true } },
+            cv: { select: { id: true, originalName: true, mimeType: true, sizeBytes: true } },
+          },
+        },
+        documents: { include: { file: { select: { id: true, originalName: true, mimeType: true, sizeBytes: true } } } },
         candidate: {
           select: {
             id: true,
             status: true,
             decisionNote: true,
+            createdAt: true,
+            forwardedAt: true,
+            decidedAt: true,
             hireRequestItems: {
               orderBy: { createdAt: "desc" },
               include: {
@@ -261,6 +281,37 @@ adminApplicationsRouter.get("/:id", async (req: Request, res: Response) => {
     else if (release?.status === "PENDING" && release.doctorConsentStatus === "GRANTED")
       nextAction = "Approve or reject the identity release in Hire Requests.";
 
+    // Previous / next application in the To-review queue (same order as the list: newest first).
+    // Works from the current candidate's position even after it has left the queue (e.g. just forwarded).
+    const reviewWhere: Prisma.JobCandidateWhereInput = { source: "APPLIED", status: "PLATFORM_REVIEW", applicationId: { not: null } };
+    const pivot = candidate?.createdAt ?? application.submittedAt;
+    const pivotId = candidate?.id ?? "00000000-0000-0000-0000-000000000000";
+    const [olderInQueue, newerInQueue, reviewTotal] = await Promise.all([
+      prisma.jobCandidate.findFirst({
+        where: { ...reviewWhere, OR: [{ createdAt: { lt: pivot } }, { createdAt: pivot, id: { lt: pivotId } }] },
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+        select: { applicationId: true },
+      }),
+      prisma.jobCandidate.findFirst({
+        where: { ...reviewWhere, OR: [{ createdAt: { gt: pivot } }, { createdAt: pivot, id: { gt: pivotId } }] },
+        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+        select: { applicationId: true },
+      }),
+      prisma.jobCandidate.count({ where: reviewWhere }),
+    ]);
+    // At the end of the queue, wrap to the newest waiting application so "Open next" keeps working.
+    let nextId = olderInQueue?.applicationId ?? null;
+    if (!nextId) {
+      const first = await prisma.jobCandidate.findFirst({
+        where: { ...reviewWhere, applicationId: { not: application.id } },
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+        select: { applicationId: true },
+      });
+      nextId = first?.applicationId ?? null;
+    }
+    if (nextId === application.id) nextId = null;
+
+    const sub = application.submission;
     const facility = application.job.facility;
     await recordAdminIdentityRead({
       actorId: adminUser.id,
@@ -341,6 +392,39 @@ adminApplicationsRouter.get("/:id", async (req: Request, res: Response) => {
         })),
         canCompletePlacement,
         nextAction,
+        forwardedAt: candidate?.forwardedAt ?? null,
+        decidedAt: candidate?.decidedAt ?? null,
+        withdrawnAt: application.withdrawnAt,
+        submission: sub
+          ? {
+              firstName: sub.firstName,
+              lastName: sub.lastName,
+              email: sub.email,
+              phone: [sub.phoneCountryCode, sub.phoneNumber].filter(Boolean).join(" ") || null,
+              dateOfBirth: sub.dateOfBirth,
+              gender: sub.gender,
+              nationality: sub.nationality?.nameEn ?? null,
+              currentLocation: sub.currentLocation,
+              currentJobTitle: sub.currentJobTitle,
+              specialty: sub.specialty?.nameEn ?? null,
+              mainQualification: sub.mainQualification,
+              qualificationDate: sub.qualificationDate,
+              yearsOfExperience: sub.yearsOfExperience,
+              preferredCity: sub.preferredCity?.nameEn ?? null,
+              acceptableLocations: sub.acceptableLocations,
+              preferredEmploymentType: sub.preferredEmploymentType?.nameEn ?? null,
+              noticePeriod: sub.noticePeriod?.nameEn ?? null,
+              expectedSalary: sub.expectedSalary != null ? sub.expectedSalary.toString() : null,
+              expectedSalaryCurrency: sub.expectedSalaryCurrencyCode,
+              openToPrivateSector: sub.openToPrivateSector,
+              referralSource: sub.referralSource?.nameEn ?? null,
+              additionalNotes: sub.additionalNotes,
+              cv: sub.cv ? { ...sub.cv, downloadUrl: `/api/files/${sub.cv.id}/download` } : null,
+            }
+          : null,
+        documents: application.documents.map((d) => ({ ...d.file, downloadUrl: `/api/files/${d.file.id}/download` })),
+        // To-review queue neighbours: prevId = newer waiting application, nextId = older one (wraps to the newest).
+        reviewQueue: { prevId: newerInQueue?.applicationId ?? null, nextId, total: reviewTotal },
         history: history.map((h) => {
           const meta = (h.metadata as Record<string, unknown> | null) ?? {};
           const note = meta.note ?? meta.decisionNote ?? meta.reason ?? null;

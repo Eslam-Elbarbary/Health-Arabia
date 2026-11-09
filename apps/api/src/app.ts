@@ -17,6 +17,7 @@ import { adminAccountsRouter } from "./routes/admin-accounts";
 import { adminHealthcareRouter } from "./routes/admin-healthcare";
 import { adminSpecialtiesRouter } from "./routes/admin-specialties";
 import { adminCountryGalleryRouter } from "./routes/admin-country-gallery";
+import { adminHeroSlidesRouter } from "./routes/admin-hero-slides";
 import { adminPlansRouter, adminSubscriptionsRouter } from "./routes/admin-plans";
 import { publicPlansRouter } from "./routes/public-plans";
 import { facilitySubscriptionRouter } from "./routes/facility-subscription";
@@ -79,6 +80,7 @@ export function createApp() {
   api.use("/admin/hire-requests", adminHireRequestsRouter);
   api.use("/admin/applications", adminApplicationsRouter);
   api.use("/admin/content/countries", adminCountryGalleryRouter);
+  api.use("/admin/content/hero-slides", adminHeroSlidesRouter);
   api.use("/admin/content", adminContentRouter);
   api.use("/admin/deletion-requests", adminDeletionRequestsRouter);
   api.use("/admin/settings", adminSettingsRouter);

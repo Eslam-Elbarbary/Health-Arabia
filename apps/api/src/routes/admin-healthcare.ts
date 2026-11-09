@@ -238,8 +238,10 @@ function pageParams(req: Request) {
   return { page, limit, skip: (page - 1) * limit };
 }
 
-async function runSearch(args: { filters: HealthcareFilters; sort: ReturnType<typeof parseSort>; page: number; limit: number; skip: number; adminId: string; context: string }) {
-  const where = buildWhere(args.filters);
+async function runSearch(args: { filters: HealthcareFilters; sort: ReturnType<typeof parseSort>; page: number; limit: number; skip: number; adminId: string; context: string; listId?: string }) {
+  const base = buildWhere(args.filters);
+  // Optional `listId` (Talent pool): only members of that Healthcare list. Not part of saved filters.
+  const where: Prisma.DoctorProfileWhereInput = args.listId ? { AND: [base, { listMemberships: { some: { listId: args.listId } } }] } : base;
   const [total, rows] = await prisma.$transaction([
     prisma.doctorProfile.count({ where }),
     prisma.doctorProfile.findMany({ where, orderBy: buildOrderBy(args.sort), skip: args.skip, take: args.limit, select: rowSelect }),
@@ -256,6 +258,13 @@ const adminOf = (req: Request) => (req as any).adminUser as { id: string; email:
 const bad = (res: Response, message: string, code = "INVALID_INPUT") => res.status(400).json({ status: "error", message, code });
 const notFound = (res: Response, what: string) => res.status(404).json({ status: "error", message: `${what} not found.`, code: "NOT_FOUND" });
 const paramId = (req: Request) => String(req.params.id);
+/** `?listId=` limits a search to one list; anything that is not a uuid is a filter error. */
+const listScope = (req: Request): string | undefined => {
+  const v = req.query.listId;
+  if (v === undefined || v === "") return undefined;
+  if (typeof v !== "string" || !UUID.test(v)) throw new FilterError("List filter is not valid.");
+  return v;
+};
 
 async function audit(adminId: string, action: string, entityType: string, entityId: string, metadata: Record<string, unknown>) {
   await prisma.auditLog.create({ data: { actorId: adminId, action, entityType, entityId, metadata: metadata as Prisma.InputJsonValue } });
@@ -294,7 +303,7 @@ adminHealthcareRouter.get("/profiles", async (req, res) => {
     res.json({
       status: "success",
       filters,
-      ...(await runSearch({ filters, sort, ...pageParams(req), adminId: adminOf(req).id, context: "GET /api/admin/healthcare/profiles" })),
+      ...(await runSearch({ filters, sort, ...pageParams(req), adminId: adminOf(req).id, context: "GET /api/admin/healthcare/profiles", listId: listScope(req) })),
     });
   } catch (error) {
     if (error instanceof FilterError) return bad(res, error.message, "INVALID_FILTER");
@@ -328,6 +337,28 @@ adminHealthcareRouter.get("/profiles/:id", async (req, res) => {
       },
     });
     if (!p) return notFound(res, "Profile");
+    // Talent pool profile page: every job this professional is a candidate on, and a short activity history.
+    const candidacies = await prisma.jobCandidate.findMany({
+      where: { doctorId: p.id },
+      orderBy: { createdAt: "desc" },
+      select: {
+        id: true, status: true, source: true, applicationId: true, createdAt: true, forwardedAt: true, decidedAt: true,
+        job: { select: { id: true, title: true, referenceNumber: true, status: true, facility: { select: { name: true } } } },
+      },
+    });
+    const activityRows = await prisma.auditLog.findMany({
+      where: {
+        OR: [
+          { entityId: { in: [p.userId, p.id, ...candidacies.map((c) => c.id), ...candidacies.flatMap((c) => (c.applicationId ? [c.applicationId] : []))] } },
+          { entityType: "HealthcareList", action: "HEALTHCARE_LIST_MEMBERS_ADDED", metadata: { path: ["profileIds"], array_contains: p.id } },
+          { entityType: "HealthcareList", action: "HEALTHCARE_LIST_MEMBER_REMOVED", metadata: { path: ["profileId"], equals: p.id } },
+        ],
+        action: { notIn: ["ADMIN_VIEWED_DOCTOR_IDENTITY", "ADMIN_VIEWED_PRIVATE_DOCUMENT"] },
+      },
+      orderBy: { createdAt: "desc" },
+      take: 50,
+      select: { id: true, action: true, entityId: true, createdAt: true, metadata: true, actor: { select: { displayName: true, email: true, role: true } } },
+    });
     await recordAdminIdentityRead({ actorId: adminOf(req).id, entityType: "User", entityIds: [p.userId], context: "GET /api/admin/healthcare/profiles/:id" });
     res.json({
       status: "success",
@@ -372,6 +403,27 @@ adminHealthcareRouter.get("/profiles/:id", async (req, res) => {
         cv: p.cv ? { id: p.cv.id, name: p.cv.originalName, mimeType: p.cv.mimeType, sizeBytes: p.cv.sizeBytes } : null,
         photo: p.photo ? { id: p.photo.id, name: p.photo.originalName } : null,
         lists: p.listMemberships.map((m) => ({ id: m.list.id, name: m.list.name, addedAt: m.addedAt })),
+        candidacies: candidacies.map((c) => ({
+          id: c.id,
+          status: c.status,
+          source: c.source,
+          applicationId: c.applicationId,
+          createdAt: c.createdAt,
+          forwardedAt: c.forwardedAt,
+          decidedAt: c.decidedAt,
+          job: { id: c.job.id, title: c.job.title, referenceNumber: c.job.referenceNumber, status: c.job.status, hospital: c.job.facility.name },
+        })),
+        activity: activityRows.map((a) => {
+          const m = (a.metadata ?? {}) as Record<string, unknown>;
+          return {
+            id: a.id,
+            action: a.action,
+            entityId: a.entityId,
+            createdAt: a.createdAt,
+            actor: a.actor ? a.actor.displayName ?? a.actor.email : null,
+            listName: typeof m.listName === "string" ? m.listName : null,
+          };
+        }),
       },
     });
   } catch (error) {
@@ -490,7 +542,7 @@ adminHealthcareRouter.get("/saved-searches/:id/run", async (req, res) => {
     if (!existing) return notFound(res, "Saved search");
     const filters = parseFilters((existing.filters ?? {}) as Record<string, unknown>);
     const sort = parseSort(req.query.sort ?? existing.sort);
-    const result = await runSearch({ filters, sort, ...pageParams(req), adminId: admin.id, context: "GET /api/admin/healthcare/saved-searches/:id/run" });
+    const result = await runSearch({ filters, sort, ...pageParams(req), adminId: admin.id, context: "GET /api/admin/healthcare/saved-searches/:id/run", listId: listScope(req) });
     if (!req.query.page || Number(req.query.page) === 1) {
       await prisma.healthcareSavedSearch.update({ where: { id: existing.id }, data: { lastRunAt: new Date() } });
       await audit(admin.id, "HEALTHCARE_SAVED_SEARCH_RUN", "HealthcareSavedSearch", existing.id, { name: existing.name, total: result.meta.total });

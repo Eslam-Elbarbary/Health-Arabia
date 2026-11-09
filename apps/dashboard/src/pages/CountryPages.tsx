@@ -5,10 +5,9 @@ import { CountrySetupChecklist, setupItems, setupProgress } from "../components/
 import { useRouter } from "../router";
 import { ContentProvider, Field, SaveBar, Toggle, WEB_URL, useContentCtx, useEditor } from "../components/contentUi";
 import { CountryEditor, ListSection } from "./ContentPage";
+import { Button, Card, DataTable, DetailLayout, EmptyState, ErrorState, LoadingState, PageHeader, StatusPill, Tabs, type DataColumn } from "../components/ui";
 
-const Loading = ({ text }: { text: string }) => (
-  <div className="tableLoadingState"><div className="tableSpinner" /><p>{text}</p></div>
-);
+const Loading = ({ text }: { text: string }) => <Card><LoadingState text={text} /></Card>;
 
 const slugFrom = (name: string) => name.toLowerCase().replace(/&/g, " and ").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
 
@@ -29,61 +28,93 @@ export function CountriesListPage() {
   const shown = (rows ?? []).filter((c) => (filter === "available" ? c.isActive : filter === "hidden" ? !c.isActive : true));
   const tabs: Array<[string, string]> = [["all", "All"], ["available", "Available"], ["hidden", "Hidden"]];
 
+  const columns: DataColumn<CountryContentRow>[] = [
+    {
+      key: "country",
+      header: "Country",
+      width: "22%",
+      render: (c) => (
+        <div className="appsCell">
+          <span className="uiCellPrimary">{c.nameEn} <span className="p4bArInline" dir="rtl" lang="ar">{c.nameAr}</span></span>
+          <span className="uiCellSecondary">{c.isoCode} · /{c.slug}</span>
+        </div>
+      ),
+    },
+    {
+      key: "page",
+      header: "Countries page",
+      width: "18%",
+      render: (c) => (
+        <div className="appsCell p4bCellPill">
+          <StatusPill label={c.showInDirectory ? "Listed" : "Not listed"} tone={c.showInDirectory ? "success" : "neutral"} />
+          <span className="uiCellSecondary">
+            {c.showInDirectory ? (c.isGuidePublished ? "Guide shown" : "Guide in preparation") + " · " : ""}
+            {c.heroImage ? "Has image" : "No image"}
+          </span>
+        </div>
+      ),
+    },
+    {
+      key: "forms",
+      header: "Forms and job search",
+      width: "18%",
+      render: (c) => (
+        <div className="appsCell p4bCellPill">
+          <StatusPill label={c.isActive ? "Available" : "Hidden"} tone={c.isActive ? "success" : "neutral"} />
+          {c.isActive && <span className="uiCellSecondary">{c.isGcc ? "GCC destination, in job search" : "Forms only, not in job search"}</span>}
+        </div>
+      ),
+    },
+    { key: "cities", header: "Cities", width: 90, align: "right", render: (c) => <span className="appsCellDate">{c.cities?.length ?? 0}</span> },
+    { key: "sections", header: "Guide sections", width: 130, align: "right", render: (c) => <span className="appsCellDate">{c.sections.length}</span> },
+    {
+      key: "setup",
+      header: "Setup",
+      width: 150,
+      render: (c) => {
+        const p = setupProgress(setupItems(c));
+        return (
+          <span className="p4bSetup" title="Overview, image, key facts, guide sections, cities, guide published, listed">
+            <span className="p4bSetupBar"><span style={{ width: `${(p.done / p.total) * 100}%` }} className={p.done === p.total ? "p4bSetupDone" : ""} /></span>
+            <span className="p4bSetupText">{p.done}/{p.total}</span>
+          </span>
+        );
+      },
+    },
+    {
+      key: "used",
+      header: "Used by",
+      width: 170,
+      render: (c) => <span className="uiCellSecondary">{c.usedBy ? `${c.usedBy.jobs} job${c.usedBy.jobs === 1 ? "" : "s"}, ${c.usedBy.hospitals} hospital${c.usedBy.hospitals === 1 ? "" : "s"}` : ""}</span>,
+    },
+  ];
+
   return (
-    <div className="reviewQueuePage">
-      <div className="pageHeaderSection" style={{ flexWrap: "wrap", gap: 12 }}>
-        <div>
-          <h1 className="pageHeaderTitle">Countries</h1>
-          <p className="pageHeaderSubtitle">The countries on the public Countries page and in registration, job forms and job search. These are set separately. Countries are never deleted: hide one and turn it back on at any time.</p>
+    <div className="appsPage p4bPage">
+      <PageHeader
+        title="Countries"
+        subtitle="The countries on the public Countries page and in registration, job forms and job search. These are set separately. Countries are never deleted: hide one and turn it back on at any time."
+        actions={<Button variant="primary" onClick={() => navigate("/countries/new")}>Add country</Button>}
+      />
+      <Card flush className="appsCard">
+        <div className="appsToolbar">
+          <Tabs ariaLabel="Country filter" active={filter} onChange={(k) => navigate(k === "all" ? "/countries" : `/countries?show=${k}`)} items={tabs.map(([k, l]) => ({ id: k, label: l, count: rows ? counts[k as keyof typeof counts] : null }))} />
         </div>
-        <button type="button" className="btnApproveAction" onClick={() => navigate("/countries/new")}>Add country</button>
-      </div>
-      <div className="queueFiltersCard">
-        <div className="filterTabsRow" role="tablist">
-          {tabs.map(([k, l]) => (
-            <button key={k} type="button" role="tab" aria-selected={filter === k} className={`filterTabBtn ${filter === k ? "filterTabActive" : ""}`} onClick={() => navigate(k === "all" ? "/countries" : `/countries?show=${k}`)}>
-              <span>{l}</span><span className="tabCounterPill">{counts[k as keyof typeof counts]}</span>
-            </button>
-          ))}
-        </div>
-      </div>
-      {error && <div className="actionErrorBanner" role="alert">{error}</div>}
-      <div className="queueTableCard">
-        {!rows && !error ? <Loading text="Loading countries..." /> : rows && shown.length === 0 ? (
-          <div className="tableEmptyState"><h3 className="emptyStateTitle">{rows.length === 0 ? "No countries yet" : "No countries here"}</h3><p className="emptyStateSubtitle">{rows.length === 0 ? "Add your first country to offer it on the website." : "Try another filter."}</p></div>
-        ) : rows ? (
-          <div className="tableResponsiveWrap">
-            <table className="queueTable">
-              <thead><tr><th>Country</th><th>Countries page</th><th>Forms and job search</th><th>Cities</th><th>Guide sections</th><th>Setup</th><th>Used by</th><th /></tr></thead>
-              <tbody>
-                {shown.map((c) => (
-                  <tr key={c.id}>
-                    <td><div className="facilityNameCell"><strong>{c.nameEn}</strong><span dir="rtl" style={{ fontSize: 13 }}>{c.nameAr}</span><span className="subRefId">{c.isoCode} · /{c.slug}</span></div></td>
-                    <td>
-                      <div style={{ display: "flex", flexDirection: "column", gap: 4, alignItems: "flex-start" }}>
-                        <span className={`statusPill ${c.showInDirectory ? "badgeApproved" : "badgeDraft"}`}>{c.showInDirectory ? "Listed" : "Not listed"}</span>
-                        {c.showInDirectory && <span className="subRefId">{c.isGuidePublished ? "Guide shown" : "Guide in preparation"}</span>}
-                        <span className="subRefId">{c.heroImage ? "Has image" : "No image (branded background)"}</span>
-                      </div>
-                    </td>
-                    <td>
-                      <div style={{ display: "flex", flexDirection: "column", gap: 4, alignItems: "flex-start" }}>
-                        <span className={`statusPill ${c.isActive ? "badgeApproved" : "badgeDraft"}`}>{c.isActive ? "Available" : "Hidden"}</span>
-                        {c.isActive && <span className="subRefId">{c.isGcc ? "GCC destination (in job search)" : "Forms only (not in job search)"}</span>}
-                      </div>
-                    </td>
-                    <td>{c.cities?.length ?? 0}</td>
-                    <td>{c.sections.length}</td>
-                    <td>{(() => { const p = setupProgress(setupItems(c)); return <span className={`statusPill ${p.done === p.total ? "statusPill-approved" : "statusPill-pending"}`} title="Overview, image, key facts, guide sections, cities, guide published, listed">Setup {p.done}/{p.total}</span>; })()}</td>
-                    <td><span style={{ fontSize: 13, color: "#5b6e84" }}>{c.usedBy ? `${c.usedBy.jobs} job${c.usedBy.jobs === 1 ? "" : "s"}, ${c.usedBy.hospitals} hospital${c.usedBy.hospitals === 1 ? "" : "s"}` : ""}</span></td>
-                    <td><button type="button" className="btnReviewAction" onClick={() => navigate(`/countries/${c.id}`)}>Manage</button></td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        ) : null}
-      </div>
+        {error ? (
+          <div className="appsStateBox"><ErrorState message={error} onRetry={() => { setError(null); getCountryContent().then(setRows).catch((e) => setError(e.message)); }} /></div>
+        ) : (
+          <DataTable
+            caption="Countries"
+            columns={columns}
+            rows={shown}
+            loading={!rows}
+            getRowKey={(c) => c.id}
+            rowLabel={(c) => c.nameEn}
+            onRowClick={(c) => navigate(`/countries/${c.id}`)}
+            empty={<EmptyState title={rows && rows.length === 0 ? "No countries yet" : "No countries here"} text={rows && rows.length === 0 ? "Add your first country to offer it on the website." : "Try another filter."} />}
+          />
+        )}
+      </Card>
     </div>
   );
 }
@@ -127,11 +158,25 @@ function CreateForm({ onActionComplete }: { onActionComplete: (m: string) => voi
   };
 
   return (
-    <div className="reviewQueuePage">
-      <div className="detailTopNav"><button type="button" className="backToQueueLink" onClick={back}>← Back to countries</button></div>
-      <div className="pageHeaderSection"><div><h1 className="pageHeaderTitle">Add country</h1><p className="pageHeaderSubtitle">Fill in the details below. The new country starts hidden: after adding it, choose whether to list it on the Countries page, show its guide, and make it available in forms and job search.</p></div></div>
-      <div className="contentCard">
-        <div className="cmsForm">
+    <div className="appsPage p4bPage">
+      <PageHeader
+        back={{ label: "Countries", onClick: back }}
+        title="Add country"
+        subtitle="Fill in the details below. The new country starts hidden: after adding it, choose whether to list it on the Countries page, show its guide, and make it available in forms and job search."
+      />
+      <DetailLayout
+        sideFirstOnMobile={false}
+        side={
+          <Card title="What happens next">
+            <ol className="p4bSteps">
+              <li>The country is added, hidden from visitors and forms.</li>
+              <li>You are taken to its page to add an image, key facts, guide sections and cities.</li>
+              <li>When the setup checklist is done, list it on the Countries page and make it available.</li>
+            </ol>
+          </Card>
+        }
+        main={
+        <div className="p4bForm">
           <section className="cmsGroup">
             <h4 className="cmsGroupTitle">Country details</h4>
             <div className="cmsFields cmsRow">
@@ -163,7 +208,8 @@ function CreateForm({ onActionComplete }: { onActionComplete: (m: string) => voi
           </section>
           <SaveBar dirty={ed.dirty} saving={ed.saving} error={ed.error} onSave={ed.submit} onDiscard={ed.discard} saveLabel="Add country" fieldNames={["nameEn", "nameAr", "isoCode", "slug", "summaryEn", "summaryAr"]} />
         </div>
-      </div>
+        }
+      />
     </div>
   );
 }
@@ -206,24 +252,30 @@ function DetailInner({ countryId }: { countryId: string }) {
     navigate("/countries");
   };
 
-  if (error) return (<div className="reviewQueuePage"><div className="actionErrorBanner" role="alert">{error}</div><button type="button" className="secondaryButton" onClick={() => navigate("/countries")}>Back to countries</button></div>);
-  if (!country) return <div className="reviewQueuePage"><Loading text="Loading country..." /></div>;
+  if (error) return (<div className="appsPage p4bPage"><PageHeader back={{ label: "Countries", to: "/countries" }} title="Country" /><Card><ErrorState message={error} /></Card></div>);
+  if (!country) return <div className="appsPage p4bPage"><Loading text="Loading country..." /></div>;
   const listed = country.showInDirectory;
 
   return (
-    <div className="reviewQueuePage">
-      <div className="detailTopNav"><button type="button" className="backToQueueLink" onClick={back}>← Back to countries</button></div>
-      <div className="pageHeaderSection" style={{ flexWrap: "wrap", gap: 12 }}>
-        <div>
-          <h1 className="pageHeaderTitle">{country.nameEn}</h1>
-          <p className="pageHeaderSubtitle">{country.isoCode} · {listed ? "Listed on the Countries page" : "Not listed on the Countries page"}{listed && !country.isGuidePublished ? " (guide in preparation)" : ""} · {country.isActive ? "Available in forms and job search" : "Hidden from forms and job search"}</p>
-        </div>
-        {listed && <a className="btnReviewAction" href={`${WEB_URL}/countries/${country.slug}`} target="_blank" rel="noopener noreferrer">View on the website</a>}
-      </div>
-      {justAdded && <div className="noticeBanner" role="status">Country added. Add guide sections and cities so the country page is complete.</div>}
-      <CountrySetupChecklist country={{ ...country, cities: cities.map((c) => ({ id: c.id, nameEn: c.nameEn, nameAr: c.nameAr, isActive: c.isActive, sortOrder: c.sortOrder })) }} cities={cities.length} photos={photos} />
-      <CountryEditor c={country} onChanged={() => { load(); }} defaultOpen />
-      <div id="country-cities"><ListSection list="cities" title={`Cities in ${country.nameEn}`} help="Cities offered in job and registration forms for this country. Add a city with its English and Arabic names." rows={cities} countries={[{ id: country.id, nameEn: country.nameEn }]} onCreated={load} /></div>
+    <div className="appsPage p4bPage">
+      <PageHeader
+        back={{ label: "Countries", onClick: back }}
+        title={country.nameEn}
+        meta={<StatusPill label={country.isActive ? "Available" : "Hidden"} tone={country.isActive ? "success" : "neutral"} />}
+        subtitle={`${country.isoCode} · ${listed ? "Listed on the Countries page" : "Not listed on the Countries page"}${listed && !country.isGuidePublished ? " (guide in preparation)" : ""} · ${country.isActive ? "Available in forms and job search" : "Hidden from forms and job search"}`}
+        actions={listed ? <a className="secondaryButton" href={`${WEB_URL}/countries/${country.slug}`} target="_blank" rel="noopener noreferrer">View on the website</a> : undefined}
+      />
+      {justAdded && <div className="appsNotice" role="status"><span>Country added. Add guide sections and cities so the country page is complete.</span></div>}
+      <DetailLayout
+        sideFirstOnMobile={false}
+        main={
+          <>
+            <CountryEditor c={country} onChanged={() => { load(); }} defaultOpen />
+            <div id="country-cities"><ListSection list="cities" title={`Cities in ${country.nameEn}`} help="Cities offered in job and registration forms for this country. Add a city with its English and Arabic names." rows={cities} countries={[{ id: country.id, nameEn: country.nameEn }]} onCreated={load} /></div>
+          </>
+        }
+        side={<CountrySetupChecklist country={{ ...country, cities: cities.map((c) => ({ id: c.id, nameEn: c.nameEn, nameAr: c.nameAr, isActive: c.isActive, sortOrder: c.sortOrder })) }} cities={cities.length} photos={photos} />}
+      />
     </div>
   );
 }

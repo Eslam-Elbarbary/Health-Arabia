@@ -1,5 +1,6 @@
 import { Router } from "express";
 import { prisma } from "../lib/prisma";
+import { publicImageUrl } from "../lib/public-images";
 
 type LocaleCode = "EN" | "AR";
 
@@ -15,7 +16,7 @@ publicHomeRouter.get("/", async (req, res) => {
   const locale: LocaleCode = req.query.locale === "ar" ? "AR" : "EN";
   const ar = locale === "AR";
 
-  const [blocks, settings, testimonials, jobs, specialties, countries, employmentTypes] =
+  const [blocks, settings, testimonials, jobs, specialties, countries, employmentTypes, heroSlides, readyPros] =
     await Promise.all([
       prisma.contentBlock.findMany({
         where: { page: "HOME", isPublished: true, locale: { in: [locale, "EN"] } },
@@ -70,6 +71,40 @@ publicHomeRouter.get("/", async (req, res) => {
         orderBy: { sortOrder: "asc" },
         select: { code: true, nameEn: true, nameAr: true },
       }),
+      // Admin-managed hero slides (published only, never without a desktop image). Empty list: the site shows the single hero.
+      prisma.homeHeroSlide.findMany({
+        where: { isPublished: true, desktopImageId: { not: null } },
+        orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
+        select: {
+          id: true,
+          title: true,
+          body: true,
+          trustLine: true,
+          primaryLabel: true,
+          primaryHref: true,
+          secondaryLabel: true,
+          secondaryHref: true,
+          desktopImage: { select: { id: true, storageKey: true } },
+          mobileImage: { select: { id: true, storageKey: true } },
+        },
+      }),
+      // "Ready to work": approved professionals who marked themselves available. Anonymous only: no name, photo or
+      // contact details ever leave this query.
+      prisma.doctorProfile.findMany({
+        where: { isAvailable: true, user: { status: "APPROVED", role: "DOCTOR" }, primarySpecialtyId: { not: null } },
+        orderBy: { updatedAt: "desc" },
+        take: 8,
+        select: {
+          id: true,
+          jobTitle: true,
+          yearsOfExperience: true,
+          primarySpecialty: { select: { nameEn: true, nameAr: true } },
+          healthcareType: { select: { nameEn: true, nameAr: true } },
+          residenceWorldCountry: { select: { nameEn: true } },
+          nationalityCountry: { select: { nameEn: true } },
+          preferredCountries: { select: { nameEn: true, nameAr: true }, take: 3 },
+        },
+      }),
     ]);
 
   const sections: Record<string, { title: string | null; body: string | null; data: unknown }> = {};
@@ -89,6 +124,16 @@ publicHomeRouter.get("/", async (req, res) => {
     header: pickLocale(setting("header"), locale),
     footer: pickLocale(setting("footer"), locale),
     sections,
+    heroSlides: heroSlides.map((s) => ({
+      id: s.id,
+      title: s.title,
+      body: s.body,
+      trustLine: s.trustLine,
+      primary: s.primaryLabel && s.primaryHref ? { label: s.primaryLabel, href: s.primaryHref } : null,
+      secondary: s.secondaryLabel && s.secondaryHref ? { label: s.secondaryLabel, href: s.secondaryHref } : null,
+      desktopImageUrl: publicImageUrl(s.desktopImage),
+      mobileImageUrl: publicImageUrl(s.mobileImage),
+    })),
     testimonials: testimonials.map((t) => ({
       id: t.id,
       authorName: t.authorName,
@@ -96,6 +141,16 @@ publicHomeRouter.get("/", async (req, res) => {
       authorLocation: t.authorLocation,
       quote: t.quote,
       photoUrl: t.photo?.storageKey ?? null,
+    })),
+    readyToWork: readyPros.map((p) => ({
+      code: "HA-" + p.id.replace(/-/g, "").slice(-6).toUpperCase(),
+      title: p.jobTitle,
+      specialty: name(p.primarySpecialty),
+      healthcareType: p.healthcareType ? (ar && p.healthcareType.nameAr) || p.healthcareType.nameEn : null,
+      yearsOfExperience: p.yearsOfExperience,
+      residence: p.residenceWorldCountry?.nameEn ?? null,
+      nationality: p.nationalityCountry?.nameEn ?? null,
+      preferredCountries: p.preferredCountries.map((c) => name(c)).filter(Boolean),
     })),
     latestJobs: jobs.map((job) => ({
       id: job.id,

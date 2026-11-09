@@ -2,13 +2,14 @@ import { ArrowRight } from "iconsax-react";
 import Image from "next/image";
 import Link from "next/link";
 import type { Option } from "@/lib/home-content";
+import { TickerPauseButton } from "./TickerPauseButton";
 
-// "Destinations we recruit for": two rows of country chips moving in opposite directions (one row on phones).
+// "Destinations we recruit for": one row of country chips moving slowly (a single row, so it never looks duplicated).
 // The countries come from the public Countries API (what the Admin lists on the Countries page, including any
 // country added later), never from a hard-coded list. Each chip links to its country page and shows the
 // country's image. The moving groups are duplicated for a seamless loop; the duplicates are hidden from assistive
-// technology and the keyboard. Motion pauses on hover and focus and is replaced by static wrapped chips for
-// reduced motion (see the "mo-dest" rules in styles/motion.css).
+// technology and the keyboard, so each country is one tab stop. Motion pauses on hover, on keyboard focus and with
+// the pause button, and is replaced by static wrapped chips for reduced motion ("mo-dest" rules in styles/motion.css).
 
 type Destination = { slug: string; name: string; imageUrl: string | null };
 
@@ -75,29 +76,25 @@ function Group({ items, clone, reps }: { items: Destination[]; clone: boolean; r
 export async function DestinationTicker({ countries }: { countries: Option[] }) {
   const items = await loadDestinations(countries);
   if (items.length === 0) return null;
-  // Enough chips per group to be wider than a wide screen, so the loop never shows a gap
-  const reps = Math.max(1, Math.ceil(12 / items.length));
-  const reversed = [...items].reverse();
+  // Enough chips per group to be wider than a wide screen (about 190px each), so the loop never shows a gap
+  const reps = Math.max(1, Math.ceil(10 / items.length));
   return (
     <section className="mo-dest" aria-label="Destinations we recruit for">
       <div className="container mo-dest-head" data-reveal>
         <p className="mo-dest-eyebrow">Destinations we recruit for</p>
-        <Link href="/countries" className="mo-dest-all">
-          Explore all countries
-          <ArrowRight size={18} color="currentColor" variant="Outline" />
-        </Link>
+        <div className="mo-dest-actions">
+          <Link href="/countries" className="mo-dest-all">
+            Explore all countries
+            <ArrowRight size={18} color="currentColor" variant="Outline" />
+          </Link>
+          <TickerPauseButton />
+        </div>
       </div>
       <div className="mo-dest-rows">
         <div className="mo-dest-row">
           <div className="mo-dest-track">
             <Group items={items} clone={false} reps={reps} />
             <Group items={items} clone reps={reps} />
-          </div>
-        </div>
-        <div className="mo-dest-row mo-dest-row-2" aria-hidden="true">
-          <div className="mo-dest-track mo-dest-track-rev">
-            <Group items={reversed} clone reps={reps} />
-            <Group items={reversed} clone reps={reps} />
           </div>
         </div>
       </div>

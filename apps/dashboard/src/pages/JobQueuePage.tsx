@@ -1,436 +1,206 @@
-import React, { useEffect, useState } from "react";
-import type { JobSubmissionItem, JobQueueMeta, JobModerationStatus } from "../types";
+import { useEffect, useState } from "react";
+import type { JobModerationStatus, JobQueueMeta, JobSubmissionItem } from "../types";
 import { getJobSubmissions } from "../api";
 import { useRouter } from "../router";
+import { Button, Card, DataTable, EmptyState, ErrorState, PageHeader, Pagination, StatusPill, Tabs, type DataColumn } from "../components/ui";
+import { formatDate } from "../lib/format";
+
+type TabKey = "ALL" | JobModerationStatus;
+const DEFAULT_STATUS: TabKey = "PENDING_REVIEW";
+
+const TABS: Array<{ id: TabKey; label: string; count: (c: JobQueueMeta["counts"]) => number | undefined }> = [
+  { id: "PENDING_REVIEW", label: "To approve", count: (c) => c.pendingReview },
+  { id: "PUBLISHED", label: "Live", count: (c) => c.published },
+  { id: "CHANGES_REQUESTED", label: "Changes requested", count: (c) => c.changesRequested },
+  { id: "REJECTED", label: "Rejected", count: (c) => c.rejected },
+  { id: "CLOSED", label: "Closed", count: (c) => c.closed },
+  { id: "DRAFT", label: "Drafts", count: (c) => c.draft },
+  { id: "ALL", label: "All", count: (c) => c.all },
+];
+
+const EMPTY_TEXT: Record<TabKey, string> = {
+  PENDING_REVIEW: "No job is waiting for approval. New hospital jobs will appear here.",
+  PUBLISHED: "No job is live right now.",
+  CHANGES_REQUESTED: "No job is waiting for the hospital to make changes.",
+  REJECTED: "No job was rejected.",
+  CLOSED: "No job has been closed yet.",
+  DRAFT: "No hospital has a job in draft.",
+  ALL: "No hospital has created a job yet.",
+};
+
+const MORE_REQUEST_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
+/** True when the hospital asked for more candidates within the last 7 days. */
+export const askedForMoreRecently = (at: string | null | undefined) => !!at && Date.now() - new Date(at).getTime() < MORE_REQUEST_WINDOW_MS;
+
+/** Where the job page's "Back" link returns to (keeps tab, search and page). */
+export const JOBS_LIST_KEY = "ha.jobs.listUrl";
 
 export function JobQueuePage() {
   const { navigate, search } = useRouter();
-
-  // Parse query parameters
-  const searchParams = new URLSearchParams(search);
-  const currentStatus = (searchParams.get("status") || "ALL") as "ALL" | JobModerationStatus;
-  const currentSearch = searchParams.get("search") || "";
-  const currentPage = parseInt(searchParams.get("page") || "1", 10);
+  const params = new URLSearchParams(search);
+  const rawStatus = params.get("status") as TabKey | null;
+  const currentStatus: TabKey = rawStatus && TABS.some((t) => t.id === rawStatus) ? rawStatus : DEFAULT_STATUS;
+  const currentSearch = params.get("search") || "";
+  const currentPage = Math.max(1, parseInt(params.get("page") || "1", 10) || 1);
 
   const [loading, setLoading] = useState(true);
-  const [items, setItems] = useState<JobSubmissionItem[]>([]);
-  const [meta, setMeta] = useState<JobQueueMeta>({
-    counts: { all: 0, pendingReview: 0, published: 0, rejected: 0 },
-  });
-  const [totalPages, setTotalPages] = useState(1);
-  const [totalCount, setTotalCount] = useState(0);
+  const [error, setError] = useState<string | null>(null);
+  const [jobs, setJobs] = useState<JobSubmissionItem[]>([]);
+  const [counts, setCounts] = useState<JobQueueMeta["counts"] | null>(null);
+  const [pagination, setPagination] = useState({ page: 1, limit: 20, total: 0, totalPages: 1 });
   const [searchInput, setSearchInput] = useState(currentSearch);
+  const [reloadKey, setReloadKey] = useState(0);
+
+  useEffect(() => {
+    try { sessionStorage.setItem(JOBS_LIST_KEY, `/jobs${search}`); } catch { /* storage unavailable */ }
+  }, [search]);
+  useEffect(() => setSearchInput(currentSearch), [currentSearch]);
 
   useEffect(() => {
     let mounted = true;
     setLoading(true);
-
-    getJobSubmissions({
-      status: currentStatus,
-      search: currentSearch,
-      page: currentPage,
-      limit: 10,
-    })
+    setError(null);
+    getJobSubmissions({ status: currentStatus, search: currentSearch, page: currentPage, limit: 20 })
       .then((res) => {
-        if (mounted) {
-          setItems(res.jobs);
-          setMeta(res.meta);
-          setTotalPages(res.pagination.totalPages);
-          setTotalCount(res.pagination.total);
-          setLoading(false);
-        }
+        if (!mounted) return;
+        setJobs(res.jobs);
+        setCounts(res.meta.counts);
+        setPagination(res.pagination);
       })
-      .catch((err) => {
-        console.error("Failed to load job submissions queue:", err);
-        if (mounted) setLoading(false);
-      });
+      .catch((err) => mounted && setError(err.message || "Could not load jobs."))
+      .finally(() => mounted && setLoading(false));
+    return () => { mounted = false; };
+  }, [currentStatus, currentSearch, currentPage, reloadKey]);
 
-    return () => {
-      mounted = false;
-    };
-  }, [currentStatus, currentSearch, currentPage]);
-
-  const updateFilters = (newStatus?: string, newSearch?: string, newPage: number = 1) => {
-    const params = new URLSearchParams();
-    const s = newStatus !== undefined ? newStatus : currentStatus;
-    const q = newSearch !== undefined ? newSearch : currentSearch;
-
-    if (s && s !== "ALL") params.set("status", s);
-    if (q) params.set("search", q);
-    if (newPage > 1) params.set("page", String(newPage));
-
-    navigate(`/jobs${params.toString() ? `?${params.toString()}` : ""}`);
+  const go = (next: { status?: TabKey; search?: string; page?: number }) => {
+    const q = new URLSearchParams();
+    const s = next.status ?? currentStatus;
+    const text = next.search ?? currentSearch;
+    if (s !== DEFAULT_STATUS) q.set("status", s);
+    if (text) q.set("search", text);
+    if (next.page && next.page > 1) q.set("page", String(next.page));
+    const qs = q.toString();
+    navigate(`/jobs${qs ? `?${qs}` : ""}`);
   };
 
-  const handleSearchSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    updateFilters(undefined, searchInput.trim(), 1);
-  };
-
-  const getStatusBadgeClass = (status: JobModerationStatus) => {
-    switch (status) {
-      case "PENDING_REVIEW":
-        return "badgePending";
-      case "PUBLISHED":
-        return "badgeApproved";
-      case "REJECTED":
-        return "badgeRejected";
-      case "CHANGES_REQUESTED":
-        return "badgeWarning";
-      default:
-        return "badgeDraft";
-    }
-  };
-
-  const formatStatusLabel = (status: JobModerationStatus) => {
-    switch (status) {
-      case "PENDING_REVIEW":
-        return "Pending Review";
-      case "PUBLISHED":
-        return "Published";
-      case "REJECTED":
-        return "Rejected";
-      case "CHANGES_REQUESTED":
-        return "Changes Requested";
-      case "CLOSED":
-        return "Closed";
-      default:
-        return status;
-    }
-  };
-
-  const formatDate = (isoString?: string | null) => {
-    if (!isoString) return "—";
-    try {
-      const d = new Date(isoString);
-      return d.toLocaleDateString("en-US", {
-        month: "short",
-        day: "numeric",
-        year: "numeric",
-        hour: "2-digit",
-        minute: "2-digit",
-      });
-    } catch {
-      return isoString;
-    }
-  };
+  const columns: DataColumn<JobSubmissionItem>[] = [
+    {
+      key: "job",
+      header: "Job",
+      width: "27%",
+      render: (j) => (
+        <div className="appsCell">
+          <span className="uiCellPrimary">{j.title}</span>
+          <span className="uiCellSecondary">
+            {j.referenceNumber}
+            {j.isUrgent && <span className="jobsUrgent"> · Urgent</span>}
+          </span>
+          <span className="uiCellSecondary jobsHospitalInline">{j.facility.name}</span>
+          {askedForMoreRecently(j.moreCandidatesRequestedAt) && <span className="jobsMoreMarker">Hospital asked for more</span>}
+        </div>
+      ),
+    },
+    {
+      key: "hospital",
+      header: "Hospital",
+      width: "18%",
+      render: (j) => <span className="appsCellText">{j.facility.name}</span>,
+    },
+    {
+      key: "role",
+      header: "Specialty · location",
+      width: "20%",
+      render: (j) => (
+        <div className="appsCell">
+          <span className="appsCellText">{j.specialty}</span>
+          <span className="uiCellSecondary">{j.location}</span>
+        </div>
+      ),
+    },
+    {
+      key: "candidates",
+      header: "Candidates",
+      width: 140,
+      render: (j) => {
+        const c = j.candidateCounts;
+        if (!c || c.total === 0) return <span className="uiCellSecondary">None yet</span>;
+        return (
+          <div className="appsCell jobsCounts">
+            <span className={c.toReview ? "jobsCountStrong" : "appsCellText"}>{c.toReview} to review</span>
+            <span className="uiCellSecondary">{c.withHospital} with hospital</span>
+          </div>
+        );
+      },
+    },
+    { key: "status", header: "Status", width: 160, render: (j) => <StatusPill value={j.status} kind="job" /> },
+    {
+      key: "date",
+      header: "Date",
+      width: 120,
+      render: (j) => {
+        const live = j.status === "PUBLISHED" && j.publishedAt;
+        return (
+          <div className="appsCell">
+            <span className="appsCellDate">{formatDate(live ? j.publishedAt : j.closedAt && j.status === "CLOSED" ? j.closedAt : j.submittedAt)}</span>
+            <span className="uiCellSecondary">{live ? "Published" : j.status === "CLOSED" && j.closedAt ? "Closed" : j.submittedAt ? "Submitted" : "Not submitted"}</span>
+          </div>
+        );
+      },
+    },
+  ];
 
   return (
-    <div className="reviewQueuePage">
-      {/* Page Header */}
-      <div className="pageHeaderSection">
-        <div>
-          <h1 className="pageHeaderTitle">Job Requisitions Moderation Queue</h1>
-          <p className="pageHeaderSubtitle">
-            Review submitted clinical job openings, verify healthcare facility and recruitment officer credentials, and approve for anonymous publication.
-          </p>
-        </div>
-      </div>
+    <div className="appsPage">
+      <PageHeader title="Jobs" subtitle="Approve hospital jobs, then manage each job's candidates from its page." />
 
-      {/* Filter Tabs & Search Controls */}
-      <div className="queueFiltersCard">
-        <div className="filterTabsRow">
-          <button
-            type="button"
-            className={`filterTabBtn ${currentStatus === "ALL" ? "filterTabActive" : ""}`}
-            onClick={() => updateFilters("ALL", undefined, 1)}
-          >
-            <span>All Submissions</span>
-            <span className="tabCounterPill">{meta.counts.all}</span>
-          </button>
-
-          <button
-            type="button"
-            className={`filterTabBtn ${currentStatus === "PENDING_REVIEW" ? "filterTabActive" : ""}`}
-            onClick={() => updateFilters("PENDING_REVIEW", undefined, 1)}
-          >
-            <span className="tabDot pendingDot" />
-            <span>Pending Review</span>
-            {meta.counts.pendingReview > 0 && (
-              <span className="tabCounterPill alertPill">{meta.counts.pendingReview}</span>
-            )}
-          </button>
-
-          <button
-            type="button"
-            className={`filterTabBtn ${currentStatus === "PUBLISHED" ? "filterTabActive" : ""}`}
-            onClick={() => updateFilters("PUBLISHED", undefined, 1)}
-          >
-            <span className="tabDot approvedDot" />
-            <span>Published</span>
-            <span className="tabCounterPill">{meta.counts.published}</span>
-          </button>
-
-          <button
-            type="button"
-            className={`filterTabBtn ${currentStatus === "CHANGES_REQUESTED" ? "filterTabActive" : ""}`}
-            onClick={() => updateFilters("CHANGES_REQUESTED", undefined, 1)}
-          >
-            <span className="tabDot pendingDot" />
-            <span>Changes requested</span>
-            <span className="tabCounterPill">{meta.counts.changesRequested ?? 0}</span>
-          </button>
-
-          <button
-            type="button"
-            className={`filterTabBtn ${currentStatus === "REJECTED" ? "filterTabActive" : ""}`}
-            onClick={() => updateFilters("REJECTED", undefined, 1)}
-          >
-            <span className="tabDot rejectedDot" />
-            <span>Rejected</span>
-            <span className="tabCounterPill">{meta.counts.rejected}</span>
-          </button>
-        </div>
-
-        {/* Search Bar */}
-        <form className="searchRowForm" onSubmit={handleSearchSubmit}>
-          <div className="searchBoxWrapper">
-            <svg
-              className="searchIcon"
-              width="18"
-              height="18"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <circle cx="11" cy="11" r="8" />
-              <line x1="21" y1="21" x2="16.65" y2="16.65" />
-            </svg>
-            <input
-              type="text"
-              className="searchFilterInput"
-              placeholder="Search by role title, job reference, facility name, recruiter..."
-              value={searchInput}
-              onChange={(e) => setSearchInput(e.target.value)}
-            />
-            {searchInput && (
-              <button
-                type="button"
-                className="clearSearchBtn"
-                onClick={() => {
-                  setSearchInput("");
-                  updateFilters(undefined, "", 1);
-                }}
-                aria-label="Clear search query"
-              >
-                ×
-              </button>
-            )}
-          </div>
-          <button type="submit" className="searchSubmitBtn">
-            Search
-          </button>
-        </form>
-      </div>
-
-      {/* Queue Table */}
-      <div className="tableContainerCard">
-        {loading ? (
-          <div className="tableLoadingState">
-            <div className="spinnerRing" />
-            <span>Loading job requisitions...</span>
-          </div>
-        ) : items.length === 0 ? (
-          <div className="tableEmptyState">
-            <div className="emptyStateIconBox">
-              <svg
-                width="36"
-                height="36"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.5"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              >
-                <rect x="2" y="7" width="20" height="14" rx="2" ry="2" />
-                <path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16" />
+      <Card flush className="jobsCard">
+        <div className="appsToolbar">
+          <Tabs
+            ariaLabel="Job status"
+            active={currentStatus}
+            onChange={(id) => go({ status: id as TabKey, page: 1 })}
+            items={TABS.map((t) => ({ id: t.id, label: t.label, count: counts ? t.count(counts) ?? 0 : null }))}
+          />
+          <div className="appsFilterRow">
+            <form className="appsSearch" role="search" onSubmit={(e) => { e.preventDefault(); go({ search: searchInput.trim(), page: 1 }); }}>
+              <svg className="appsSearchIcon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <circle cx="11" cy="11" r="7" />
+                <path d="M20 20l-3.5-3.5" />
               </svg>
-            </div>
-            <h3 className="emptyStateTitle">No Job Submissions Found</h3>
-            <p className="emptyStateSubtitle">
-              {currentSearch
-                ? `No results match your query "${currentSearch}". Try refining your search terms.`
-                : currentStatus !== "ALL"
-                ? `There are currently no job submissions with status "${currentStatus}".`
-                : "No facility job submissions have been logged yet."}
-            </p>
+              <input
+                type="search"
+                className="appsSearchInput"
+                placeholder="Search job title or hospital"
+                aria-label="Search jobs"
+                value={searchInput}
+                onChange={(e) => setSearchInput(e.target.value)}
+              />
+            </form>
           </div>
+        </div>
+
+        {error ? (
+          <div className="appsStateBox"><ErrorState message={error} onRetry={() => setReloadKey((k) => k + 1)} /></div>
         ) : (
-          <div className="tableScrollWrapper">
-            <table className="queueDataTable">
-              <thead>
-                <tr>
-                  <th style={{ width: "21%" }}>Job Role & Reference</th>
-                  <th style={{ width: "21%" }}>Healthcare Facility & Recruiter</th>
-                  <th style={{ width: "15%" }}>Specialty & Location</th>
-                  <th style={{ width: "16%" }}>Positions & Compensation</th>
-                  <th style={{ width: "11%" }}>Review Status</th>
-                  <th style={{ width: "10%" }}>Submitted At</th>
-                  <th style={{ width: "6%", textAlign: "right" }}>Action</th>
-                </tr>
-              </thead>
-              <tbody>
-                {items.map((job) => (
-                  <tr key={job.id} className="queueTableRow">
-                    {/* Role Title & Ref */}
-                    <td>
-                      <div style={{ display: "flex", flexDirection: "column", gap: "4px" }}>
-                        <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
-                          <span style={{ fontSize: "12px", fontFamily: "monospace", color: "#0f766e", fontWeight: 700 }}>
-                            {job.referenceNumber}
-                          </span>
-                          {job.isUrgent && (
-                            <span style={{ fontSize: "11px", backgroundColor: "#fff1f2", color: "#e11d48", padding: "1px 6px", borderRadius: "10px", fontWeight: 700, whiteSpace: "nowrap" }}>
-                              🔥 Urgent
-                            </span>
-                          )}
-                        </div>
-                        <span style={{ fontSize: "14px", fontWeight: 700, color: "var(--navy)" }}>
-                          {job.title}
-                        </span>
-                        <span style={{ fontSize: "12px", color: "var(--text-muted)" }}>
-                          Term: {job.employmentType}
-                        </span>
-                      </div>
-                    </td>
-
-                    {/* Facility & Recruitment Officer */}
-                    <td>
-                      <div style={{ display: "flex", alignItems: "flex-start", gap: "10px" }}>
-                        <div
-                          style={{
-                            width: "36px",
-                            height: "36px",
-                            borderRadius: "6px",
-                            backgroundColor: "#e0f2fe",
-                            color: "#0369a1",
-                            display: "flex",
-                            alignItems: "center",
-                            justifyContent: "center",
-                            fontWeight: 700,
-                            fontSize: "13px",
-                            flexShrink: 0,
-                            position: "relative",
-                            overflow: "hidden",
-                          }}
-                        >
-                          {job.facility.name.slice(0, 2).toUpperCase()}
-                          {job.facility.logoUrl && (
-                            <img
-                              src={job.facility.logoUrl}
-                              alt=""
-                              onError={(e) => {
-                                (e.currentTarget as HTMLElement).style.display = "none";
-                              }}
-                              style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover" }}
-                            />
-                          )}
-                        </div>
-                        <div style={{ display: "flex", flexDirection: "column" }}>
-                          <span style={{ fontSize: "13px", fontWeight: 700, color: "var(--navy)" }}>
-                            {job.facility.name}
-                          </span>
-                          <span style={{ fontSize: "12px", color: "var(--text-muted)" }}>
-                            Recruiter: <strong>{job.facility.officerName}</strong>
-                          </span>
-                          <span style={{ fontSize: "11px", color: "#64748b" }}>
-                            {job.facility.loginEmail || job.facility.hospitalEmail}
-                          </span>
-                        </div>
-                      </div>
-                    </td>
-
-                    {/* Specialty & Location */}
-                    <td>
-                      <div style={{ display: "flex", flexDirection: "column" }}>
-                        <span style={{ fontSize: "13px", fontWeight: 600, color: "var(--navy)" }}>
-                          {job.specialty}
-                        </span>
-                        <span style={{ fontSize: "12px", color: "var(--text-muted)" }}>
-                          📍 {job.location}
-                        </span>
-                      </div>
-                    </td>
-
-                    {/* Positions & Salary */}
-                    <td>
-                      <div style={{ display: "flex", flexDirection: "column" }}>
-                        <span style={{ fontSize: "13px", fontWeight: 600, color: "var(--navy)" }}>
-                          {job.positions} position{job.positions > 1 ? "s" : ""}
-                        </span>
-                        <span style={{ fontSize: "12px", color: "#047857", fontWeight: 600 }}>
-                          {job.salary || "Competitive"}
-                        </span>
-                        {job.minYearsExperience !== null && (
-                          <span style={{ fontSize: "11px", color: "#64748b" }}>
-                            Min {job.minYearsExperience}+ yrs exp
-                          </span>
-                        )}
-                      </div>
-                    </td>
-
-                    {/* Status Badge */}
-                    <td>
-                      <span className={`statusBadge ${getStatusBadgeClass(job.status)}`}>
-                        {formatStatusLabel(job.status)}
-                      </span>
-                    </td>
-
-                    {/* Submitted At */}
-                    <td>
-                      <span style={{ fontSize: "12px", color: "var(--text-muted)" }}>
-                        {formatDate(job.submittedAt || job.publishedAt)}
-                      </span>
-                    </td>
-
-                    {/* Action */}
-                    <td style={{ textAlign: "right" }}>
-                      <button
-                        type="button"
-                        className="reviewBtn"
-                        onClick={() => navigate(`/jobs/${job.id}`)}
-                      >
-                        Review
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <DataTable
+            caption="Jobs"
+            columns={columns}
+            rows={jobs}
+            loading={loading}
+            getRowKey={(j) => j.id}
+            rowLabel={(j) => `${j.title}, ${j.facility.name}`}
+            onRowClick={(j) => navigate(`/jobs/${j.id}`)}
+            empty={
+              <div>
+                <EmptyState title={currentSearch ? "No matching jobs" : "Nothing here"} text={currentSearch ? "Try a different search." : EMPTY_TEXT[currentStatus]} />
+                {currentSearch && <Button compact onClick={() => { setSearchInput(""); go({ search: "", page: 1 }); }}>Clear search</Button>}
+              </div>
+            }
+          />
         )}
 
-        {/* Pagination Bar */}
-        {totalPages > 1 && (
-          <div className="tablePaginationFooter">
-            <span>
-              Showing page {currentPage} of {totalPages} ({totalCount} total requisitions)
-            </span>
-            <div className="paginationBtnGroup">
-              <button
-                type="button"
-                className="paginationBtn"
-                disabled={currentPage <= 1}
-                onClick={() => updateFilters(undefined, undefined, currentPage - 1)}
-              >
-                Previous
-              </button>
-              <button
-                type="button"
-                className="paginationBtn"
-                disabled={currentPage >= totalPages}
-                onClick={() => updateFilters(undefined, undefined, currentPage + 1)}
-              >
-                Next
-              </button>
-            </div>
-          </div>
-        )}
-      </div>
+        <Pagination page={pagination.page} totalPages={pagination.totalPages} total={pagination.total} onPage={(p) => go({ page: p })} />
+      </Card>
     </div>
   );
 }

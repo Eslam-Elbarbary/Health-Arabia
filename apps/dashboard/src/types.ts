@@ -367,6 +367,10 @@ export interface JobSubmissionItem {
   reviewNote: string | null;
   reviewerName: string | null;
   applicationsCount: number;
+  /** Candidates waiting for platform review / with the hospital (forwarded or selected). */
+  candidateCounts: { toReview: number; withHospital: number; total: number };
+  moreCandidatesRequestedAt: string | null;
+  closedAt: string | null;
   facility: {
     id: string;
     name: string;
@@ -387,8 +391,13 @@ export interface JobQueueMeta {
     published: number;
     rejected: number;
     changesRequested?: number;
+    closed?: number;
+    draft?: number;
   };
 }
+
+/** One job timeline entry from the audit log. Batched candidate events are folded (count > 1). */
+export interface JobHistoryEntry { action: string; at: string; actorName: string | null; count: number; note: string | null }
 
 export interface JobSubmissionDetail {
   id: string;
@@ -427,6 +436,9 @@ export interface JobSubmissionDetail {
   submittedAt: string | null;
   reviewedAt: string | null;
   publishedAt: string | null;
+  closedAt: string | null;
+  moreCandidatesRequestedAt: string | null;
+  history: JobHistoryEntry[];
   reviewNote: string | null;
   reviewer: {
     id: string;
@@ -436,9 +448,12 @@ export interface JobSubmissionDetail {
   stats: {
     applicationsCount: number;
     hireRequestsCount: number;
+    candidatesCount?: number;
   };
   facility: {
     id: string;
+    /** Hospital account (user) id, for /accounts/:id. */
+    userId: string;
     name: string;
     type: string | null;
     description: string | null;
@@ -578,6 +593,8 @@ export type CandidateStatus = "PLATFORM_REVIEW" | "FORWARDED" | "SELECTED" | "HI
 // GET /api/admin/jobs/:jobId/candidates
 export interface AdminCandidate {
   id: string;
+  /** Set for APPLIED candidates: opens /applications/:applicationId. */
+  applicationId: string | null;
   candidateCode: string;
   source: "APPLIED" | "RECOMMENDED";
   status: CandidateStatus;
@@ -594,6 +611,28 @@ export interface CandidateSuggestion {
   specialty: string | null;
   yearsOfExperience: number | null;
   matchedOn: Array<"primary" | "additional" | "experience" | "country">;
+}
+
+// GET /api/admin/jobs/:jobId/candidates/list-preview
+export type RecommendEligibility = "ELIGIBLE" | "ALREADY_CANDIDATE" | "NOT_APPROVED" | "NOT_AVAILABLE" | "NO_EXPERIENCE";
+export interface ListPreviewItem {
+  doctorId: string;
+  name: string;
+  specialty: string | null;
+  jobTitle: string | null;
+  yearsOfExperience: number | null;
+  eligibility: RecommendEligibility;
+}
+export interface ListPreview {
+  list: { id: string; name: string; memberCount: number };
+  jobOpen: boolean;
+  eligibleCount: number;
+  items: ListPreviewItem[];
+}
+// POST /api/admin/jobs/:jobId/candidates/recommend-list
+export interface RecommendListResult {
+  created: number;
+  skipped: Array<{ doctorId: string; name: string | null; reason: RecommendEligibility | "NOT_IN_LIST" | "NOT_FOUND" }>;
 }
 
 // List rows are APPLIED candidates: `id` is the application id, `candidateId` drives forward/reject.
@@ -656,7 +695,44 @@ export interface AdminApplicationDetail extends Omit<AdminApplicationItem, "hire
   }>;
   canCompletePlacement: boolean;
   nextAction: string;
+  decisionNote: string | null;
+  forwardedAt: string | null;
+  decidedAt: string | null;
+  withdrawnAt: string | null;
+  submission: AdminApplicationSubmission | null;
+  documents: AdminFileRef[];
+  /** Neighbours in the To-review queue (newest first): prevId = newer, nextId = older (wraps to the newest). */
+  reviewQueue: { prevId: string | null; nextId: string | null; total: number };
   history: Array<{ id: string; action: string; entityType: string; actor: string; actorRole: string | null; note: string | null; createdAt: string }>;
+}
+
+export interface AdminFileRef { id: string; originalName: string; mimeType: string; sizeBytes: number; downloadUrl: string }
+
+/** Snapshot of what the doctor submitted with the application. */
+export interface AdminApplicationSubmission {
+  firstName: string;
+  lastName: string | null;
+  email: string | null;
+  phone: string | null;
+  dateOfBirth: string | null;
+  gender: string | null;
+  nationality: string | null;
+  currentLocation: string | null;
+  currentJobTitle: string | null;
+  specialty: string | null;
+  mainQualification: string | null;
+  qualificationDate: string | null;
+  yearsOfExperience: number | null;
+  preferredCity: string | null;
+  acceptableLocations: string[];
+  preferredEmploymentType: string | null;
+  noticePeriod: string | null;
+  expectedSalary: string | null;
+  expectedSalaryCurrency: string | null;
+  openToPrivateSector: boolean | null;
+  referralSource: string | null;
+  additionalNotes: string | null;
+  cv: AdminFileRef | null;
 }
 
 // GET /api/admin/overview
@@ -875,6 +951,21 @@ export interface HcProfile {
   cv: HcFileRef | null;
   photo: { id: string; name: string } | null;
   lists: { id: string; name: string; addedAt: string }[];
+  /** Every job this professional is a candidate on (applied or recommended). */
+  candidacies?: HcCandidacy[];
+  /** Recent audit events about this professional (human labels via status.ts humanize). */
+  activity?: { id: string; action: string; entityId: string; createdAt: string; actor: string | null; listName: string | null }[];
+}
+
+export interface HcCandidacy {
+  id: string;
+  status: string;
+  source: "APPLIED" | "RECOMMENDED";
+  applicationId: string | null;
+  createdAt: string;
+  forwardedAt: string | null;
+  decidedAt: string | null;
+  job: { id: string; title: string; referenceNumber: number; status: string; hospital: string };
 }
 
 export interface HcAddResult { added: number; alreadyInList: number; notApproved: string[]; notFound: string[] }
@@ -972,4 +1063,31 @@ export interface AccountSubscription {
   endsAt: string | null;
   paymentReference: string | null;
   note: string | null;
+}
+
+// ---------------------------------------------------------------------------
+// Home page banner slides
+// ---------------------------------------------------------------------------
+export interface HeroSlideImage {
+  id: string;
+  url: string | null;
+  fileName: string;
+}
+export interface HeroSlideText {
+  title: string;
+  body: string | null;
+  trustLine: string | null;
+  primaryLabel: string | null;
+  primaryHref: string | null;
+  secondaryLabel: string | null;
+  secondaryHref: string | null;
+}
+export interface HeroSlide extends HeroSlideText {
+  id: string;
+  desktopImage: HeroSlideImage | null;
+  mobileImage: HeroSlideImage | null;
+  sortOrder: number;
+  isPublished: boolean;
+  createdAt: string;
+  updatedAt: string;
 }

@@ -2,11 +2,12 @@ import { useEffect, useState } from "react";
 import type { ContactSubmissionDetail, ContactSubmissionsResponse } from "../types";
 import { getContactSubmission, getContactSubmissions, updateContactSubmissionStatus } from "../api";
 import { useRouter } from "../router";
-import { ConfirmDialog, EmptyState, ErrorState, LoadingState, PageHeader, Pagination, StatusBadge } from "../components/ui";
-import { CONTACT_STATUS, formatDate, formatDateTime, orDash } from "../lib/format";
+import { Button, Card, ConfirmDialog, DataTable, DetailLayout, EmptyState, ErrorState, LoadingState, PageHeader, Pagination, StatusPill, Tabs, Timeline, type DataColumn, type TimelineItem } from "../components/ui";
+import { formatDate, formatDateTime, orDash } from "../lib/format";
+import { statusInfo, statusLabel } from "../status";
 
 const TABS: Array<[string, string]> = [["ALL", "All"], ["NEW", "New"], ["IN_REVIEW", "In review"], ["RESOLVED", "Resolved"], ["SPAM", "Spam"]];
-const badge = (s: string) => CONTACT_STATUS[s] ?? { label: s, tone: "neutral" as const };
+type Row = ContactSubmissionsResponse["items"][number];
 
 // ---------------------------------------------------------------------------
 // List: scan, search and filter. The full message is read on its own page.
@@ -42,46 +43,69 @@ export function ContactSubmissionsPage() {
     navigate(`/contact-submissions${n.toString() ? `?${n}` : ""}`);
   };
 
-  return (
-    <div className="reviewQueuePage">
-      <PageHeader title="Contact messages" subtitle="Messages sent through the public Contact page. Open a message to read it in full and move it through review." />
-      <div className="queueFiltersCard">
-        <div className="filterTabsRow" role="tablist" aria-label="Message status">
-          {TABS.map(([k, l]) => (
-            <button key={k} type="button" role="tab" aria-selected={status === k} className={`filterTabBtn ${status === k ? "filterTabActive" : ""}`} onClick={() => go({ status: k })}>
-              <span>{l}</span><span className="tabCounterPill">{data?.meta.counts[k] ?? 0}</span>
-            </button>
-          ))}
+  const columns: DataColumn<Row>[] = [
+    {
+      key: "from",
+      header: "From",
+      width: "22%",
+      render: (s) => (
+        <div className="appsCell">
+          <span className="uiCellPrimary">{s.fullName}</span>
+          <span className="uiCellSecondary">{s.email}</span>
         </div>
-        <form className="queueSearchForm" role="search" onSubmit={(e) => { e.preventDefault(); go({ search: q.trim() }); }}>
-          <div className="searchFieldWrap"><input className="queueSearchInput" style={{ paddingLeft: 14 }} aria-label="Search messages" placeholder="Search name, email or message..." value={q} onChange={(e) => setQ(e.target.value)} /></div>
-          <button type="submit" className="queueSearchBtn">Search</button>
-        </form>
-      </div>
-      {error && <ErrorState message={error} onRetry={load} />}
-      <div className="queueTableCard">
-        {loading && !data ? <LoadingState text="Loading messages..." /> : data && data.items.length === 0 ? (
-          <EmptyState title="No messages found" text={term || status !== "ALL" ? "Nothing matches these filters. Try another status or clear the search." : "Messages sent through the Contact page will appear here."} />
-        ) : data ? (
-          <div className="tableResponsiveWrap" aria-busy={loading || undefined}>
-            <table className="queueTable">
-              <thead><tr><th>From</th><th>Message</th><th>Received</th><th>Status</th><th><span className="sr-only">Actions</span></th></tr></thead>
-              <tbody>
-                {data.items.map((s) => (
-                  <tr key={s.id}>
-                    <td><div className="facilityNameCell"><strong>{s.fullName}</strong><span style={{ fontSize: 12.5 }}>{s.email}</span></div></td>
-                    <td><strong style={{ display: "block" }}>{s.subject ?? "No subject"}</strong><span className="ctPreview">{s.message}</span></td>
-                    <td style={{ whiteSpace: "nowrap" }}>{formatDate(s.createdAt)}</td>
-                    <td><StatusBadge tone={badge(s.status).tone}>{badge(s.status).label}</StatusBadge></td>
-                    <td><div className="rowActions"><button type="button" className="btnReviewAction" onClick={() => navigate(`/contact-submissions/${s.id}`)}>Read message</button></div></td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+      ),
+    },
+    {
+      key: "message",
+      header: "Message",
+      render: (s) => (
+        <div className="appsCell">
+          <span className="appsCellText p4bStrong">{s.subject ?? "No subject"}</span>
+          <span className="uiCellSecondary p4bClamp">{s.message}</span>
+        </div>
+      ),
+    },
+    { key: "received", header: "Received", width: 140, render: (s) => <span className="appsCellDate">{formatDate(s.createdAt)}</span> },
+    { key: "status", header: "Status", width: 140, render: (s) => <StatusPill value={s.status} kind="contact" /> },
+  ];
+
+  return (
+    <div className="appsPage p4bPage">
+      <PageHeader title="Contact messages" subtitle="Messages sent through the public Contact page. Open a message to read it in full and move it through review." />
+      <Card flush className="appsCard">
+        <div className="appsToolbar">
+          <Tabs ariaLabel="Message status" active={status} onChange={(id) => go({ status: id })} items={TABS.map(([k, l]) => ({ id: k, label: l, count: data ? data.meta.counts[k] ?? 0 : null }))} />
+          <div className="appsFilterRow">
+            <form className="appsSearch" role="search" onSubmit={(e) => { e.preventDefault(); go({ search: q.trim() }); }}>
+              <svg className="appsSearchIcon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <circle cx="11" cy="11" r="7" />
+                <path d="M20 20l-3.5-3.5" />
+              </svg>
+              <input type="search" className="appsSearchInput" aria-label="Search messages" placeholder="Search name, email or message" value={q} onChange={(e) => setQ(e.target.value)} />
+            </form>
           </div>
-        ) : null}
+        </div>
+        {error ? (
+          <div className="appsStateBox"><ErrorState message={error} onRetry={load} /></div>
+        ) : (
+          <DataTable
+            caption="Contact messages"
+            columns={columns}
+            rows={data?.items ?? []}
+            loading={loading && !data}
+            getRowKey={(s) => s.id}
+            rowLabel={(s) => `message from ${s.fullName}`}
+            onRowClick={(s) => navigate(`/contact-submissions/${s.id}`)}
+            empty={
+              <div>
+                <EmptyState title="No messages found" text={term || status !== "ALL" ? "Nothing matches these filters. Try another status or clear the search." : "Messages sent through the Contact page will appear here."} />
+                {term && <Button compact onClick={() => { setQ(""); go({ search: "" }); }}>Clear search</Button>}
+              </div>
+            }
+          />
+        )}
         {data && <Pagination page={data.meta.page} totalPages={data.meta.totalPages} total={data.meta.total} onPage={(p) => go({ page: p })} />}
-      </div>
+      </Card>
     </div>
   );
 }
@@ -96,13 +120,13 @@ const ACTIONS: Record<string, { label: string; title: string; text: string; dang
 };
 
 export function ContactDetailPage({ submissionId, onActionComplete }: { submissionId: string; onActionComplete?: (m: string) => void }) {
-  const { navigate } = useRouter();
   const [s, setS] = useState<ContactSubmissionDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState("");
   const [confirming, setConfirming] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
+  const back = { label: "Contact messages", to: "/contact-submissions" };
 
   const load = () =>
     getContactSubmission(submissionId)
@@ -127,88 +151,96 @@ export function ContactDetailPage({ submissionId, onActionComplete }: { submissi
   const choose = (to: string) => (ACTIONS[to].needsConfirm ? (setActionError(null), setConfirming(to)) : move(to));
 
   if (error && !s) return (
-    <div className="detailPageWrapper">
-      <ErrorState message={error} onRetry={load} />
-      <button type="button" className="secondaryButton" onClick={() => navigate("/contact-submissions")}>Back to contact messages</button>
+    <div className="appsPage p4bPage">
+      <PageHeader title="Contact message" back={back} />
+      <Card><ErrorState message={error} onRetry={load} /></Card>
     </div>
   );
-  if (!s) return <div className="detailPageWrapper"><LoadingState text="Loading message..." /></div>;
-  const st = badge(s.status);
+  if (!s) return <div className="appsPage p4bPage"><LoadingState text="Loading message..." /></div>;
+  const stLabel = statusLabel(s.status, "contact");
   const final = s.nextStatuses.length === 0;
+  const history: TimelineItem[] = [
+    { id: "received", title: "Message received", time: formatDateTime(s.createdAt), tone: "info" },
+    ...s.history.map((h, i) => ({
+      id: String(i),
+      title: (
+        <>
+          {h.from && h.to ? `${statusLabel(h.from, "contact")} → ${statusLabel(h.to, "contact")}` : "Status changed"}
+          {h.note && <div className="p4bTimelineNote">“{h.note}”</div>}
+        </>
+      ),
+      time: formatDateTime(h.at),
+      meta: h.actor,
+      tone: h.to ? statusInfo(h.to, "contact").tone : undefined,
+    })),
+  ];
+
+  const main = (
+    <>
+      <Card title="Message">
+        <div className="p4bMessageBody">{s.message}</div>
+      </Card>
+      <Card title="Sender">
+        <dl className="appFields">
+          <div className="appField"><dt>Name</dt><dd>{s.fullName}</dd></div>
+          <div className="appField"><dt>Email</dt><dd><a className="appLink" href={`mailto:${s.email}`}>{s.email}</a></dd></div>
+          <div className="appField"><dt>Phone</dt><dd>{orDash(s.phone)}</dd></div>
+          <div className="appField"><dt>Language</dt><dd>{s.language === "AR" ? "Arabic" : s.language === "EN" ? "English" : "—"}</dd></div>
+          <div className="appField"><dt>Account</dt><dd>{s.submittedBy ? `Signed-in ${statusLabel(s.submittedBy.role).toLowerCase()}` : "Visitor without an account"}</dd></div>
+        </dl>
+      </Card>
+      <Card title="History">
+        <Timeline items={history} />
+      </Card>
+    </>
+  );
+
+  const side = (
+    <>
+      <Card title="Review">
+        <div className="appActions">
+          <dl className="appFields p4bFieldsOne">
+            <div className="appField"><dt>Status</dt><dd><StatusPill value={s.status} kind="contact" /></dd></div>
+            <div className="appField"><dt>Reviewed by</dt><dd>{orDash(s.reviewedBy)}</dd></div>
+            <div className="appField"><dt>Reviewed on</dt><dd>{formatDateTime(s.reviewedAt)}</dd></div>
+          </dl>
+          {final ? (
+            <>
+              <div className="appPlacement">
+                <span className="appLabel">Internal note</span>
+                <p className="appNote">{s.internalNote ? s.internalNote : "No note was added."}</p>
+              </div>
+              <p className="appHint">This message is {stLabel.toLowerCase()} and cannot be changed. It is kept for the record.</p>
+            </>
+          ) : (
+            <div className="appPlacement">
+              <label className="appLabel" htmlFor="ctNote">Internal note</label>
+              <textarea id="ctNote" className="appTextarea" rows={4} value={note} maxLength={2000} onChange={(e) => setNote(e.target.value)} disabled={busy} />
+              <p className="appHint">Only your team sees this. It is saved when you move the message to its next status.</p>
+              {s.nextStatuses.map((to) => ACTIONS[to] && (
+                <Button key={to} className="appBlockBtn" variant={to === "SPAM" ? "danger" : to === "RESOLVED" ? "primary" : "secondary"} disabled={busy} loading={busy && confirming === null} onClick={() => choose(to)}>
+                  {ACTIONS[to].label}
+                </Button>
+              ))}
+            </div>
+          )}
+          {actionError && !confirming && <div className="appInlineError" role="alert">{actionError}</div>}
+          <p className="appHint">Email delivery is not set up on the platform, so nothing is sent from here. Use the sender's email address to reply from your own mailbox.</p>
+        </div>
+      </Card>
+    </>
+  );
 
   return (
-    <div className="detailPageWrapper">
-      <div className="detailTopNav"><button type="button" className="backToQueueLink" onClick={() => navigate("/contact-submissions")}>← Back to contact messages</button></div>
-      <div className="pageHeaderSection pageHeaderWithActions">
-        <div>
-          <h1 className="pageHeaderTitle">{s.subject ?? "Message without a subject"}</h1>
-          <p className="pageHeaderSubtitle">From {s.fullName} · received {formatDateTime(s.createdAt)}</p>
-        </div>
-        <StatusBadge tone={st.tone}>{st.label}</StatusBadge>
-      </div>
+    <div className="appsPage p4bPage">
+      <PageHeader
+        back={back}
+        title={s.subject ?? "Message without a subject"}
+        meta={<StatusPill value={s.status} kind="contact" />}
+        subtitle={`From ${s.fullName} · received ${formatDateTime(s.createdAt)}`}
+      />
       {error && <ErrorState message={error} onRetry={load} />}
-
-      <div className="hrDetailGrid">
-        <section className="ovPanel">
-          <h2 className="ovPanelTitle">Sender</h2>
-          <dl className="hrFacts" style={{ marginTop: 12 }}>
-            <dt>Name</dt><dd>{s.fullName}</dd>
-            <dt>Email</dt><dd>{s.email}</dd>
-            <dt>Phone</dt><dd>{orDash(s.phone)}</dd>
-            <dt>Language</dt><dd>{s.language === "AR" ? "Arabic" : s.language === "EN" ? "English" : "—"}</dd>
-            <dt>Account</dt><dd>{s.submittedBy ? `Signed-in ${s.submittedBy.role.toLowerCase()}` : "Visitor without an account"}</dd>
-          </dl>
-        </section>
-        <section className="ovPanel">
-          <h2 className="ovPanelTitle">Review</h2>
-          <dl className="hrFacts" style={{ marginTop: 12 }}>
-            <dt>Status</dt><dd>{st.label}</dd>
-            <dt>Reviewed by</dt><dd>{orDash(s.reviewedBy)}</dd>
-            <dt>Reviewed on</dt><dd>{formatDateTime(s.reviewedAt)}</dd>
-          </dl>
-          <p className="ovPanelNote" style={{ marginTop: 12 }}>Email delivery is not set up on the platform, so nothing is sent from here. Use the sender's email address to reply from your own mailbox.</p>
-        </section>
-      </div>
-
-      <section className="ovPanel" style={{ marginBottom: 16 }}>
-        <h2 className="ovPanelTitle">Message</h2>
-        <div className="ctBody" style={{ marginTop: 10 }}>{s.message}</div>
-      </section>
-
-      <section className="ovPanel" style={{ marginBottom: 16 }}>
-        <h2 className="ovPanelTitle">Internal note</h2>
-        {final ? (
-          <p className="hrNext" style={{ marginTop: 8 }}>{s.internalNote ? s.internalNote : "No note was added."}</p>
-        ) : (
-          <>
-            <p className="ovPanelNote">Only your team sees this. It is saved when you move the message to its next status.</p>
-            <textarea className="rejectionTextarea" rows={3} aria-label="Internal note" value={note} maxLength={2000} onChange={(e) => setNote(e.target.value)} disabled={busy} />
-          </>
-        )}
-        {!final && (
-          <div className="rowActions" style={{ justifyContent: "flex-start", marginTop: 14 }}>
-            {s.nextStatuses.map((to) => ACTIONS[to] && (
-              <button key={to} type="button" className={to === "SPAM" ? "btnRejectAction" : to === "RESOLVED" ? "btnApproveAction" : "secondaryButton"} disabled={busy} onClick={() => choose(to)} aria-busy={busy && confirming === null || undefined}>{ACTIONS[to].label}</button>
-            ))}
-          </div>
-        )}
-        {final && <p className="ovPanelNote" style={{ marginTop: 12 }}>This message is {st.label.toLowerCase()} and cannot be changed. It is kept for the record.</p>}
-        {actionError && !confirming && <div className="actionErrorBanner" role="alert" style={{ marginTop: 12 }}>{actionError}</div>}
-      </section>
-
-      <section className="ovPanel">
-        <h2 className="ovPanelTitle">History</h2>
-        <ul className="hrTimeline" style={{ marginTop: 12 }}>
-          <li><strong>Message received</strong><div className="hrNext">{formatDateTime(s.createdAt)}</div></li>
-          {s.history.map((h, i) => (
-            <li key={i}>
-              <strong>{h.from && h.to ? `${badge(h.from).label} → ${badge(h.to).label}` : "Status changed"}</strong>
-              <div className="hrNext">{formatDateTime(h.at)} · {h.actor}</div>
-              {h.note && <div className="hrNext">“{h.note}”</div>}
-            </li>
-          ))}
-        </ul>
-      </section>
+      <DetailLayout main={main} side={side} />
 
       {confirming && (
         <ConfirmDialog

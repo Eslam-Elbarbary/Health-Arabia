@@ -35,7 +35,21 @@ export type HeroData = {
     submitLabel: string;
   };
 };
-export type StatsData = { items: { icon: "hospital" | "briefcase"; value: string; label: string }[] };
+export type StatsData = { items: { icon: "hospital" | "briefcase" | "people"; value: string; label: string }[] };
+
+// Admin-managed home hero slides (GET /public/home -> heroSlides: published only, in order). Image URLs are
+// site-relative API file links (/api/files/<id>/download) that the website proxies to the API.
+export type HeroSlideLink = { label: string; href: string };
+export type HeroSlide = {
+  id: string;
+  title: string;
+  body: string | null;
+  trustLine: string | null;
+  primary: HeroSlideLink | null;
+  secondary: HeroSlideLink | null;
+  desktopImageUrl: string;
+  mobileImageUrl: string | null;
+};
 export type SectionIntro = { eyebrow: string; seeMore?: LinkItem };
 export type LatestJobsData = SectionIntro & {
   viewDetailsLabel: string;
@@ -55,6 +69,18 @@ export type Testimonial = {
   authorLocation: string | null;
   quote: string;
   photoUrl: string | null;
+};
+
+// Available professionals for the home "Ready to work" section. Anonymous by design: no name, photo or contact.
+export type ReadyProfessional = {
+  code: string;
+  title: string | null;
+  specialty: string | null;
+  healthcareType: string | null;
+  yearsOfExperience: number | null;
+  residence: string | null;
+  nationality: string | null;
+  preferredCountries: string[];
 };
 
 export type JobSummary = {
@@ -77,7 +103,9 @@ export type HomeContent = {
   sections: Record<string, Section<unknown>>;
   testimonials: Testimonial[];
   latestJobs: JobSummary[];
+  readyToWork: ReadyProfessional[];
   searchOptions: { specialties: Option[]; countries: Option[]; employmentTypes: Option[] };
+  heroSlides: HeroSlide[];
 };
 
 export function section<T>(content: HomeContent, key: string): Section<T> | null {
@@ -158,6 +186,12 @@ export async function getHomeContent(): Promise<HomeContent> {
   if (!response.ok) {
     throw new Error(`Homepage content request failed with status ${response.status}`);
   }
-  return (await response.json()) as HomeContent;
+  const content = (await response.json()) as HomeContent;
+  // Older API builds do not send heroSlides: no slides means the static hero from Site content
+  return {
+    ...content,
+    heroSlides: Array.isArray(content.heroSlides) ? content.heroSlides : [],
+    readyToWork: Array.isArray(content.readyToWork) ? content.readyToWork : [],
+  };
 }
 

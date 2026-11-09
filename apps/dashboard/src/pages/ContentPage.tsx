@@ -19,11 +19,14 @@ import {
 } from "../api";
 import { useRouter } from "../router";
 import { CountryGalleryManager } from "../components/CountryGalleryManager";
+import { Button, Card, EmptyState, ErrorState, LoadingState, PageHeader, StatusPill, Tabs } from "../components/ui";
 import { ContentForm, ContentProvider, Field, SaveBar, Toggle, findContentProblems, useContentCtx, useEditor } from "../components/contentUi";
 
 const TABS: Array<[string, string]> = [["blocks", "Website pages"], ["faqs", "FAQs"], ["cities", "Cities"], ["specialties", "Specialties"], ["options", "Dropdown lists"]];
 const PAGES: Array<[string, string]> = [["HOME", "Home"], ["ABOUT", "About us"], ["COUNTRIES", "Countries"], ["HOSPITALS", "Hospitals"], ["FAQ", "FAQs"], ["CONTACT", "Contact us"], ["JOBS", "Jobs"]];
 const humanize = (v: string) => v.replace(/[_-]+/g, " ").replace(/^\w/, (c) => c.toUpperCase());
+/** Reference codes: short codes (SAR) stay as they are; PART_TIME becomes "Part time". */
+const codeLabel = (v: string) => (/^[A-Z]{2,4}$/.test(v) ? v : humanize(v.toLowerCase()));
 
 const BLOCK_INFO: Record<string, [string, string]> = {
   "HOME/hero": ["Main banner", "The large banner at the top of the home page, including the job search."],
@@ -50,9 +53,9 @@ const blockName = (b: { page: string; key: string }) => {
   return { name: `${PAGES.find(([k]) => k === b.page)?.[1] ?? humanize(b.page)} · ${name}`, help };
 };
 
-const Loading = ({ text }: { text: string }) => (
-  <div className="tableLoadingState"><div className="tableSpinner" /><p>{text}</p></div>
-);
+const Loading = ({ text }: { text: string }) => <Card><LoadingState text={text} /></Card>;
+const LoadError = ({ message }: { message: string }) => <Card><ErrorState message={message} /></Card>;
+const shown = (on: boolean, yes = "Visible", no = "Hidden") => <StatusPill label={on ? yes : no} tone={on ? "success" : "neutral"} />;
 const num = (v: string) => (/^\d+$/.test(v.trim()) ? Number(v) : NaN);
 const sortError = (v: string) => (Number.isNaN(num(v)) ? "Enter a whole number, for example 1." : null);
 
@@ -86,20 +89,21 @@ function BlockEditor({ b }: { b: ContentBlockRow }) {
   const fieldErr = (f: string) => (ed.error?.field === f ? ed.error.message : null);
   const rtl = b.locale === "AR";
   return (
-    <div className="contentCard">
-      <button type="button" className="cmsCardHeader" aria-expanded={open} onClick={() => setOpen(!open)}>
-        <span>
-          <strong className="cardTitle" style={{ display: "block" }}>{info.name}</strong>
-          {info.help && <span className="cmsFieldHelp">{info.help}</span>}
+    <div className={`p4bAccItem ${open ? "p4bAccOpen" : ""}`}>
+      <button type="button" className="p4bAccHeader" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <span className="p4bAccText">
+          <strong className="p4bAccTitle">{info.name}</strong>
+          {info.help && <span className="p4bAccHelp">{info.help}</span>}
         </span>
         <span className="cmsHeaderBadges">
           {ed.dirty && <span className="cmsUnsavedBadge">Unsaved</span>}
-          <span className="cardPill">{d.isPublished ? "Visible" : "Hidden"}</span>
-          <span className="cardPill">{open ? "Close" : "Edit"}</span>
+          {shown(d.isPublished)}
+          <span className="uiVisuallyHidden">{open ? "Close" : "Edit"}</span>
+          <svg className="p4bChevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>
         </span>
       </button>
       {open && (
-        <div className="cmsForm">
+        <div className="cmsForm p4bAccBody">
           {(b.title !== null || d.title) && (
             <Field label="Heading" help="The main title of this section." error={fieldErr("title")}>
               <input className="cmsInput" dir={rtl ? "rtl" : undefined} value={d.title} maxLength={300} onChange={(e) => ed.setDraft({ ...d, title: e.target.value })} />
@@ -142,17 +146,22 @@ function BlocksTab() {
   };
   return (
     <>
-      <div className="queueFiltersCard" style={{ flexDirection: "row", gap: 16, flexWrap: "wrap" }}>
-        <Field label="Page" grow={false}><select className="cmsInput" value={page} onChange={(e) => guard(() => setPage(e.target.value))}>{PAGES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></Field>
-        <Field label="Language" grow={false}><select className="cmsInput" value={locale} onChange={(e) => guard(() => setLocale(e.target.value))}><option value="EN">English</option><option value="AR">Arabic (right-to-left)</option></select></Field>
-      </div>
-      {error && <div className="actionErrorBanner" role="alert">{error}</div>}
-      {!rows ? <Loading text="Loading content..." /> : rows.length === 0 ? (
-        <div className="tableEmptyState">
-          <h3 className="emptyStateTitle">No {locale === "AR" ? "Arabic" : "English"} content for this page yet</h3>
-          <p className="emptyStateSubtitle">{locale === "AR" ? "Until Arabic content exists, visitors see the English version. Adding new Arabic sections is not available yet." : "This page has no editable sections."}</p>
+      <Card flush className="p4bAccCard">
+        <div className="p4bAccToolbar">
+          <label className="p4bFilterLabel">Page
+            <select className="p4bSelect" value={page} onChange={(e) => guard(() => setPage(e.target.value))}>{PAGES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
+          </label>
+          <label className="p4bFilterLabel">Language
+            <select className="p4bSelect" value={locale} onChange={(e) => guard(() => setLocale(e.target.value))}><option value="EN">English</option><option value="AR">Arabic (right-to-left)</option></select>
+          </label>
+          {rows && <span className="p4bHint">{rows.length} {rows.length === 1 ? "section" : "sections"} · click a section to edit it</span>}
         </div>
-      ) : rows.map((b) => <BlockEditor key={b.id} b={b} />)}
+        {error ? <div className="appsStateBox"><ErrorState message={error} /></div> : !rows ? <div className="appsStateBox"><LoadingState text="Loading content..." /></div> : rows.length === 0 ? (
+          <div className="appsStateBox">
+            <EmptyState title={`No ${locale === "AR" ? "Arabic" : "English"} content for this page yet`} text={locale === "AR" ? "Until Arabic content exists, visitors see the English version. Adding new Arabic sections is not available yet." : "This page has no editable sections."} />
+          </div>
+        ) : <div className="p4bAccList">{rows.map((b) => <BlockEditor key={b.id} b={b} />)}</div>}
+      </Card>
     </>
   );
 }
@@ -171,10 +180,10 @@ function FaqEditor({ f }: { f: FaqRow }) {
   const err = (n: string) => (ed.error?.field === n ? ed.error.message : null);
   const rtl = f.locale === "AR";
   return (
-    <div className="contentCard">
-      <div className="cardHeader">
-        <h2 className="cardTitle">{f.locale === "AR" ? "Arabic" : "English"} question</h2>
-        <span className="cmsHeaderBadges">{ed.dirty && <span className="cmsUnsavedBadge">Unsaved</span>}<span className="cardPill">{d.isPublished ? "Visible" : "Hidden"}</span></span>
+    <div className="cmsGroup p4bFaq">
+      <div className="p4bFaqHead">
+        <h3 className="cmsGroupTitle">{f.locale === "AR" ? "Arabic" : "English"} question</h3>
+        <span className="cmsHeaderBadges">{ed.dirty && <span className="cmsUnsavedBadge">Unsaved</span>}{shown(d.isPublished)}</span>
       </div>
       <div className="cmsForm">
         <Field label="Question" error={err("question")}><input className="cmsInput" dir={rtl ? "rtl" : undefined} value={d.question} maxLength={500} onChange={(e) => ed.setDraft({ ...d, question: e.target.value })} /></Field>
@@ -219,18 +228,23 @@ function FaqsTab() {
   const err = (n: string) => (add.error?.field === n ? add.error.message : null);
   return (
     <>
-      <div className="contentCard">
-        <div className="cardHeader"><h2 className="cardTitle">Add a new question</h2><span className="cardPill">Starts hidden</span></div>
+      <div className="p4bFaqLayout">
+      <aside className="p4bFaqSide">
+      <Card title="Add a new question" actions={<StatusPill label="Starts hidden" tone="neutral" />}>
         <div className="cmsForm">
           <Field label="Language" grow={false}><select className="cmsInput" value={add.v.locale} onChange={(e) => add.setV({ ...add.v, locale: e.target.value })}><option value="EN">English</option><option value="AR">Arabic (right-to-left)</option></select></Field>
           <Field label="Question" error={err("question")}><input className="cmsInput" dir={add.v.locale === "AR" ? "rtl" : undefined} value={add.v.question} onChange={(e) => add.setV({ ...add.v, question: e.target.value })} /></Field>
           <Field label="Answer" error={err("answer")}><textarea className="cmsInput cmsTextarea" rows={3} dir={add.v.locale === "AR" ? "rtl" : undefined} value={add.v.answer} onChange={(e) => add.setV({ ...add.v, answer: e.target.value })} /></Field>
           {add.error && !["question", "answer"].includes(add.error.field ?? "") && <div className="cmsSaveError" role="alert">{add.error.message}</div>}
-          <div><button type="button" className="btnApproveAction" disabled={add.saving} onClick={add.submit}>{add.saving ? "Adding..." : "Add question"}</button></div>
+          <div><Button variant="primary" loading={add.saving} onClick={add.submit}>{add.saving ? "Adding..." : "Add question"}</Button></div>
         </div>
+      </Card>
+      </aside>
+      <div className="p4bFaqMain">
+        {error && <LoadError message={error} />}
+        {!rows ? <Loading text="Loading FAQs..." /> : rows.length === 0 ? <Card><EmptyState title="No questions yet" text="Add the first question with the form." /></Card> : <div className="p4bFaqGrid">{rows.map((f) => <FaqEditor key={f.id} f={f} />)}</div>}
       </div>
-      {error && <div className="actionErrorBanner" role="alert">{error}</div>}
-      {!rows ? <Loading text="Loading FAQs..." /> : rows.length === 0 ? <div className="tableEmptyState"><h3 className="emptyStateTitle">No questions yet</h3></div> : rows.map((f) => <FaqEditor key={f.id} f={f} />)}
+      </div>
     </>
   );
 }
@@ -255,7 +269,7 @@ function SectionEditor({ s }: { s: CountryContentRow["sections"][number] }) {
     <div className="cmsRepeatCard">
       <div className="cmsRepeatHeader">
         <strong>{s.locale === "AR" ? "Arabic" : "English"} section</strong>
-        {!s.isPublished && <span className="cardPill">Hidden</span>}
+        {!s.isPublished && <StatusPill label="Hidden" tone="neutral" />}
         {ed.dirty && <span className="cmsUnsavedBadge">Unsaved</span>}
       </div>
       <div className="cmsForm">
@@ -366,13 +380,13 @@ export function CountryEditor({ c, onChanged, defaultOpen = false }: { c: Countr
   const add = useAdder({ locale: "EN", title: "", body: "" }, (v) => addGuideSection(c.id, { ...v, sortOrder: c.sections.filter((s) => s.locale === v.locale).length }), "Guide section added.", onChanged);
   const addErr = (n: string) => (add.error?.field === n ? add.error.message : null);
   return (
-    <div className="contentCard">
-      <button type="button" className="cmsCardHeader" aria-expanded={open} onClick={() => setOpen(!open)}>
-        <span><strong className="cardTitle" style={{ display: "block" }}>{c.nameEn}</strong><span className="cmsFieldHelp">{c.sections.length} guide section{c.sections.length === 1 ? "" : "s"}</span></span>
-        <span className="cmsHeaderBadges">{ed.dirty && <span className="cmsUnsavedBadge">Unsaved</span>}<span className="cardPill">{d.isActive ? "Available" : "Unavailable"}</span><span className="cardPill">{open ? "Close" : "Edit"}</span></span>
+    <div className={`contentCard p4bCountryEditor ${open ? "p4bAccOpen" : ""}`}>
+      <button type="button" className="p4bAccHeader" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <span className="p4bAccText"><strong className="p4bAccTitle">{c.nameEn}</strong><span className="p4bAccHelp">{c.sections.length} guide section{c.sections.length === 1 ? "" : "s"}</span></span>
+        <span className="cmsHeaderBadges">{ed.dirty && <span className="cmsUnsavedBadge">Unsaved</span>}{shown(d.isActive, "Available", "Unavailable")}<span className="uiVisuallyHidden">{open ? "Close" : "Edit"}</span><svg className="p4bChevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg></span>
       </button>
       {open && (
-        <div className="cmsForm">
+        <div className="cmsForm p4bCountryForm">
           <section className="cmsGroup" id="country-details">
             <h4 className="cmsGroupTitle">Country details</h4>
             <div className="cmsFields cmsRow">
@@ -444,7 +458,7 @@ function ListRowEditor({ list, r, showSymbol, columns }: { list: string; r: List
   return (
     <>
       <tr className={ed.dirty ? "cmsRowDirty" : ""}>
-        <td style={{ minWidth: 120 }}><strong>{r.code ?? r.country ?? ""}</strong>{r.country && r.code && <div className="subRefId">{r.country}</div>}{r.country && !r.code && <div className="subRefId">City</div>}</td>
+        <td style={{ minWidth: 140 }}><div className="appsCell"><span className="uiCellPrimary">{r.country && !r.code ? r.country : r.code ? codeLabel(r.code) : ""}</span>{r.country && r.code && <span className="uiCellSecondary">{r.country}</span>}</div></td>
         <td><input className={`cmsInput ${bad("nameEn")}`} aria-label={`English name for ${r.nameEn}`} value={d.nameEn} onChange={(e) => ed.setDraft({ ...d, nameEn: e.target.value })} /></td>
         <td><input className={`cmsInput ${bad("nameAr")}`} dir="rtl" aria-label={`Arabic name for ${r.nameEn}`} value={d.nameAr} onChange={(e) => ed.setDraft({ ...d, nameAr: e.target.value })} /></td>
         {showSymbol && <td><input className={`cmsInput ${bad("symbol")}`} style={{ width: 70 }} aria-label={`Symbol for ${r.nameEn}`} value={d.symbol} onChange={(e) => ed.setDraft({ ...d, symbol: e.target.value })} /></td>}
@@ -453,7 +467,7 @@ function ListRowEditor({ list, r, showSymbol, columns }: { list: string; r: List
         <td>
           <div style={{ display: "flex", flexDirection: "column", gap: 4, alignItems: "flex-start" }}>
             {ed.dirty && <span className="cmsUnsavedBadge">Unsaved</span>}
-            <button type="button" className="btnReviewAction" disabled={!ed.dirty || ed.saving} onClick={ed.submit}>{ed.saving ? "Saving..." : "Save"}</button>
+            <Button compact variant={ed.dirty ? "primary" : "secondary"} disabled={!ed.dirty} loading={ed.saving} onClick={ed.submit}>{ed.saving ? "Saving..." : "Save"}</Button>
             {ed.dirty && <button type="button" className="cmsLinkBtn" onClick={ed.discard}>Discard</button>}
           </div>
         </td>
@@ -472,16 +486,15 @@ export function ListSection({ list, title, help, rows, countries, onCreated }: {
   const columns = 6 + (isCur ? 1 : 0);
   const e = (n: string) => (add.error?.field === n ? add.error.message : null);
   return (
-    <div className="contentCard">
-      <div className="cardHeader"><div><h2 className="cardTitle">{title} ({rows.length})</h2><span className="cmsFieldHelp">{help}</span></div></div>
-      <div className="tableResponsiveWrap">
-        <table className="queueTable">
+    <Card title={<>{title} <span className="p4bTitleCount">{rows.length}</span></>} subtitle={help} flush className="p4bListCard">
+      <div className="uiTableWrap">
+        <table className="uiTable p4bEditTable">
           <thead><tr><th>{needsCode ? "Reference" : list === "cities" ? "Country" : "Name"}</th><th>English name</th><th>Arabic name</th>{isCur && <th>Symbol</th>}<th>Position</th><th>On the website</th><th>Save</th></tr></thead>
           <tbody>{rows.map((r) => <ListRowEditor key={r.id} list={list} r={r} showSymbol={isCur} columns={columns} />)}</tbody>
         </table>
       </div>
-      <div className="cmsRepeatCard cmsAddCard" style={{ marginTop: 14 }}>
-        <div className="cmsRepeatHeader"><strong>Add a new entry</strong></div>
+      <div className="p4bAddRow">
+        <div className="p4bAddRowTitle">Add a new entry</div>
         <div className="cmsFields cmsRow">
           {list === "cities" && <Field label="Country"><select className="cmsInput" value={add.v.countryId} onChange={(ev) => add.setV({ ...add.v, countryId: ev.target.value })}>{countries?.map((c) => <option key={c.id} value={c.id}>{c.nameEn}</option>)}</select></Field>}
           {needsCode && <Field label="Reference" help={isCur ? "3 letters, e.g. SAR" : "Capital letters, e.g. PART_TIME"} error={e("code")}><input className="cmsInput" value={add.v.code} onChange={(ev) => add.setV({ ...add.v, code: ev.target.value })} /></Field>}
@@ -490,20 +503,18 @@ export function ListSection({ list, title, help, rows, countries, onCreated }: {
           {isCur && <Field label="Symbol" error={e("symbol")}><input className="cmsInput" value={add.v.symbol} onChange={(ev) => add.setV({ ...add.v, symbol: ev.target.value })} /></Field>}
         </div>
         {add.error && !["code", "nameEn", "nameAr", "symbol"].includes(add.error.field ?? "") && <div className="cmsSaveError" role="alert">{add.error.message}</div>}
-        <div><button type="button" className="btnReviewAction" disabled={add.saving} onClick={add.submit}>{add.saving ? "Adding..." : "Add entry"}</button></div>
+        <div><Button loading={add.saving} onClick={add.submit}>{add.saving ? "Adding..." : "Add entry"}</Button></div>
       </div>
-    </div>
+    </Card>
   );
 }
 
 function SpecialtiesMoved() {
   const { navigate } = useRouter();
   return (
-    <section className="contentCard">
-      <h3 className="cardTitle">Specialties are managed by Healthcare Type</h3>
-      <p className="hcMuted">Each Healthcare Type has its own specialties. Add, edit, reassign or deactivate them on the Specialties page.</p>
-      <button type="button" className="confirmApproveBtn" onClick={() => navigate("/specialties")}>Open Specialties</button>
-    </section>
+    <Card title="Specialties are managed by Healthcare Type" subtitle="Each Healthcare Type has its own specialties. Add, edit, reassign or deactivate them on the Specialties page.">
+      <Button variant="primary" onClick={() => navigate("/specialties")}>Open Specialties</Button>
+    </Card>
   );
 }
 
@@ -513,13 +524,13 @@ function ListsTab({ which }: { which: "cities" | "specialties" | "options" }) {
   const [error, setError] = useState<string | null>(null);
   const load = () => getContentLists().then(setLists).catch((e) => setError(e.message));
   useEffect(() => { load(); getCountryContent().then((c) => setCountries(c.map((x) => ({ id: x.id, nameEn: x.nameEn })))).catch(() => undefined); }, []);
-  if (error) return <div className="actionErrorBanner" role="alert">{error}</div>;
+  if (error) return <LoadError message={error} />;
   if (!lists) return <Loading text="Loading lists..." />;
   if (which === "cities") return <ListSection list="cities" title="Cities" help="Cities offered in job and registration forms." rows={lists.cities} countries={countries} onCreated={load} />;
   if (which === "specialties") return <SpecialtiesMoved />;
   return (
     <>
-      <div className="noticeBanner pendingBanner">“Notice period” and “How did you hear about us” choices are not editable here yet: they are waiting for values approved by the client.</div>
+      <p className="p4bHint">“Notice period” and “How did you hear about us” choices are not editable here yet: they are waiting for values approved by the client.</p>
       <ListSection list="employment-types" title="Employment types" help="For example Permanent or Contract." rows={lists["employment-types"]} onCreated={load} />
       <ListSection list="salary-periods" title="Salary periods" help="For example per month or per year." rows={lists["salary-periods"]} onCreated={load} />
       <ListSection list="currencies" title="Currencies" help="Currencies offered for salaries." rows={lists.currencies} onCreated={load} />
@@ -539,11 +550,11 @@ function ContentInner() {
     navigate(`/reference-data?tab=${k}`);
   };
   return (
-    <div className="reviewQueuePage">
-      <div className="pageHeaderSection"><div><h1 className="pageHeaderTitle">Site content &amp; lists</h1><p className="pageHeaderSubtitle">Edit the wording and choices visitors see on the website. Nothing is ever deleted: you can hide content or stop offering a choice and turn it back on later. Every change is saved to the activity history.</p></div></div>
-      <div className="queueFiltersCard"><div className="filterTabsRow" role="tablist">
-        {TABS.map(([k, l]) => <button key={k} type="button" role="tab" aria-selected={tab === k} className={`filterTabBtn ${tab === k ? "filterTabActive" : ""}`} onClick={() => go(k)}><span>{l}</span></button>)}
-      </div></div>
+    <div className="appsPage p4bPage">
+      <PageHeader title="Site content & lists" subtitle="Edit the wording and choices visitors see on the website. Nothing is ever deleted: you can hide content or stop offering a choice and turn it back on later. Every change is saved to the activity history." />
+      <div className="p4bTabsBar">
+        <Tabs ariaLabel="Content section" active={tab} onChange={go} items={TABS.map(([k, l]) => ({ id: k, label: l }))} />
+      </div>
       {tab === "blocks" && <BlocksTab />}
       {tab === "faqs" && <FaqsTab />}
       {tab === "cities" && <ListsTab which="cities" />}

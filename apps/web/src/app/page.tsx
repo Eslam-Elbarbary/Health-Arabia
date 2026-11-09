@@ -2,12 +2,12 @@ import {
   CvBanner,
   DestinationTicker,
   Hero,
-  LatestJobs,
   Partners,
   PartnerWithUs,
   Stats,
   TeamCta,
 } from "@/components/home/HomeSections";
+import { HomeShowcase } from "@/components/home/HomeShowcase";
 import type { Metadata } from "next";
 import { pageMetadata } from "@/lib/seo";
 import { Testimonials } from "@/components/home/Testimonials";
@@ -47,12 +47,17 @@ export default async function HomePage() {
     <>
       {content.header ? <SiteHeader content={content.header} activeHref="/" /> : null}
       <main>
-        {heroSection ? <Hero section={heroSection} options={content.searchOptions} /> : null}
+        {heroSection ? <Hero section={heroSection} options={content.searchOptions} slides={content.heroSlides} /> : null}
+        {latestJobsSection ? (
+          <HomeShowcase
+            pros={content.readyToWork}
+            jobs={content.latestJobs}
+            jobLabels={latestJobsSection.data}
+            jobsTitle={latestJobsSection.title}
+          />
+        ) : null}
         {statsSection ? <Stats section={statsSection} /> : null}
         <DestinationTicker countries={content.searchOptions.countries} />
-        {latestJobsSection ? (
-          <LatestJobs section={latestJobsSection} jobs={content.latestJobs} />
-        ) : null}
         {cvBannerSection ? <CvBanner section={cvBannerSection} /> : null}
         {partnersSection ? <Partners section={partnersSection} /> : null}
         {testimonialsSection && content.testimonials.length > 0 ? (

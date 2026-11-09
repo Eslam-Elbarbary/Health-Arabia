@@ -3,10 +3,9 @@ import type { SeoSettings, SeoValues, SiteGeneral } from "../types";
 import { getSeoSettings, getSiteGeneral, saveSeoSettings, saveSiteGeneral } from "../api";
 import { useRouter } from "../router";
 import { ContentProvider, Field, SaveBar, Toggle, WEB_URL, useContentCtx, useEditor } from "../components/contentUi";
+import { Card, ErrorState, LoadingState, PageHeader, Tabs } from "../components/ui";
 
-const Loading = ({ text }: { text: string }) => (
-  <div className="tableLoadingState"><div className="tableSpinner" /><p>{text}</p></div>
-);
+const Loading = ({ text }: { text: string }) => <Card><LoadingState text={text} /></Card>;
 
 // Which server field each form field reports errors under
 const SERVER_FIELD: Record<string, string> = {
@@ -43,8 +42,8 @@ function GeneralForm({ initial }: { initial: SiteGeneral }) {
   const input = (k: keyof GeneralDraft, props: Record<string, unknown> = {}) => <input className="cmsInput" value={d[k]} onChange={set(k)} {...props} />;
 
   return (
-    <div className="contentCard">
-      <div className="cmsForm">
+    <div className="p4bForm">
+      <div className="p4bFormGrid">
         <section className="cmsGroup">
           <h4 className="cmsGroupTitle">Brand</h4>
           <Field label="Brand name *" help="Used in the website’s logo description and browser tab." error={err("brandName")}>{input("brandName")}</Field>
@@ -53,9 +52,9 @@ function GeneralForm({ initial }: { initial: SiteGeneral }) {
             <Field label="Favicon (browser tab icon)" help="Optional. Same kind of address as the logo. Leave empty to keep the browser’s default icon." error={err("faviconUrl")}>{input("faviconUrl")}</Field>
           </div>
           {d.logoUrl && (
-            <div className="cmsFieldHelp" style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
-              <span>Logo preview:</span>
-              <img src={previewSrc(d.logoUrl)} alt="" style={{ maxHeight: 40, maxWidth: 220, background: "#f1f5f9", padding: 6, borderRadius: 8 }} onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = "none"; }} />
+            <div className="p4bLogoPreview">
+              <span className="cmsFieldHelp">Logo preview</span>
+              <img src={previewSrc(d.logoUrl)} alt="" onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = "none"; }} />
             </div>
           )}
         </section>
@@ -88,10 +87,10 @@ function GeneralForm({ initial }: { initial: SiteGeneral }) {
           </Field>
           <Field label="Copyright holder" help="Shown after “Copyright © 2026”." error={err("copyrightCompany")}>{input("copyrightCompany")}</Field>
         </section>
+      </div>
 
         <SaveBar dirty={ed.dirty} saving={ed.saving} error={ed.error} onSave={ed.submit} onDiscard={ed.discard} saveLabel="Save settings"
           fieldNames={["brandName", "logoUrl", "faviconUrl", "tagline", "copyrightCompany", ...Object.values(SERVER_FIELD)]} />
-      </div>
     </div>
   );
 }
@@ -124,17 +123,17 @@ function SeoForm({ scope, label, saved, builtIn, onSaved }: { scope: string; lab
   const err = (n: string) => (ed.error?.field === n ? ed.error.message : null);
   const set = (k: keyof SeoDraft) => (e: { target: { value: string } }) => ed.setDraft({ ...d, [k]: e.target.value });
   const count = (value: string, recommended: number) => (
-    <span className="cmsFieldHelp" style={value.length > recommended ? { color: "#b45309" } : undefined}>{value.length} characters · about {recommended} or fewer works best in search results</span>
+    <span className={`cmsFieldHelp p4bCount ${value.length > recommended ? "p4bCountOver" : ""}`}>{value.length} characters · about {recommended} or fewer works best in search results</span>
   );
 
   return (
-    <div className="contentCard">
-      <div className="cmsForm">
-        <p className="cmsFieldHelp">
-          {isDefault
-            ? "Used by every page that has no value of its own. Leave a field empty to use the website’s built-in wording."
-            : "Anything you leave empty keeps what the page uses today, then the site defaults."}
-        </p>
+    <div className="p4bForm">
+      <p className="p4bHint">
+        {isDefault
+          ? "Used by every page that has no value of its own. Leave a field empty to use the website’s built-in wording."
+          : "Anything you leave empty keeps what the page uses today, then the site defaults."}
+      </p>
+      <div className="p4bFormGrid">
         <section className="cmsGroup">
           <h4 className="cmsGroupTitle">Search results</h4>
           <Field label="Page title" help={builtIn ? `Currently: ${builtIn.title}` : "Shown as the title in search results and the browser tab."} error={err("title")}>
@@ -158,9 +157,9 @@ function SeoForm({ scope, label, saved, builtIn, onSaved }: { scope: string; lab
           <Field label="Sharing description" help="Leave empty to use the search description." error={err("ogDescription")}><textarea className="cmsInput cmsTextarea" rows={2} value={d.ogDescription} onChange={set("ogDescription")} /></Field>
           <Field label="Sharing image" help="A full https:// address of the picture shown in the shared link." error={err("ogImage")}><input className="cmsInput" value={d.ogImage} onChange={set("ogImage")} placeholder="https://" /></Field>
         </section>
-        <SaveBar dirty={ed.dirty} saving={ed.saving} error={ed.error} onSave={ed.submit} onDiscard={ed.discard} saveLabel="Save search settings"
-          fieldNames={["title", "description", "ogTitle", "ogDescription", "ogImage", "canonicalUrl", "noindex"]} />
       </div>
+      <SaveBar dirty={ed.dirty} saving={ed.saving} error={ed.error} onSave={ed.submit} onDiscard={ed.discard} saveLabel="Save search settings"
+        fieldNames={["title", "description", "ogTitle", "ogDescription", "ogImage", "canonicalUrl", "noindex"]} />
     </div>
   );
 }
@@ -178,20 +177,20 @@ function SeoTab() {
     if (hasUnsaved() && !(await confirm({ title: "Leave without saving?", message: "You have unsaved changes. They will be lost if you switch now.", confirmLabel: "Leave without saving", danger: true }))) return;
     setScope(k);
   };
-  if (error) return <div className="actionErrorBanner" role="alert">{error}</div>;
+  if (error) return <Card><ErrorState message={error} onRetry={() => { setError(null); load(); }} /></Card>;
   if (!data) return <Loading text="Loading search settings..." />;
   const label = SEO_SCOPES.find(([k]) => k === scope)?.[1] ?? scope;
 
   return (
     <>
-      <div className="queueFiltersCard">
-        <div className="filterTabsRow" role="tablist" aria-label="Page">
-          {SEO_SCOPES.map(([k, l]) => (
-            <button key={k} type="button" role="tab" aria-selected={scope === k} className={`filterTabBtn ${scope === k ? "filterTabActive" : ""}`} onClick={() => choose(k)}>
-              <span>{l}</span>{Object.keys(data.seo[k] ?? {}).length > 0 && <span className="tabCounterPill" title="Has saved settings">✓</span>}
-            </button>
-          ))}
-        </div>
+      <div className="p4bSubTabs">
+        <span className="p4bFilterLabel">Page</span>
+        <Tabs
+          ariaLabel="Page"
+          active={scope}
+          onChange={choose}
+          items={SEO_SCOPES.map(([k, l]) => ({ id: k, label: Object.keys(data.seo[k] ?? {}).length > 0 ? <>{l}<span className="p4bSavedDot" title="Has saved settings" aria-label="has saved settings" /></> : l }))}
+        />
       </div>
       <SeoForm key={scope} scope={scope} label={label} saved={data.seo[scope]} builtIn={data.builtIn[scope]} onSaved={load} />
     </>
@@ -214,14 +213,12 @@ function SettingsInner() {
   };
 
   return (
-    <div className="reviewQueuePage">
-      <div className="pageHeaderSection"><div><h1 className="pageHeaderTitle">Site settings &amp; SEO</h1><p className="pageHeaderSubtitle">Brand, contact details and social links shown across the website, and how each page appears in search results and shared links. The website keeps its current values until you save a change.</p></div></div>
-      <div className="queueFiltersCard"><div className="filterTabsRow" role="tablist">
-        {([["general", "General"], ["seo", "Search & sharing (SEO)"]] as const).map(([k, l]) => (
-          <button key={k} type="button" role="tab" aria-selected={tab === k} className={`filterTabBtn ${tab === k ? "filterTabActive" : ""}`} onClick={() => go(k)}><span>{l}</span></button>
-        ))}
-      </div></div>
-      {tab === "general" && (error ? <div className="actionErrorBanner" role="alert">{error}</div> : !general ? <Loading text="Loading settings..." /> : <GeneralForm initial={general} />)}
+    <div className="appsPage p4bPage">
+      <PageHeader title="Site settings & SEO" subtitle="Brand, contact details and social links shown across the website, and how each page appears in search results and shared links. The website keeps its current values until you save a change." />
+      <div className="p4bTabsBar">
+        <Tabs ariaLabel="Settings section" active={tab} onChange={go} items={[{ id: "general", label: "General" }, { id: "seo", label: "Search & sharing (SEO)" }]} />
+      </div>
+      {tab === "general" && (error ? <Card><ErrorState message={error} /></Card> : !general ? <Loading text="Loading settings..." /> : <GeneralForm initial={general} />)}
       {tab === "seo" && <SeoTab />}
     </div>
   );

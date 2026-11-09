@@ -1,4 +1,5 @@
 // Shared display helpers for the Admin dashboard: dates and human-readable status wording.
+import { statusLabel } from "../status";
 
 export const EMPTY = "—";
 
@@ -22,7 +23,8 @@ export function formatDateTime(value: string | number | Date | null | undefined,
 
 export const orDash = (value: string | number | null | undefined) => (value === null || value === undefined || value === "" ? EMPTY : String(value));
 
-export const humanize = (value: string) => value.toLowerCase().replace(/_/g, " ").replace(/^\w/, (c) => c.toUpperCase());
+/** Human label for any status/enum code (delegates to status.ts so wording is shared). */
+export const humanize = (value: string) => statusLabel(value);
 
 export type Tone = "success" | "warning" | "danger" | "info" | "neutral";
 export interface Labeled { label: string; tone: Tone }

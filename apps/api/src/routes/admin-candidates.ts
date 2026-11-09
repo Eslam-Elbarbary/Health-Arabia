@@ -119,6 +119,7 @@ adminJobCandidatesRouter.get("/candidates", async (req: Request, res: Response) 
       moreCandidatesRequestedAt: job.moreCandidatesRequestedAt,
       items: rows.map((c) => ({
         id: c.id,
+        applicationId: c.applicationId,
         candidateCode: c.candidateCode,
         source: c.source,
         status: c.status,
@@ -158,75 +159,106 @@ adminJobCandidatesRouter.get("/candidate-suggestions", async (req: Request, res:
 });
 
 // ---------------------------------------------------------------------------
-// POST /api/admin/jobs/:jobId/candidates/recommend   body: { doctorIds: string[] }
-// All or nothing: the job must be PUBLISHED; every professional APPROVED, available, with known years of
+// Recommending (shared by /candidates/recommend and /candidates/recommend-list).
+// Rules: the job must be PUBLISHED; every professional APPROVED, available, with known years of
 // experience, and not yet a candidate. Rows are created directly in FORWARDED with source RECOMMENDED.
 // The anonymous title falls back to the profile's specialty name (never the job title, which would hint at the source).
 // ---------------------------------------------------------------------------
-adminJobCandidatesRouter.post("/candidates/recommend", async (req: Request, res: Response) => {
-  try {
-    const adminUser = (req as any).adminUser;
-    const jobId = String(req.params.jobId);
-    const doctorIds = idList(req.body?.doctorIds, "doctorIds");
+export type RecommendEligibility = "ELIGIBLE" | "ALREADY_CANDIDATE" | "NOT_APPROVED" | "NOT_AVAILABLE" | "NO_EXPERIENCE";
 
-    const job = await prisma.job.findUnique({
-      where: { id: jobId },
-      select: { id: true, title: true, status: true, facilityId: true, specialtyId: true, facility: { select: { userId: true } } },
-    });
-    if (!job) throw httpError(404, "NOT_FOUND", "Job not found.");
-    if (job.status !== "PUBLISHED") throw httpError(409, "NOT_ELIGIBLE", "Professionals can be recommended only for published jobs.");
+const recommendProfileSelect = {
+  id: true,
+  userId: true,
+  fullName: true,
+  jobTitle: true,
+  primarySpecialtyId: true,
+  primarySpecialty: { select: { nameEn: true } },
+  yearsOfExperience: true,
+  isAvailable: true,
+  user: { select: { status: true } },
+} as const;
+type RecommendProfile = Prisma.DoctorProfileGetPayload<{ select: typeof recommendProfileSelect }>;
+type RecommendJob = { id: string; title: string; status: string; facilityId: string; specialtyId: string; facility: { userId: string } };
 
-    const profiles = await prisma.doctorProfile.findMany({
-      where: { id: { in: doctorIds } },
-      select: {
-        id: true,
-        jobTitle: true,
-        primarySpecialtyId: true,
-        primarySpecialty: { select: { nameEn: true } },
-        yearsOfExperience: true,
-        isAvailable: true,
-        user: { select: { status: true } },
-      },
-    });
-    const eligible = profiles.filter((p) => p.isAvailable && p.user.status === "APPROVED" && p.yearsOfExperience !== null);
-    if (eligible.length !== doctorIds.length) {
-      throw httpError(409, "NOT_ELIGIBLE", "Only approved, available professionals with known years of experience can be recommended.");
+/** Loads the job a recommendation targets: 404 when missing, 409 NOT_ELIGIBLE unless published. */
+async function loadRecommendJob(jobId: string): Promise<RecommendJob> {
+  const job = await prisma.job.findUnique({
+    where: { id: jobId },
+    select: { id: true, title: true, status: true, facilityId: true, specialtyId: true, facility: { select: { userId: true } } },
+  });
+  if (!job) throw httpError(404, "NOT_FOUND", "Job not found.");
+  if (job.status !== "PUBLISHED") throw httpError(409, "NOT_ELIGIBLE", "Professionals can be recommended only for published jobs.");
+  return job;
+}
+
+function recommendEligibility(p: RecommendProfile, existing: Set<string>): RecommendEligibility {
+  if (existing.has(p.id)) return "ALREADY_CANDIDATE";
+  if (p.user.status !== "APPROVED") return "NOT_APPROVED";
+  if (!p.isAvailable) return "NOT_AVAILABLE";
+  if (p.yearsOfExperience === null) return "NO_EXPERIENCE";
+  return "ELIGIBLE";
+}
+
+async function existingCandidateIds(jobId: string, doctorIds: string[]): Promise<Set<string>> {
+  const rows = await prisma.jobCandidate.findMany({ where: { jobId, doctorId: { in: doctorIds } }, select: { doctorId: true } });
+  return new Set(rows.map((r) => r.doctorId));
+}
+
+/**
+ * Creates RECOMMENDED candidates for already-eligible profiles in one transaction (lock, audit, one notification).
+ * `onExisting`: "fail" -> 409 ALREADY_CANDIDATE if any is already a candidate (all or nothing);
+ *               "skip" -> those are left out and returned in `alreadyCandidate`.
+ */
+async function recommendProfessionals(
+  adminId: string,
+  job: RecommendJob,
+  eligible: RecommendProfile[],
+  onExisting: "fail" | "skip",
+): Promise<{ created: number; alreadyCandidate: string[] }> {
+  if (eligible.length === 0) return { created: 0, alreadyCandidate: [] };
+  const jobId = job.id;
+  const doctorIds = eligible.map((p) => p.id);
+  const jobSpecialty = eligible.some((p) => !p.primarySpecialtyId)
+    ? await prisma.specialty.findUnique({ where: { id: job.specialtyId }, select: { nameEn: true } })
+    : null;
+
+  const now = new Date();
+  return withCandidateCodeRetry(() => prisma.$transaction(async (tx) => {
+    if (!(await lockPublishedJob(tx, jobId))) throw httpError(409, "NOT_ELIGIBLE", "Professionals can be recommended only for published jobs.");
+    const existing = new Set(
+      (await tx.jobCandidate.findMany({ where: { jobId, doctorId: { in: doctorIds } }, select: { doctorId: true } })).map((c) => c.doctorId),
+    );
+    if (existing.size > 0 && onExisting === "fail") {
+      throw httpError(409, "ALREADY_CANDIDATE", "One or more professionals are already candidates on this job.");
     }
-    const jobSpecialty = eligible.some((p) => !p.primarySpecialtyId)
-      ? await prisma.specialty.findUnique({ where: { id: job.specialtyId }, select: { nameEn: true } })
-      : null;
 
-    const now = new Date();
-    const created = await withCandidateCodeRetry(() => prisma.$transaction(async (tx) => {
-      if (!(await lockPublishedJob(tx, jobId))) throw httpError(409, "NOT_ELIGIBLE", "Professionals can be recommended only for published jobs.");
-      const existing = await tx.jobCandidate.count({ where: { jobId, doctorId: { in: doctorIds } } });
-      if (existing > 0) throw httpError(409, "ALREADY_CANDIDATE", "One or more professionals are already candidates on this job.");
+    const rows = [];
+    for (const p of eligible) {
+      if (existing.has(p.id)) continue;
+      const c = await tx.jobCandidate.create({
+        data: {
+          jobId,
+          facilityId: job.facilityId,
+          doctorId: p.id,
+          source: "RECOMMENDED",
+          status: "FORWARDED",
+          candidateCode: generateCandidateCode(),
+          anonymousJobTitle: p.jobTitle?.trim() || p.primarySpecialty?.nameEn || jobSpecialty?.nameEn || "Healthcare professional",
+          anonymousSpecialtyId: p.primarySpecialtyId ?? job.specialtyId,
+          anonymousYearsOfExperience: p.yearsOfExperience ?? 0,
+          recommendedById: adminId,
+          forwardedAt: now,
+          forwardedById: adminId,
+        },
+        select: { id: true, doctorId: true },
+      });
+      rows.push(c);
+    }
 
-      const rows = [];
-      for (const p of eligible) {
-        const c = await tx.jobCandidate.create({
-          data: {
-            jobId,
-            facilityId: job.facilityId,
-            doctorId: p.id,
-            source: "RECOMMENDED",
-            status: "FORWARDED",
-            candidateCode: generateCandidateCode(),
-            anonymousJobTitle: p.jobTitle?.trim() || p.primarySpecialty?.nameEn || jobSpecialty?.nameEn || "Healthcare professional",
-            anonymousSpecialtyId: p.primarySpecialtyId ?? job.specialtyId,
-            anonymousYearsOfExperience: p.yearsOfExperience ?? 0,
-            recommendedById: adminUser.id,
-            forwardedAt: now,
-            forwardedById: adminUser.id,
-          },
-          select: { id: true, doctorId: true },
-        });
-        rows.push(c);
-      }
-
+    if (rows.length > 0) {
       await tx.auditLog.createMany({
         data: rows.map((c) => ({
-          actorId: adminUser.id,
+          actorId: adminId,
           action: "CANDIDATE_RECOMMENDED",
           entityType: "JobCandidate",
           entityId: c.id,
@@ -234,10 +266,154 @@ adminJobCandidatesRouter.post("/candidates/recommend", async (req: Request, res:
         })),
       });
       await notifyFacilities(tx, rows.map(() => ({ facilityUserId: job.facility.userId, jobId, jobTitle: job.title })));
-      return rows.length;
-    }));
+    }
+    return { created: rows.length, alreadyCandidate: [...existing] };
+  }));
+}
 
+// ---------------------------------------------------------------------------
+// POST /api/admin/jobs/:jobId/candidates/recommend   body: { doctorIds: string[] }
+// All or nothing (see the rules above).
+// ---------------------------------------------------------------------------
+adminJobCandidatesRouter.post("/candidates/recommend", async (req: Request, res: Response) => {
+  try {
+    const adminUser = (req as any).adminUser;
+    const doctorIds = idList(req.body?.doctorIds, "doctorIds");
+    const job = await loadRecommendJob(String(req.params.jobId));
+
+    const profiles = await prisma.doctorProfile.findMany({ where: { id: { in: doctorIds } }, select: recommendProfileSelect });
+    const eligible = profiles.filter((p) => recommendEligibility(p, new Set()) === "ELIGIBLE");
+    if (eligible.length !== doctorIds.length) {
+      throw httpError(409, "NOT_ELIGIBLE", "Only approved, available professionals with known years of experience can be recommended.");
+    }
+    const { created } = await recommendProfessionals(adminUser.id, job, eligible, "fail");
     res.json({ status: "success", created });
+  } catch (error) {
+    sendError(res, error, "Failed to recommend professionals.");
+  }
+});
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const LIST_MAX = 200;
+
+type RecommendSkip = { doctorId: string; name: string | null; reason: RecommendEligibility | "NOT_IN_LIST" | "NOT_FOUND" };
+
+/**
+ * Skip mode shared by recommend-list and recommend-to-job: ineligible profiles are pushed onto `skipped`
+ * with their reason; the eligible ones go through recommendProfessionals(..., "skip").
+ */
+async function recommendSkipping(adminId: string, job: RecommendJob, profiles: RecommendProfile[], skipped: RecommendSkip[]): Promise<{ created: number }> {
+  const existing = await existingCandidateIds(job.id, profiles.map((p) => p.id));
+  const eligible: RecommendProfile[] = [];
+  for (const p of profiles) {
+    const reason = recommendEligibility(p, existing);
+    if (reason === "ELIGIBLE") eligible.push(p);
+    else skipped.push({ doctorId: p.id, name: p.fullName, reason });
+  }
+  if (eligible.length > LIST_MAX) throw httpError(400, "INVALID_INPUT", `At most ${LIST_MAX} professionals per request. Select fewer.`);
+  const { created, alreadyCandidate } = await recommendProfessionals(adminId, job, eligible, "skip");
+  for (const id of alreadyCandidate) {
+    const p = eligible.find((e) => e.id === id);
+    skipped.push({ doctorId: id, name: p?.fullName ?? null, reason: "ALREADY_CANDIDATE" });
+  }
+  return { created };
+}
+
+async function loadListMembers(listId: unknown) {
+  if (typeof listId !== "string" || !UUID_RE.test(listId)) throw httpError(400, "INVALID_INPUT", "listId must be a list id.");
+  const list = await prisma.healthcareList.findUnique({ where: { id: listId }, select: { id: true, name: true } });
+  if (!list) throw httpError(404, "NOT_FOUND", "List not found.");
+  const members = await prisma.healthcareListMember.findMany({
+    where: { listId },
+    select: { doctor: { select: recommendProfileSelect } },
+  });
+  const profiles = members.map((m) => m.doctor).sort((a, b) => a.fullName.localeCompare(b.fullName));
+  return { list, profiles };
+}
+
+// ---------------------------------------------------------------------------
+// GET /api/admin/jobs/:jobId/candidates/list-preview?listId=
+// Members of a Healthcare list with their eligibility for this job.
+// ---------------------------------------------------------------------------
+adminJobCandidatesRouter.get("/candidates/list-preview", async (req: Request, res: Response) => {
+  try {
+    const jobId = String(req.params.jobId);
+    const job = await prisma.job.findUnique({ where: { id: jobId }, select: { id: true, status: true } });
+    if (!job) throw httpError(404, "NOT_FOUND", "Job not found.");
+    const { list, profiles } = await loadListMembers(req.query.listId);
+    const existing = await existingCandidateIds(jobId, profiles.map((p) => p.id));
+    const items = profiles.map((p) => ({
+      doctorId: p.id,
+      name: p.fullName,
+      specialty: p.primarySpecialty?.nameEn ?? null,
+      jobTitle: p.jobTitle,
+      yearsOfExperience: p.yearsOfExperience,
+      eligibility: recommendEligibility(p, existing),
+    }));
+    await recordAdminIdentityRead({
+      actorId: (req as any).adminUser.id,
+      entityType: "User",
+      entityIds: profiles.map((p) => p.userId),
+      context: "GET /api/admin/jobs/:jobId/candidates/list-preview",
+    });
+    res.json({
+      status: "success",
+      list: { id: list.id, name: list.name, memberCount: items.length },
+      jobOpen: job.status === "PUBLISHED",
+      eligibleCount: items.filter((i) => i.eligibility === "ELIGIBLE").length,
+      items,
+    });
+  } catch (error) {
+    sendError(res, error, "Failed to load the list.");
+  }
+});
+
+// ---------------------------------------------------------------------------
+// POST /api/admin/jobs/:jobId/candidates/recommend-list   body: { listId, doctorIds? }
+// Recommends every eligible member of the list (or of the given subset); ineligible ones are skipped, not fatal.
+// -> { created, skipped: [{ doctorId, name, reason }] }  reason: RecommendEligibility | "NOT_IN_LIST"
+// ---------------------------------------------------------------------------
+adminJobCandidatesRouter.post("/candidates/recommend-list", async (req: Request, res: Response) => {
+  try {
+    const adminUser = (req as any).adminUser;
+    const subset = req.body?.doctorIds === undefined ? null : idList(req.body.doctorIds, "doctorIds");
+    const job = await loadRecommendJob(String(req.params.jobId));
+    const { profiles: members } = await loadListMembers(req.body?.listId);
+
+    const skipped: RecommendSkip[] = [];
+    let profiles = members;
+    if (subset) {
+      const memberIds = new Set(members.map((m) => m.id));
+      for (const id of subset) if (!memberIds.has(id)) skipped.push({ doctorId: id, name: null, reason: "NOT_IN_LIST" });
+      const wanted = new Set(subset);
+      profiles = members.filter((m) => wanted.has(m.id));
+    }
+
+    const { created } = await recommendSkipping(adminUser.id, job, profiles, skipped);
+    res.json({ status: "success", created, skipped });
+  } catch (error) {
+    sendError(res, error, "Failed to recommend professionals.");
+  }
+});
+
+// ---------------------------------------------------------------------------
+// POST /api/admin/candidates/recommend-to-job   body: { jobId, doctorIds }
+// Talent pool: recommend selected professionals to one published job. Same rules, audit and notification
+// as recommend-list (skip mode); unknown ids are skipped as NOT_FOUND.
+// -> { created, skipped: [{ doctorId, name, reason }] }
+// ---------------------------------------------------------------------------
+adminCandidatesRouter.post("/recommend-to-job", async (req: Request, res: Response) => {
+  try {
+    const adminUser = (req as any).adminUser;
+    const jobId = req.body?.jobId;
+    if (typeof jobId !== "string" || !UUID_RE.test(jobId)) throw httpError(400, "INVALID_INPUT", "jobId must be a job id.");
+    const doctorIds = idList(req.body?.doctorIds, "doctorIds");
+    const job = await loadRecommendJob(jobId);
+    const profiles = await prisma.doctorProfile.findMany({ where: { id: { in: doctorIds } }, select: recommendProfileSelect });
+    const found = new Set(profiles.map((p) => p.id));
+    const skipped: RecommendSkip[] = doctorIds.filter((id) => !found.has(id)).map((id) => ({ doctorId: id, name: null, reason: "NOT_FOUND" as const }));
+    const { created } = await recommendSkipping(adminUser.id, job, profiles, skipped);
+    res.json({ status: "success", created, skipped });
   } catch (error) {
     sendError(res, error, "Failed to recommend professionals.");
   }

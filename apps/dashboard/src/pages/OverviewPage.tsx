@@ -3,7 +3,7 @@ import type { AdminOverview, CandidateStatus, OverviewTrends } from "../types";
 import { CANDIDATE_STATUS_LABEL } from "../components/JobCandidatesTab";
 import { getAdminOverview } from "../api";
 import { useRouter } from "../router";
-import { ErrorState, LoadingState } from "../components/ui";
+import { ErrorState, LoadingState, PageHeader } from "../components/ui";
 import { formatDate } from "../lib/format";
 
 const RANGES = [7, 30, 90] as const;
@@ -81,14 +81,15 @@ export function OverviewPage() {
 
   if (error && !overview) {
     return (
-      <div className="reviewQueuePage">
+      <div className="appsPage p4bPage">
+        <PageHeader title="Platform overview" />
         <ErrorState message={error} onRetry={() => load(days)} />
       </div>
     );
   }
   if (!overview) {
     return (
-      <div className="reviewQueuePage">
+      <div className="appsPage p4bPage">
         <LoadingState text="Loading the platform overview..." />
       </div>
     );
@@ -123,19 +124,19 @@ export function OverviewPage() {
   const rangeLabel = `${formatDate(t.since)} to today`;
 
   return (
-    <div className="reviewQueuePage">
-      <div className="pageHeaderSection pageHeaderWithActions">
-        <div>
-          <h1 className="pageHeaderTitle">Platform overview</h1>
-          <p className="pageHeaderSubtitle">What needs your attention now, and how hiring is going. Every figure is counted from the platform database.</p>
-        </div>
-        <div className="ovRange" role="group" aria-label="Time range for the trends below">
-          {RANGES.map((r) => <button key={r} type="button" aria-pressed={days === r} onClick={() => setDays(r)}>Last {r} days</button>)}
-        </div>
-      </div>
+    <div className="appsPage p4bPage p4bOverview">
+      <PageHeader
+        title="Platform overview"
+        subtitle="What needs your attention now, and how hiring is going. Every figure is counted from the platform database."
+        actions={
+          <div className="ovRange" role="group" aria-label="Time range for the trends below">
+            {RANGES.map((r) => <button key={r} type="button" aria-pressed={days === r} onClick={() => setDays(r)}>Last {r} days</button>)}
+          </div>
+        }
+      />
       {error && <ErrorState message={error} onRetry={() => load(days)} />}
 
-      <section className="ovSection" style={{ marginTop: 8 }} aria-labelledby="ovAttention">
+      <section className="ovSection" aria-labelledby="ovAttention">
         <div className="ovSectionHead">
           <h2 className="ovSectionTitle" id="ovAttention">Needs your attention</h2>
           <p className="ovSectionHint">Each card opens the matching list, already filtered.</p>

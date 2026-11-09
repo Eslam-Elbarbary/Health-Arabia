@@ -352,6 +352,8 @@ model FileAsset {
   doctorDocuments      DoctorDocument[]
   contentBlocks        ContentBlock[]
   testimonials         Testimonial[]
+  heroSlideDesktops    HomeHeroSlide[]         @relation("HeroSlideDesktop")
+  heroSlideMobiles     HomeHeroSlide[]         @relation("HeroSlideMobile")
 
   @@index([ownerId])
 }
@@ -497,6 +499,7 @@ model DoctorProfile {
   about              String?
   yearsOfExperience  Int?
   currentPosition    String?
+  otherSpecialty     String?
   isAvailable        Boolean        @default(true)
   cvId               String?        @db.Uuid
   // Healthcare Type (Doctors, Nurses, ...) is separate from the medical specialty above.
@@ -1432,4 +1435,27 @@ model FacilitySubscription {
 
   @@index([facilityId, status])
   @@index([status, requestedAt])
+}
+
+// Home page hero slides managed by the Admin. Images are CONTENT_IMAGE files; removing a slide keeps its files.
+model HomeHeroSlide {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  title          String
+  body           String?
+  trustLine      String?
+  primaryLabel   String?
+  primaryHref    String?
+  secondaryLabel String?
+  secondaryHref  String?
+  desktopImageId String?  @db.Uuid
+  mobileImageId  String?  @db.Uuid
+  sortOrder      Int      @default(0)
+  isPublished    Boolean  @default(false)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  desktopImage FileAsset? @relation("HeroSlideDesktop", fields: [desktopImageId], references: [id], onDelete: SetNull)
+  mobileImage  FileAsset? @relation("HeroSlideMobile", fields: [mobileImageId], references: [id], onDelete: SetNull)
+
+  @@index([isPublished, sortOrder])
 }

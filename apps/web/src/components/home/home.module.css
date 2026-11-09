@@ -35,126 +35,44 @@
   color: var(--green-500);
 }
 
-/* Hero ("Frame 9" 1440 x 558: hero 478 + floating search bar at y 430) */
+/* Hero frame: the slider (HeroSlider.tsx, hero-slider.module.css) with the job search card overlapping its bottom */
 .heroFrame {
   position: relative;
   overflow: visible;
-  padding-bottom: 23px;
+  padding-bottom: 8px;
+  background: var(--white);
 }
 
-.hero {
-  position: relative;
-  z-index: 1;
-  height: 478px;
-  overflow: visible;
-  background:
-    linear-gradient(90deg, rgba(10, 38, 71, 0.94) 0%, rgba(10, 38, 71, 0.72) 55%, rgba(59, 81, 108, 0.6) 100%),
-    linear-gradient(135deg, var(--blue-500), var(--blue-400));
-  color: var(--white);
-}
-
-.heroBgWrap {
-  position: absolute;
-  inset: 0;
-  overflow: hidden;
-  z-index: 0;
-  pointer-events: none;
-}
-
-.heroBgImg {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  object-position: center;
-}
-
-.heroBgOverlay {
-  position: absolute;
-  inset: 0;
-  background: rgba(10, 38, 71, 0.82);
-}
-
-.heroContent {
-  position: relative;
-  z-index: 1;
-  padding-top: 70px;
-}
-
-.heroTitle {
-  max-width: 800px;
-  font-size: 52px;
-  font-weight: 400;
-  line-height: 60px;
-}
-
-.heroText {
-  max-width: 760px;
-  margin-top: 20px;
-  font-size: 22px;
-  line-height: 34px;
-}
-
-.heroActions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px;
-  margin-top: 32px;
-}
-
-.heroAction {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  height: 44px;
-  padding: 0 20px;
-  border-radius: 16px;
-  font-size: 15px;
-  font-weight: 700;
-  color: var(--white);
-}
-
-.heroAction_outline {
-  border: 1.5px solid var(--white);
-}
-
-.heroAction_primary {
-  background: var(--green-500);
-}
-
-.heroAction_link {
-  padding: 0 8px;
-}
-
+/* Job search card: same fields and GET /jobs as before; labels from Site content */
 .searchBar {
   position: relative;
   z-index: 20;
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr)) 124px;
+  grid-template-columns: repeat(3, minmax(0, 1fr)) auto;
   align-items: end;
-  gap: 16px;
-  margin-top: -48px;
-  padding: 20px;
-  border-radius: 20px;
+  gap: 18px;
+  max-width: 1200px;
+  margin-top: -64px;
+  padding: 22px 26px 24px;
+  border: 1px solid rgba(231, 233, 237, 0.9);
+  border-radius: 22px;
   background: #ffffff;
-  box-shadow: 0 8px 24px rgba(10, 38, 71, 0.08);
+  box-shadow: 0 24px 60px rgba(10, 38, 71, 0.16), 0 2px 6px rgba(10, 38, 71, 0.05);
   isolation: isolate;
 }
 
 .searchField {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 8px;
+  min-width: 0;
 }
 
 .searchLabel {
   font-size: 14px;
   font-weight: 700;
   line-height: 17px;
-  color: var(--blue-300);
+  color: var(--blue-400);
 }
 
 .selectWrap {
@@ -164,68 +82,86 @@
 
 .select {
   width: 100%;
-  height: 44px;
-  padding: 0 44px 0 12px;
-  border: 1px solid var(--blue-50);
+  height: 50px;
+  padding: 0 42px 0 16px;
+  border: 1px solid #d9dfe6;
   border-radius: 12px;
   background: var(--white);
   color: var(--blue-500);
-  font-size: 14px;
+  font-size: 16px;
+  text-overflow: ellipsis;
   appearance: none;
   cursor: pointer;
 }
 
 .selectIcon {
   position: absolute;
-  top: 12px;
-  right: 12px;
+  top: 15px;
+  right: 14px;
   pointer-events: none;
 }
 
 .searchButton {
-  height: 45px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  height: 50px;
+  padding: 0 28px;
   border: 0;
   border-radius: 12px;
   background: var(--blue-500);
   color: var(--white);
-  font-size: 14px;
+  font-size: 17px;
   font-weight: 700;
+  white-space: nowrap;
   cursor: pointer;
 }
 
-/* Stats ("Frame 8" 1440 x 255) */
+/* Stats band: icon above the number, label below, thin dividers between items (as many columns as items) */
 .stats {
-  padding: 60px 0;
+  padding: 56px 0 24px;
   background: var(--white);
 }
 
 .statsGrid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(var(--stat-count, 3), minmax(0, 1fr));
+  max-width: 1120px;
 }
 
 .statItem {
+  position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
-  min-height: 135px;
-  border-right: 1px solid var(--blue-50);
+  padding: 4px 24px;
   text-align: center;
 }
 
+.statItem:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  top: 18%;
+  right: 0;
+  width: 1px;
+  height: 70%;
+  background: linear-gradient(180deg, rgba(10, 38, 71, 0), rgba(10, 38, 71, 0.16) 30%, rgba(10, 38, 71, 0.16) 70%, rgba(10, 38, 71, 0));
+}
+
 .statValue {
-  margin-top: 16px;
-  font-size: 32px;
+  margin-top: 12px;
+  font-size: 34px;
   font-weight: 700;
-  line-height: 38px;
-  color: var(--green-500);
+  line-height: 40px;
+  color: #0e6e72;
 }
 
 .statLabel {
   margin-top: 4px;
-  font-size: 24px;
-  line-height: 29px;
-  color: var(--blue-200);
+  font-size: 19px;
+  line-height: 25px;
+  color: var(--blue-300);
 }
 
 /* Latest opportunities: an auto-scrolling carousel of job cards (three per view on desktop) */
@@ -1092,11 +1028,12 @@
 
 @media (max-width: 1240px) {
   .searchBar {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 14px;
+    padding-inline: 20px;
   }
 
   .searchButton {
-    grid-column: 1 / -1;
+    padding: 0 20px;
   }
 
   .partnerGrid {
@@ -1109,23 +1046,12 @@
 }
 
 @media (max-width: 900px) {
-  .hero {
-    height: auto;
-    padding-bottom: 96px;
+  .searchBar {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 
-  .heroContent {
-    padding-top: 48px;
-  }
-
-  .heroTitle {
-    font-size: 40px;
-    line-height: 48px;
-  }
-
-  .heroText {
-    font-size: 18px;
-    line-height: 28px;
+  .searchButton {
+    grid-column: 1 / -1;
   }
 
   .sectionTitle,
@@ -1145,18 +1071,25 @@
 }
 
 @media (max-width: 640px) {
-  .heroTitle {
-    font-size: 32px;
-    line-height: 40px;
-  }
-
-  .heroActions {
-    flex-direction: column;
-    align-items: stretch;
-  }
-
   .searchBar {
-    grid-template-columns: 1fr;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+    margin-top: -52px;
+    padding: 16px;
+    border-radius: 18px;
+  }
+
+  .select {
+    height: 46px;
+    font-size: 15px;
+  }
+
+  .selectIcon {
+    top: 13px;
+  }
+
+  .searchBar > :first-child {
+    grid-column: 1 / -1;
   }
 
   .sectionHeader {
@@ -1175,9 +1108,8 @@
     gap: 32px;
   }
 
-  .statItem {
-    min-height: 0;
-    border-right: 0;
+  .statItem:not(:last-child)::after {
+    display: none;
   }
 
   .statLabel {
@@ -1240,30 +1172,11 @@
 /* by the global prefers-reduced-motion rule in app/globals.css.     */
 /* ---------------------------------------------------------------- */
 
-/* Hero: background settles in, copy rises in sequence after the preloader (--enter-delay) */
-.heroBgImg {
-  animation: settle-in 1.8s var(--ease-out) var(--enter-delay) both;
-}
-
-.heroTitle,
-.heroText,
-.heroActions {
-  animation: rise-in 0.8s var(--ease-out) var(--enter-delay) both;
-}
-
-.heroText {
-  animation-delay: calc(var(--enter-delay) + 120ms);
-}
-
-.heroActions {
-  animation-delay: calc(var(--enter-delay) + 240ms);
-}
-
+/* Hero copy and motion live in hero-slider.module.css; the search card rises in after the preloader (--enter-delay) */
 .searchBar {
   animation: rise-in 0.8s var(--ease-out) calc(var(--enter-delay) + 360ms) both;
 }
 
-.heroAction,
 .cvBannerButton,
 .teamCtaButton,
 .solutionButton,
@@ -1276,20 +1189,10 @@
     transform var(--duration-fast) ease;
 }
 
-.heroAction_outline:hover {
-  background: var(--white);
-  color: var(--blue-500);
-}
-
-.heroAction_primary:hover,
 .cvBannerButton:hover,
 .solutionButton:hover {
   background: #157070;
   box-shadow: 0 8px 20px rgba(27, 138, 138, 0.3);
-}
-
-.heroAction_link:hover {
-  color: var(--green-50);
 }
 
 .searchButton:hover,
@@ -1303,7 +1206,6 @@
   transform: translateY(-2px);
 }
 
-.heroAction:active,
 .cvBannerButton:active,
 .teamCtaButton:active,
 .solutionButton:active,
@@ -1313,14 +1215,12 @@
 
 /* Arrow links nudge forward */
 .seeMore svg,
-.jobDetails svg,
-.heroAction_link svg {
+.jobDetails svg {
   transition: transform var(--duration-fast) var(--ease-out);
 }
 
 .seeMore:hover svg,
-.jobDetails:hover svg,
-.heroAction_link:hover svg {
+.jobDetails:hover svg {
   transform: translateX(4px);
 }
 

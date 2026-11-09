@@ -2,12 +2,14 @@ import { useCallback, useEffect, useState } from "react";
 import { createPlan, getPlans, updatePlan } from "../api";
 import type { PlanFeatureRow, PlanRow, PlansResponse } from "../types";
 import { HcDialog } from "../components/HcDialog";
+import { useRouter } from "../router";
+import { Button, Card, DataTable, EmptyState, ErrorState, PageHeader, StatusPill, Tabs, type DataColumn } from "../components/ui";
 
 export const periodLabel = (p: "MONTHLY" | "YEARLY") => (p === "YEARLY" ? "year" : "month");
 export const priceText = (amount: number, currency: string, period: "MONTHLY" | "YEARLY") =>
   amount === 0 ? "Free" : `${amount.toLocaleString(undefined, { maximumFractionDigits: 2 })} ${currency} / ${periodLabel(period)}`;
 
-type Dialog = { kind: "form"; plan: PlanRow | null } | { kind: "toggle"; plan: PlanRow };
+type Dialog = { kind: "form"; plan: PlanRow | null };
 
 // The card hospitals see on the public Plans page (also used as the live preview in the edit dialog)
 function PlanPreview({ name, tagline, amount, currency, period, maxJobs, features, recommended }: { name: string; tagline: string; amount: number; currency: string; period: "MONTHLY" | "YEARLY"; maxJobs: number | null; features: string[]; recommended: boolean }) {
@@ -212,13 +214,17 @@ function PlanForm({ plan, currencies, onClose, onSaved }: { plan: PlanRow | null
   );
 }
 
+type PlanTab = "ACTIVE" | "INACTIVE" | "ALL";
+
 export function PlansPage({ onActionComplete }: { onActionComplete?: (message: string) => void }) {
+  const { navigate, search } = useRouter();
+  const params = new URLSearchParams(search);
+  const rawTab = params.get("status") as PlanTab | null;
+  const tab: PlanTab = rawTab === "INACTIVE" || rawTab === "ALL" ? rawTab : "ACTIVE";
   const [data, setData] = useState<PlansResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [dialog, setDialog] = useState<Dialog | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [actionError, setActionError] = useState<string | null>(null);
 
   const load = useCallback(() => {
     setError(null);
@@ -237,132 +243,81 @@ export function PlansPage({ onActionComplete }: { onActionComplete?: (message: s
     load();
   };
 
-  const toggle = async (plan: PlanRow) => {
-    setBusy(true);
-    setActionError(null);
-    try {
-      await updatePlan(plan.id, { isActive: !plan.isActive });
-      saved(plan.isActive ? `${plan.nameEn} deactivated.` : `${plan.nameEn} activated.`);
-    } catch (e: any) {
-      setActionError(e.message || "Could not change the plan.");
-    } finally {
-      setBusy(false);
-    }
-  };
+  const all = data?.data ?? [];
+  const counts: Record<PlanTab, number> = { ACTIVE: all.filter((p) => p.isActive).length, INACTIVE: all.filter((p) => !p.isActive).length, ALL: all.length };
+  const plans = all.filter((p) => (tab === "ALL" ? true : tab === "ACTIVE" ? p.isActive : !p.isActive));
 
-  const plans = data?.data ?? [];
+  const columns: DataColumn<PlanRow>[] = [
+    {
+      key: "name", header: "Plan", width: "30%",
+      render: (p) => (
+        <div className="appsCell">
+          <span className="uiCellPrimary">{p.nameEn}{p.nameAr ? <span className="uiCellSecondary" dir="rtl" lang="ar"> · {p.nameAr}</span> : null}</span>
+          <span className="uiCellSecondary">{p.taglineEn || `${p.features.length} ${p.features.length === 1 ? "feature" : "features"}`}</span>
+        </div>
+      ),
+    },
+    { key: "price", header: "Price", render: (p) => <span className="appsCellText">{priceText(p.priceAmount, p.currencyCode, p.billingPeriod)}</span> },
+    { key: "jobs", header: "Open jobs", width: 130, render: (p) => <span className="appsCellText">{p.maxActiveJobs === null ? "Unlimited" : `Up to ${p.maxActiveJobs}`}</span> },
+    {
+      key: "visibility", header: "Shown", width: 200,
+      render: (p) => (
+        <div className="p4aPills">
+          <StatusPill label={p.isPublic ? "Public" : "Hidden"} tone={p.isPublic ? "info" : "neutral"} />
+          {p.isRecommended && <StatusPill label="Recommended" tone="success" />}
+        </div>
+      ),
+    },
+    { key: "subs", header: "Hospitals", width: 110, align: "right", render: (p) => <span className="appsCellText">{p.subscribers}</span> },
+    { key: "status", header: "Status", width: 120, render: (p) => <StatusPill label={p.isActive ? "Active" : "Inactive"} tone={p.isActive ? "success" : "neutral"} /> },
+  ];
 
   return (
-    <div className="queuePageWrapper hcPage">
-      <div className="queueHeaderRow">
-        <div>
-          <h1 className="queueTitle">Plans</h1>
-          <p className="queueSubtitle">Healthcare professionals register for free. Hospitals and clinics work on the platform under a plan. Plans are edited or made inactive, never deleted.</p>
-        </div>
-        <button type="button" className="confirmApproveBtn" onClick={() => setDialog({ kind: "form", plan: null })} disabled={!data}>
-          Add plan
-        </button>
-      </div>
+    <div className="appsPage">
+      <PageHeader
+        title="Plans"
+        subtitle="Healthcare professionals register for free. Hospitals and clinics work on the platform under a plan. Plans are edited or made inactive, never deleted."
+        actions={<Button variant="primary" onClick={() => setDialog({ kind: "form", plan: null })} disabled={!data}>Add plan</Button>}
+      />
 
       {notice && (
-        <div className="noticeBanner" role="status">
-          {notice}{" "}
-          <button type="button" className="hcLinkButton" onClick={() => setNotice(null)}>
-            Dismiss
-          </button>
-        </div>
-      )}
-      {error && (
-        <div className="alertBox" role="alert">
-          <div className="alertContentWithRetry">
-            <span>{error}</span>
-            <button type="button" className="retryButton" onClick={load}>
-              Retry
-            </button>
-          </div>
+        <div className="appsNotice" role="status">
+          <span>{notice}</span>
+          <button type="button" className="appsLinkButton" onClick={() => setNotice(null)}>Dismiss</button>
         </div>
       )}
 
-      {!data && !error ? (
-        <div className="tableLoadingState">
-          <div className="tableSpinner" />
-          <p>Loading plans...</p>
+      <Card flush className="p4aCard">
+        <div className="appsToolbar">
+          <Tabs
+            ariaLabel="Plan status"
+            active={tab}
+            onChange={(id) => navigate(id === "ACTIVE" ? "/plans" : `/plans?status=${id}`)}
+            items={[
+              { id: "ACTIVE", label: "Active", count: data ? counts.ACTIVE : null },
+              { id: "INACTIVE", label: "Inactive", count: data ? counts.INACTIVE : null },
+              { id: "ALL", label: "All", count: data ? counts.ALL : null },
+            ]}
+          />
+          <p className="appHint">Click a plan to edit it, change its price or features, or make it inactive.</p>
         </div>
-      ) : data && plans.length === 0 ? (
-        <div className="tableEmptyState">
-          <h3 className="emptyStateTitle">No plans yet</h3>
-          <p className="emptyStateSubtitle">Add a plan so hospitals can choose one when they register.</p>
-        </div>
-      ) : (
-        <div className="plGridWrap">
-          {plans.map((p) => (
-            <article key={p.id} className={`plCard ${p.isRecommended ? "plCardRecommended" : ""} ${p.isActive ? "" : "plCardInactive"}`}>
-              {p.isRecommended && <span className="plRibbon">Recommended</span>}
-              <div className="plBadges">
-                <span className={`statusPill ${p.isActive ? "statusPill-approved" : "statusPill-draft"}`}>{p.isActive ? "Active" : "Inactive"}</span>
-                <span className={`statusPill ${p.isPublic ? "statusPill-approved" : "statusPill-draft"}`}>{p.isPublic ? "Public" : "Hidden"}</span>
-                {p.isFree && <span className="statusPill statusPill-pending">Free plan</span>}
-              </div>
-              <h3 className="plName">{p.nameEn}</h3>
-              {p.nameAr && (
-                <p className="plNameAr" dir="rtl" lang="ar">
-                  {p.nameAr}
-                </p>
-              )}
-              {p.taglineEn && <p className="plTagline">{p.taglineEn}</p>}
-              <p className="plPrice">{priceText(p.priceAmount, p.currencyCode, p.billingPeriod)}</p>
-              <p className="plLimit">{p.maxActiveJobs === null ? "Unlimited open jobs" : `Up to ${p.maxActiveJobs} open job${p.maxActiveJobs === 1 ? "" : "s"}`}</p>
-              <ul className="plFeatures">
-                {p.features.map((f, i) => (
-                  <li key={i}>
-                    {f.en}
-                    {f.ar && (
-                      <span className="plFeatureAr" dir="rtl" lang="ar">
-                        {f.ar}
-                      </span>
-                    )}
-                  </li>
-                ))}
-              </ul>
-              <p className="plSubscribers">
-                {p.subscribers} active {p.subscribers === 1 ? "hospital" : "hospitals"}
-              </p>
-              <div className="plActions">
-                <button type="button" className="secondaryButton btnCompact" onClick={() => setDialog({ kind: "form", plan: p })}>
-                  Edit
-                </button>
-                <button type="button" className="secondaryButton btnCompact" onClick={() => { setActionError(null); setDialog({ kind: "toggle", plan: p }); }}>
-                  {p.isActive ? "Deactivate" : "Activate"}
-                </button>
-              </div>
-            </article>
-          ))}
-        </div>
-      )}
+        {error ? (
+          <div className="appsStateBox"><ErrorState message={error} onRetry={load} /></div>
+        ) : (
+          <DataTable
+            caption="Plans"
+            columns={columns}
+            rows={plans}
+            loading={!data}
+            getRowKey={(p) => p.id}
+            rowLabel={(p) => p.nameEn}
+            onRowClick={(p) => setDialog({ kind: "form", plan: p })}
+            empty={<EmptyState title={all.length ? "No plans here" : "No plans yet"} text={all.length ? "No plans with this status." : "Add a plan so hospitals can choose one when they register."} />}
+          />
+        )}
+      </Card>
 
       {dialog?.kind === "form" && data && <PlanForm plan={dialog.plan} currencies={data.currencies} onClose={() => setDialog(null)} onSaved={saved} />}
-      {dialog?.kind === "toggle" && (
-        <HcDialog title={dialog.plan.isActive ? `Deactivate ${dialog.plan.nameEn}?` : `Activate ${dialog.plan.nameEn}?`} onClose={() => setDialog(null)} labelledBy="pl-toggle-title">
-          <p className="hcMuted">
-            {dialog.plan.isActive
-              ? "Hospitals already on this plan keep it. New hospitals can no longer choose it, and it stops showing on the public Plans page."
-              : "New hospitals can choose this plan again, and it shows on the public Plans page if it is set to be public."}
-          </p>
-          {actionError && (
-            <div className="modalErrorMessage" role="alert">
-              {actionError}
-            </div>
-          )}
-          <div className="hcDialogActions">
-            <button type="button" className="secondaryButton" onClick={() => setDialog(null)} disabled={busy} data-autofocus>
-              Cancel
-            </button>
-            <button type="button" className={dialog.plan.isActive ? "confirmRejectBtn" : "confirmApproveBtn"} disabled={busy} onClick={() => toggle(dialog.plan)}>
-              {busy ? "Working…" : dialog.plan.isActive ? "Deactivate" : "Activate"}
-            </button>
-          </div>
-        </HcDialog>
-      )}
     </div>
   );
 }

@@ -10,12 +10,13 @@ import { useEffect, useRef } from "react";
 //                             script in app/layout.tsx; `?preloader=1` in the address always shows it again)
 //   data-route="go"           a client navigation is in flight: a quick branded veil (never takes clicks or focus)
 
-// Tune here. The first visit of a session shows the preloader for at least this long, even if the page is ready sooner.
-export const PRELOADER_MIN_MS = 3000;
-const PRELOADER_MIN_REDUCED_MS = 1000; // calm static logo for people who prefer reduced motion
-const PRELOADER_HARD_CAP_MS = 5500; // never block longer than this, however slow the page is
+// Tune here. The preloader lifts as soon as the page is ready, but never sooner than this brief minimum (so it does
+// not flash) and never later than the hard cap. It never holds a ready page for a fixed long time.
+export const PRELOADER_MIN_MS = 700;
+const PRELOADER_MIN_REDUCED_MS = 300; // calm static logo for people who prefer reduced motion
+const PRELOADER_HARD_CAP_MS = 3000; // never block longer than this, however slow the page is (CSS has the same cap)
 const MAX_FONT_WAIT_MS = 1200;
-const ROUTE_MIN_MS = 600; // a page-to-page veil lasts about half a second
+const ROUTE_MIN_MS = 250; // a page-to-page veil only avoids a flash; it never holds a ready page
 const ROUTE_FAILSAFE_MS = 10000; // a stalled or failed navigation can never leave the veil up
 const SEEN_KEY = "ha-preloader-seen";
 

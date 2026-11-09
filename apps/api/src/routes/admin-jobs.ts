@@ -30,6 +30,45 @@ function invalidTransition(res: Response, status: string, action: string) {
 
 adminJobsRouter.use(requirePlatformAdmin);
 
+/**
+ * Job timeline from the audit log: job events plus candidate events for this job.
+ * Candidate events written in one batch (same action, same instant) are folded into one entry with a count.
+ */
+async function jobHistory(jobId: string) {
+  const actor = { select: { displayName: true, email: true } } as const;
+  const [jobEvents, candidateEvents] = await Promise.all([
+    prisma.auditLog.findMany({
+      where: { entityType: "Job", entityId: jobId },
+      orderBy: { createdAt: "desc" },
+      take: 100,
+      select: { action: true, createdAt: true, metadata: true, actor },
+    }),
+    prisma.auditLog.findMany({
+      where: { entityType: "JobCandidate", metadata: { path: ["jobId"], equals: jobId } },
+      orderBy: { createdAt: "desc" },
+      take: 500,
+      select: { action: true, createdAt: true, actor },
+    }),
+  ]);
+  type Entry = { action: string; at: Date; actorName: string | null; count: number; note: string | null };
+  const actorName = (a: { displayName: string | null; email: string | null } | null) => a?.displayName ?? a?.email ?? null;
+  const folded = new Map<string, Entry>();
+  for (const e of candidateEvents) {
+    const key = `${e.action}|${e.createdAt.toISOString()}`;
+    const entry = folded.get(key);
+    if (entry) entry.count += 1;
+    else folded.set(key, { action: e.action, at: e.createdAt, actorName: actorName(e.actor), count: 1, note: null });
+  }
+  const items: Entry[] = [
+    ...jobEvents.map((e) => {
+      const m = (e.metadata ?? {}) as Record<string, unknown>;
+      return { action: e.action, at: e.createdAt, actorName: actorName(e.actor), count: 1, note: typeof m.reason === "string" ? m.reason : null };
+    }),
+    ...folded.values(),
+  ];
+  return items.sort((a, b) => b.at.getTime() - a.at.getTime()).slice(0, 150);
+}
+
 // ---------------------------------------------------------------------------
 // GET /api/admin/jobs
 // List submitted job requisitions with status filters, search, and counts
@@ -57,7 +96,7 @@ adminJobsRouter.get("/", async (req: Request, res: Response) => {
       ];
     }
 
-    const [jobs, total, pendingCount, publishedCount, rejectedCount, allCount, changesCount] = await Promise.all([
+    const [jobs, total, pendingCount, publishedCount, rejectedCount, allCount, changesCount, closedCount, draftCount] = await Promise.all([
       prisma.job.findMany({
         where,
         orderBy: [{ status: "asc" }, { submittedAt: "desc" }, { createdAt: "desc" }],
@@ -93,7 +132,22 @@ adminJobsRouter.get("/", async (req: Request, res: Response) => {
       prisma.job.count({ where: { status: "REJECTED" } }),
       prisma.job.count(),
       prisma.job.count({ where: { status: "CHANGES_REQUESTED" } }),
+      prisma.job.count({ where: { status: "CLOSED" } }),
+      prisma.job.count({ where: { status: "DRAFT" } }),
     ]);
+
+    // Candidate counts per job on this page: waiting for platform review / with the hospital (forwarded or selected).
+    const candidateGroups = jobs.length
+      ? await prisma.jobCandidate.groupBy({ by: ["jobId", "status"], where: { jobId: { in: jobs.map((j) => j.id) } }, _count: { _all: true } })
+      : [];
+    const candidateCounts = new Map<string, { toReview: number; withHospital: number; total: number }>();
+    for (const g of candidateGroups) {
+      const c = candidateCounts.get(g.jobId) ?? { toReview: 0, withHospital: 0, total: 0 };
+      if (g.status === "PLATFORM_REVIEW") c.toReview += g._count._all;
+      if (g.status === "FORWARDED" || g.status === "SELECTED") c.withHospital += g._count._all;
+      c.total += g._count._all;
+      candidateCounts.set(g.jobId, c);
+    }
 
     res.json({
       status: "success",
@@ -119,6 +173,9 @@ adminJobsRouter.get("/", async (req: Request, res: Response) => {
         reviewNote: j.reviewNote,
         reviewerName: j.reviewedBy?.displayName ?? j.reviewedBy?.email ?? null,
         applicationsCount: j._count.applications,
+        candidateCounts: candidateCounts.get(j.id) ?? { toReview: 0, withHospital: 0, total: 0 },
+        moreCandidatesRequestedAt: j.moreCandidatesRequestedAt,
+        closedAt: j.closedAt,
         facility: {
           id: j.facility.id,
           name: j.facility.name,
@@ -144,6 +201,8 @@ adminJobsRouter.get("/", async (req: Request, res: Response) => {
           published: publishedCount,
           rejected: rejectedCount,
           changesRequested: changesCount,
+          closed: closedCount,
+          draft: draftCount,
         },
       },
     });
@@ -179,7 +238,7 @@ adminJobsRouter.get("/:id", async (req: Request, res: Response) => {
             user: { select: { id: true, email: true, mobileE164: true, status: true, createdAt: true } },
           },
         },
-        _count: { select: { applications: true, hireRequests: true } },
+        _count: { select: { applications: true, hireRequests: true, candidates: true } },
       },
     });
 
@@ -187,6 +246,7 @@ adminJobsRouter.get("/:id", async (req: Request, res: Response) => {
       res.status(404).json({ status: "error", message: "Job submission not found." });
       return;
     }
+    const history = await jobHistory(job.id);
 
     res.json({
       status: "success",
@@ -227,6 +287,9 @@ adminJobsRouter.get("/:id", async (req: Request, res: Response) => {
         submittedAt: job.submittedAt,
         reviewedAt: job.reviewedAt,
         publishedAt: job.publishedAt,
+        closedAt: job.closedAt,
+        moreCandidatesRequestedAt: job.moreCandidatesRequestedAt,
+        history,
         reviewNote: job.reviewNote,
         reviewer: job.reviewedBy
           ? {
@@ -238,10 +301,12 @@ adminJobsRouter.get("/:id", async (req: Request, res: Response) => {
         stats: {
           applicationsCount: job._count.applications,
           hireRequestsCount: job._count.hireRequests,
+          candidatesCount: job._count.candidates,
         },
         // Facility & Recruitment Officer Information (visible to platform admins)
         facility: {
           id: job.facility.id,
+          userId: job.facility.user.id,
           name: job.facility.name,
           type: job.facility.type,
           description: job.facility.description,

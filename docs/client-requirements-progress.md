@@ -362,6 +362,16 @@ Spec `docs/superpowers/specs/2026-11-04-candidate-pipeline-design.md`, plan `doc
 - `prisma migrate dev` fails on the shadow DB because `20261108100000_hospital_plans` uses SAR, which only the seed creates; deploy works.
 - Admin release approve/reject/revoke routes have no state guards (pre-existing).
 
+## Homepage enhancement brief, Phase 1 (2026-11-05)
+
+Brief: `docs/health-arabia-homepage-enhancement.md` (its checklist holds the verification details).
+
+- [x] Hero uses the supplied team photos (`healthcare-team-desktop.png` / `-mobile.png` via `<picture>`), CSS overlay, real HTML text; primary action "Apply For Free" -> /join.
+- [x] Compact responsive hero search (same GET /jobs filters).
+- [x] Latest jobs carousel (3/2/1 per view, autoplay with pause), published jobs only, facility hidden.
+- [x] Destination ticker: one row, pause button, keyboard focus pauses, reduced motion static.
+- [x] Preloader: min 0.7 s, hard cap 3 s (also without JavaScript); page-change veil min 250 ms.
+
 ## Later phases (not started)
 
 - [ ] Admin information architecture and permissions (the healthcare registrations queue was done in Phase 4 above)

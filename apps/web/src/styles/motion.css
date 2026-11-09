@@ -600,7 +600,7 @@ html[data-mo-hidden-tab] img[class*="BgImg"] {
 
 /* --------------------------------------------------------------------------
    Destination ticker (components/motion/DestinationTicker.tsx): country chips with their image,
-   two rows in opposite directions, edge fades that match the section background
+   one slow row with a pause button, edge fades that match the section background
    -------------------------------------------------------------------------- */
 .mo-dest {
   position: relative;
@@ -608,29 +608,40 @@ html[data-mo-hidden-tab] img[class*="BgImg"] {
   background: linear-gradient(180deg, var(--white) 0%, var(--page-bg) 100%);
   overflow: hidden;
 }
+/* Heading centred between two rules; "Explore all countries" and the pause button sit on the right */
 .mo-dest-head {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: center;
-  justify-content: space-between;
   gap: 16px;
   margin-bottom: 22px;
+}
+.mo-dest-head::before {
+  content: "";
 }
 .mo-dest-eyebrow {
   display: inline-flex;
   align-items: center;
-  gap: 10px;
-  font-size: 14px;
+  justify-content: center;
+  gap: 18px;
+  font-size: 15px;
   font-weight: 800;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.16em;
+  text-align: center;
   text-transform: uppercase;
   color: var(--green-500);
 }
-.mo-dest-eyebrow::before {
+.mo-dest-eyebrow::before,
+.mo-dest-eyebrow::after {
   content: "";
-  width: 28px;
+  flex-shrink: 0;
+  width: clamp(28px, 7vw, 90px);
   height: 2px;
   border-radius: 2px;
-  background: var(--green-500);
+  background: linear-gradient(90deg, rgba(27, 138, 138, 0), var(--green-500));
+}
+.mo-dest-eyebrow::after {
+  background: linear-gradient(90deg, var(--green-500), rgba(27, 138, 138, 0));
 }
 .mo-dest-all {
   display: inline-flex;
@@ -639,6 +650,33 @@ html[data-mo-hidden-tab] img[class*="BgImg"] {
   font-size: 15px;
   font-weight: 700;
   color: var(--green-500);
+}
+.mo-dest-actions {
+  justify-self: end;
+  display: inline-flex;
+  align-items: center;
+  gap: 14px;
+}
+.mo-dest-pause {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border: 1px solid var(--blue-50);
+  border-radius: 50%;
+  background: var(--white);
+  color: var(--blue-500);
+  cursor: pointer;
+  transition: border-color 0.2s ease, color 0.2s ease;
+}
+.mo-dest-pause:hover {
+  border-color: var(--green-500);
+  color: var(--green-500);
+}
+.mo-dest-pause:focus-visible {
+  outline: 3px solid var(--blue-500);
+  outline-offset: 2px;
 }
 .mo-dest-all svg {
   transition: transform 0.25s var(--mo-ease);
@@ -663,12 +701,9 @@ html[data-mo-hidden-tab] img[class*="BgImg"] {
   animation: mo-dest-slide calc(var(--mo-marquee-dur) * 1.1) linear infinite;
   will-change: transform;
 }
-.mo-dest-track-rev {
-  animation-name: mo-dest-slide-rev;
-  animation-duration: calc(var(--mo-marquee-dur) * 1.35);
-}
 .mo-dest-rows:hover .mo-dest-track,
-.mo-dest-rows:focus-within .mo-dest-track {
+.mo-dest-rows:focus-within .mo-dest-track,
+.mo-dest[data-paused] .mo-dest-track {
   animation-play-state: paused;
 }
 .mo-dest-group {
@@ -747,23 +782,20 @@ html[data-mo-hidden-tab] img[class*="BgImg"] {
 @keyframes mo-dest-slide {
   to { transform: translate3d(-50%, 0, 0); }
 }
-@keyframes mo-dest-slide-rev {
-  from { transform: translate3d(-50%, 0, 0); }
-  to { transform: translate3d(0, 0, 0); }
-}
 html[data-mo-hidden-tab] .mo-dest-track {
   animation-play-state: paused !important;
 }
 @media (max-width: 640px) {
   .mo-dest { padding: 32px 0 36px; }
-  .mo-dest-row-2 { display: none; }
   .mo-dest-chip { font-size: 15px; gap: 10px; padding-right: 16px; }
   .mo-dest-thumb { width: 38px; height: 38px; }
-  .mo-dest-head { flex-wrap: wrap; }
+  .mo-dest-head { grid-template-columns: 1fr; justify-items: center; gap: 12px; }
+  .mo-dest-head::before { display: none; }
+  .mo-dest-actions { justify-self: center; }
 }
 @media (prefers-reduced-motion: reduce) {
   .mo-dest-track { animation: none !important; width: auto; }
-  .mo-dest-row-2,
+  .mo-dest-pause,
   .mo-dest-group[aria-hidden="true"],
   .mo-dest-dup { display: none; }
   .mo-dest-group { flex-wrap: wrap; justify-content: center; padding-inline: 20px; }

@@ -2,9 +2,11 @@ import { useEffect, useState } from "react";
 import type { AdminHireRequestDetail } from "../types";
 import { approveIdentityRelease, completePlacementForItem, getAdminHireRequestDetail, rejectIdentityRelease, revokeIdentityRelease } from "../api";
 import { useRouter } from "../router";
-import { ConfirmDialog, ErrorState, LoadingState, StatusBadge } from "../components/ui";
+import { Button, Card, ConfirmDialog, DetailLayout, ErrorState, LoadingState, PageHeader, StatusPill, Timeline, type TimelineItem } from "../components/ui";
 import { ConversationModal } from "../components/ConversationModal";
-import { CONSENT_STATUS, HISTORY_ACTION, ITEM_STATUS, RELEASE_STATUS, REQUEST_STATUS, formatDateTime, nextAction, orDash } from "../lib/format";
+import { Fields, MetaList, codeText } from "../components/ListSearch";
+import { HISTORY_ACTION, formatDateTime, nextAction } from "../lib/format";
+import { humanize, type StatusTone } from "../status";
 
 type Item = AdminHireRequestDetail["items"][number];
 type Dialog = { kind: "approve" | "reject" | "revoke" | "complete"; item: Item } | null;
@@ -20,6 +22,17 @@ const DIALOG_COPY = {
     text: "This marks the doctor as hired for this job. It cannot be undone." },
 } as const;
 
+function historyTone(action: string): StatusTone {
+  if (/APPROVED|GRANTED|COMPLETED/.test(action)) return "success";
+  if (/REJECTED|DECLINED|REVOKED|CANCEL/.test(action)) return "danger";
+  return "info";
+}
+
+function itemNext(it: Item) {
+  const r = it.identityRelease;
+  return nextAction({ status: it.status, identityRelease: r ? { status: r.status, doctorConsentStatus: r.doctorConsentStatus, conversation: r.conversation } : null });
+}
+
 export function HireRequestDetailPage({ requestId, onActionComplete }: { requestId: string; onActionComplete?: (m: string) => void }) {
   const { navigate } = useRouter();
   const [data, setData] = useState<AdminHireRequestDetail | null>(null);
@@ -30,8 +43,8 @@ export function HireRequestDetailPage({ requestId, onActionComplete }: { request
   const [actionError, setActionError] = useState<string | null>(null);
   const [chatId, setChatId] = useState<string | null>(null);
 
-  const load = () => getAdminHireRequestDetail(requestId).then((d) => { setData(d); setError(null); }).catch((e) => setError(e.message || "Failed to load this hire request."));
-  useEffect(() => { setData(null); load(); }, [requestId]);
+  const load = () => getAdminHireRequestDetail(requestId).then((d) => { setData(d); setError(null); }).catch((e) => setError(e.message || "Could not load this hire request."));
+  useEffect(() => { setData(null); load(); }, [requestId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const run = async () => {
     if (!dialog) return;
@@ -69,122 +82,131 @@ export function HireRequestDetailPage({ requestId, onActionComplete }: { request
   };
   const ask = (kind: NonNullable<Dialog>["kind"], item: Item) => { setReason(""); setActionError(null); setDialog({ kind, item }); };
 
-  if (error && !data) return (
-    <div className="detailPageWrapper">
-      <ErrorState message={error} onRetry={load} />
-      <button type="button" className="secondaryButton" onClick={() => navigate("/hire-requests")}>Back to hire requests</button>
-    </div>
-  );
-  if (!data) return <div className="detailPageWrapper"><LoadingState text="Loading hire request..." /></div>;
+  const back = { label: "Hire requests", to: "/hire-requests" };
+  if (error && !data) return <div className="appsPage"><PageHeader title="Hire request" back={back} /><ErrorState message={error} onRetry={load} /></div>;
+  if (!data) return <div className="appsPage"><LoadingState text="Loading hire request..." /></div>;
 
-  const st = REQUEST_STATUS[data.status] ?? { label: data.status, tone: "neutral" as const };
-  return (
-    <div className="detailPageWrapper">
-      <div className="detailTopNav"><button type="button" className="backToQueueLink" onClick={() => navigate("/hire-requests")}>← Back to hire requests</button></div>
-      <div className="pageHeaderSection pageHeaderWithActions">
-        <div>
-          <h1 className="pageHeaderTitle">{data.job.title}</h1>
-          <p className="pageHeaderSubtitle">{data.job.ref} · requested by {data.facility.name} · submitted {formatDateTime(data.submittedAt)}</p>
+  const actionable = data.items.filter((it) => {
+    const k = itemNext(it).kind;
+    return k === "decide" || k === "complete" || (it.identityRelease?.status === "APPROVED" && it.status !== "HIRED");
+  });
+
+  const timeline: TimelineItem[] = [
+    { id: "submitted", title: "Request submitted", time: formatDateTime(data.submittedAt), meta: data.facility.name, tone: "info" },
+    ...data.history.map((h, i) => ({
+      id: String(i),
+      title: `${HISTORY_ACTION[h.action] ?? humanize(h.action)}${h.candidateCode ? ` · ${h.candidateCode}` : ""}`,
+      time: formatDateTime(h.at),
+      meta: [h.actor ? `by ${h.actor}` : null, h.reason ? `“${codeText(h.reason)}”` : null].filter(Boolean).join(" · "),
+      tone: historyTone(h.action),
+    })),
+  ];
+
+  const side = (
+    <>
+      <Card title="Actions">
+        <div className="p4aSideActions">
+          {actionable.length === 0 && <p className="appActionText">Nothing needs your action right now.</p>}
+          {actionable.map((it) => {
+            const next = itemNext(it);
+            const r = it.identityRelease;
+            return (
+              <div key={it.id} className="p4aActionGroup">
+                <span className="appLabel">{it.application.candidateCode} · {it.application.doctor.fullName}</span>
+                <span className="appHint">{next.text}</span>
+                {next.kind === "decide" && (
+                  <>
+                    <Button variant="primary" onClick={() => ask("approve", it)}>Approve release</Button>
+                    <Button variant="danger" onClick={() => ask("reject", it)}>Decline release</Button>
+                  </>
+                )}
+                {next.kind === "complete" && <Button variant="primary" onClick={() => ask("complete", it)}>Complete placement</Button>}
+                {r?.status === "APPROVED" && it.status !== "HIRED" && <Button onClick={() => ask("revoke", it)}>Revoke release</Button>}
+              </div>
+            );
+          })}
+          <div className="p4aActionGroup">
+            <Button onClick={() => navigate(`/accounts/${data.facility.accountId}`)}>Open hospital account</Button>
+            <Button onClick={() => navigate(`/jobs/${data.job.id}`)}>Open job</Button>
+          </div>
         </div>
-        <StatusBadge tone={st.tone}>{st.label}</StatusBadge>
-      </div>
+      </Card>
+      <Card title="Request">
+        <MetaList rows={[
+          ["Status", <StatusPill value={data.status} kind="hireRequest" />],
+          ["Submitted", formatDateTime(data.submittedAt)],
+          ["Closed", formatDateTime(data.closedAt)],
+          ["Coordinator", data.coordinator?.name ?? "Not assigned"],
+        ]} />
+      </Card>
+      <Card title="History"><Timeline items={timeline} /></Card>
+    </>
+  );
+
+  const main = (
+    <>
       {error && <ErrorState message={error} onRetry={load} />}
-
-      <div className="hrDetailGrid">
-        <section className="ovPanel">
-          <h2 className="ovPanelTitle">Facility and recruiter</h2>
-          <dl className="hrFacts" style={{ marginTop: 12 }}>
-            <dt>Facility</dt><dd>{data.facility.name}</dd>
-            <dt>Location</dt><dd>{[data.facility.city, data.facility.country].filter(Boolean).join(", ") || "—"}</dd>
-            <dt>Recruiter</dt><dd>{orDash(data.facility.officerName)}</dd>
-            <dt>Email</dt><dd>{orDash(data.facility.email)}</dd>
-            <dt>Phone</dt><dd>{orDash(data.facility.phone)}</dd>
-          </dl>
-          <button type="button" className="secondaryButton btnCompact" style={{ marginTop: 14 }} onClick={() => navigate(`/accounts/${data.facility.accountId}`)}>Open facility account</button>
-        </section>
-        <section className="ovPanel">
-          <h2 className="ovPanelTitle">Job</h2>
-          <dl className="hrFacts" style={{ marginTop: 12 }}>
-            <dt>Title</dt><dd>{data.job.title}</dd>
-            <dt>Reference</dt><dd>{data.job.ref}</dd>
-            <dt>Specialty</dt><dd>{orDash(data.job.specialty)}</dd>
-            <dt>Location</dt><dd>{orDash(data.job.location)}</dd>
-          </dl>
-          <button type="button" className="secondaryButton btnCompact" style={{ marginTop: 14 }} onClick={() => navigate(`/jobs/${data.job.id}`)}>Open job</button>
-        </section>
-        <section className="ovPanel">
-          <h2 className="ovPanelTitle">Request</h2>
-          <dl className="hrFacts" style={{ marginTop: 12 }}>
-            <dt>Submitted</dt><dd>{formatDateTime(data.submittedAt)}</dd>
-            <dt>Closed</dt><dd>{formatDateTime(data.closedAt)}</dd>
-            <dt>Coordinator</dt><dd>{data.coordinator?.name ?? "Not assigned"}</dd>
-            <dt>Note from the facility</dt><dd>{orDash(data.facilityNote)}</dd>
-          </dl>
-        </section>
-      </div>
-
-      <h2 className="ovSectionTitle" style={{ margin: "8px 0 4px" }}>Applicants ({data.items.length})</h2>
-      <p className="ovSectionHint" style={{ marginBottom: 12 }}>Doctor names and contact details below are visible to the platform only. A facility sees them only after the doctor agrees and you approve the release.</p>
-      {data.items.map((it) => {
-        const next = nextAction({ status: it.status, identityRelease: it.identityRelease ? { status: it.identityRelease.status, doctorConsentStatus: it.identityRelease.doctorConsentStatus, conversation: it.identityRelease.conversation } : null });
-        const r = it.identityRelease;
-        const item = ITEM_STATUS[it.status] ?? { label: it.status, tone: "neutral" as const };
-        const consent = CONSENT_STATUS[r?.doctorConsentStatus ?? "PENDING"];
-        const release = RELEASE_STATUS[r?.status ?? "PENDING"];
-        const doc = it.application.doctor;
-        return (
-          <article key={it.id} className="hrApplicantCard">
-            <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", gap: 10 }}>
-              <div style={{ minWidth: 0 }}>
-                <div className="hrCode">{it.application.candidateCode}</div>
-                <div style={{ fontSize: 16, fontWeight: 700, color: "var(--navy)" }}>{doc.fullName}</div>
-                <div className="hrNext">{it.application.specialty} · {it.application.yearsOfExperience} yrs · {it.application.anonymousJobTitle}</div>
+      <Card title="Hospital and job">
+        <Fields rows={[
+          ["Hospital", data.facility.name],
+          ["Location", [data.facility.city, data.facility.country].filter(Boolean).join(", ")],
+          ["Recruiter", data.facility.officerName],
+          ["Email", data.facility.email],
+          ["Phone", data.facility.phone],
+          ["Job", `${data.job.title} (${data.job.ref})`],
+          ["Specialty", data.job.specialty],
+          ["Job location", data.job.location],
+          data.facilityNote ? ["Note from the hospital", <span className="appNote">{data.facilityNote}</span>, "wide"] : null,
+        ]} />
+      </Card>
+      <Card title={`Doctors (${data.items.length})`} subtitle="Names and contact details are visible to the platform only. A hospital sees them only after the doctor agrees and you approve the release.">
+        {data.items.length === 0 && <p className="uiMuted">No doctors on this request.</p>}
+        {data.items.map((it) => {
+          const next = itemNext(it);
+          const r = it.identityRelease;
+          const doc = it.application.doctor;
+          return (
+            <div key={it.id} className="appHire">
+              <div className="p4aHireHead">
+                <div className="appsCell">
+                  <span className="uiCellPrimary">{doc.fullName}</span>
+                  <span className="uiCellSecondary">{it.application.candidateCode} · {it.application.specialty} · {it.application.yearsOfExperience} yrs</span>
+                </div>
+                <div className="p4aPills">
+                  <StatusPill value={it.status} kind="hireRequestItem" />
+                  <StatusPill value={r?.doctorConsentStatus ?? "PENDING"} kind="consent" />
+                  <StatusPill value={r?.status ?? "PENDING"} kind="identityRelease" />
+                </div>
               </div>
-              <div className="hrBadges">
-                <StatusBadge tone={item.tone}>{item.label}</StatusBadge>
-                <StatusBadge tone={consent.tone}>{consent.label}</StatusBadge>
-                <StatusBadge tone={release.tone}>{release.label}</StatusBadge>
+              <Fields rows={[
+                ["Email", doc.email],
+                ["Phone", doc.phone],
+                ["Nationality", doc.nationality],
+                r ? ["Doctor decided", formatDateTime(r.doctorConsentAt)] : null,
+                r?.decidedAt ? ["Release decision", `${formatDateTime(r.decidedAt)}${r.decidedBy ? ` by ${r.decidedBy.name}` : " (automatic)"}${r.decisionNote ? ` · ${codeText(r.decisionNote)}` : ""}`] : null,
+                r?.revokedAt ? ["Revoked", `${formatDateTime(r.revokedAt)}${r.revocationReason ? ` · ${codeText(r.revocationReason)}` : ""}`] : null,
+                ["Next step", <span className={next.kind === "decide" || next.kind === "complete" ? "p4aNextNeeds" : undefined}>{next.text}</span>, "wide"],
+              ]} />
+              <div className="p4aLinks">
+                {r?.conversation && <button type="button" className="appsLinkButton" onClick={() => setChatId(r.conversation!.id)}>{r.conversation.status === "READ_ONLY" ? "View chat history" : "Open chat"}</button>}
+                {it.application.id && <button type="button" className="appsLinkButton" onClick={() => navigate(`/applications/${it.application.id}`)}>Open application</button>}
               </div>
             </div>
-            <dl className="hrFacts" style={{ marginTop: 12 }}>
-              <dt>Email</dt><dd>{orDash(doc.email)}</dd>
-              <dt>Phone</dt><dd>{orDash(doc.phone)}</dd>
-              <dt>Nationality</dt><dd>{orDash(doc.nationality)}</dd>
-              {r && <><dt>Doctor decided</dt><dd>{formatDateTime(r.doctorConsentAt)}</dd></>}
-              {r?.decidedAt && <><dt>Release decision</dt><dd>{formatDateTime(r.decidedAt)}{r.decidedBy ? ` by ${r.decidedBy.name}` : " (recorded automatically)"}{r.decisionNote ? ` — ${r.decisionNote}` : ""}</dd></>}
-              {r?.revokedAt && <><dt>Revoked</dt><dd>{formatDateTime(r.revokedAt)}{r.revocationReason ? ` — ${r.revocationReason}` : ""}</dd></>}
-            </dl>
-            <div className={`hrNext ${next.kind === "decide" || next.kind === "complete" ? "hrNextNeeds" : ""}`} style={{ marginTop: 12, fontSize: 14 }}>Next step: {next.text}</div>
-            <div className="rowActions" style={{ justifyContent: "flex-start", marginTop: 12 }}>
-              {next.kind === "decide" && (
-                <>
-                  <button type="button" className="btnApproveAction" onClick={() => ask("approve", it)}>Approve release</button>
-                  <button type="button" className="btnRejectAction" onClick={() => ask("reject", it)}>Decline release</button>
-                </>
-              )}
-              {next.kind === "complete" && <button type="button" className="btnApproveAction" onClick={() => ask("complete", it)}>Complete placement</button>}
-              {r?.status === "APPROVED" && it.status !== "HIRED" && <button type="button" className="btnRejectAction" onClick={() => ask("revoke", it)}>Revoke release</button>}
-              {r?.conversation && <button type="button" className="secondaryButton" onClick={() => setChatId(r.conversation!.id)}>{r.conversation.status === "READ_ONLY" ? "View chat history" : "Open chat"}</button>}
-              {it.application.id && <button type="button" className="secondaryButton" onClick={() => navigate(`/applications/${it.application.id}`)}>Open application</button>}
-            </div>
-          </article>
-        );
-      })}
+          );
+        })}
+      </Card>
+    </>
+  );
 
-      <section className="ovPanel" style={{ marginTop: 16 }}>
-        <h2 className="ovPanelTitle">History</h2>
-        <p className="ovPanelNote">Everything that happened on this request, oldest first.</p>
-        <ul className="hrTimeline">
-          <li><strong>Request submitted</strong><div className="hrNext">{formatDateTime(data.submittedAt)} · {data.facility.name}</div></li>
-          {data.history.map((h, i) => (
-            <li key={i}>
-              <strong>{HISTORY_ACTION[h.action] ?? h.action.toLowerCase().replace(/_/g, " ")}</strong>{h.candidateCode ? ` · ${h.candidateCode}` : ""}
-              <div className="hrNext">{formatDateTime(h.at)} · {h.actor}</div>
-              {h.reason && <div className="hrNext">“{h.reason}”</div>}
-            </li>
-          ))}
-        </ul>
-      </section>
+  return (
+    <div className="appsPage">
+      <PageHeader
+        back={back}
+        title={data.job.title}
+        meta={<StatusPill value={data.status} kind="hireRequest" />}
+        subtitle={`${data.job.ref} · requested by ${data.facility.name} · submitted ${formatDateTime(data.submittedAt)}`}
+      />
+      <DetailLayout main={main} side={side} />
 
       {dialog && (
         <ConfirmDialog

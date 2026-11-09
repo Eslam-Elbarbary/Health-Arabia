@@ -91,7 +91,8 @@ export async function getReviewAccounts(filters: ReviewQueueFilters = {}): Promi
 }> {
   const params = new URLSearchParams();
   if (filters.role && filters.role !== "ALL") params.set("role", filters.role);
-  if (filters.status && filters.status !== "ALL") params.set("status", filters.status);
+  // "ALL" is sent explicitly: without a status the API shows only registrations waiting for review.
+  if (filters.status) params.set("status", filters.status);
   if (filters.search) params.set("search", filters.search);
   if (filters.healthcareType && filters.healthcareType !== "all") params.set("healthcareType", filters.healthcareType);
   if (filters.page) params.set("page", String(filters.page));
@@ -404,6 +405,15 @@ export async function recommendCandidates(jobId: string, doctorIds: string[]): P
   return request(`/admin/jobs/${jobId}/candidates/recommend`, { method: "POST", body: JSON.stringify({ doctorIds }) });
 }
 
+export async function getListPreview(jobId: string, listId: string): Promise<import("./types").ListPreview> {
+  return request(`/admin/jobs/${jobId}/candidates/list-preview?listId=${encodeURIComponent(listId)}`);
+}
+
+/** Recommends every eligible list member (or `doctorIds` only); ineligible ones come back in `skipped`. */
+export async function recommendFromList(jobId: string, listId: string, doctorIds?: string[]): Promise<import("./types").RecommendListResult> {
+  return request(`/admin/jobs/${jobId}/candidates/recommend-list`, { method: "POST", body: JSON.stringify(doctorIds ? { listId, doctorIds } : { listId }) });
+}
+
 export async function forwardCandidates(candidateIds: string[]): Promise<{ forwarded: number }> {
   return request("/admin/candidates/forward", { method: "POST", body: JSON.stringify({ candidateIds }) });
 }
@@ -637,3 +647,24 @@ export const activateSubscription = (id: string, body: Record<string, unknown>) 
 export const rejectSubscription = (id: string, reason: string) => request(`/admin/subscriptions/${id}/reject`, { method: "POST", body: JSON.stringify({ reason }) });
 export const cancelSubscription = (id: string, reason: string) => request(`/admin/subscriptions/${id}/cancel`, { method: "POST", body: JSON.stringify({ reason }) });
 export const assignPlan = (body: Record<string, unknown>) => request("/admin/subscriptions/assign", { method: "POST", body: JSON.stringify(body) });
+
+// Home page banner slides (hero slider)
+type HeroSlide = import("./types").HeroSlide;
+const HERO = "/admin/content/hero-slides";
+export const getHeroSlides = () => request<{ status: string; data: HeroSlide[] }>(HERO).then((r) => r.data);
+export const createHeroSlide = (body: import("./types").HeroSlideText) =>
+  request<{ status: string; slide: HeroSlide; message: string }>(HERO, { method: "POST", body: JSON.stringify(body) });
+export const updateHeroSlide = (id: string, body: Partial<import("./types").HeroSlideText> & { isPublished?: boolean }) =>
+  request<{ status: string; changed: boolean; slide: HeroSlide; message?: string }>(`${HERO}/${id}`, { method: "PATCH", body: JSON.stringify(body) });
+export const deleteHeroSlide = (id: string) => request<{ status: string; message: string }>(`${HERO}/${id}`, { method: "DELETE" });
+export const reorderHeroSlides = (ids: string[]) =>
+  request<{ status: string; data: HeroSlide[] }>(`${HERO}/reorder`, { method: "POST", body: JSON.stringify({ ids }) }).then((r) => r.data);
+export const uploadHeroSlideImage = (id: string, body: { kind: "desktop" | "mobile"; filename: string; mimeType: string; base64Data: string }) =>
+  request<{ status: string; slide: HeroSlide; message: string }>(`${HERO}/${id}/image`, { method: "POST", body: JSON.stringify(body) });
+export const removeHeroSlideImage = (id: string, kind: "desktop" | "mobile") =>
+  request<{ status: string; changed: boolean; slide: HeroSlide; message: string }>(`${HERO}/${id}/image/remove`, { method: "POST", body: JSON.stringify({ kind }) });
+
+/** Talent pool: recommend selected professionals to one live job. Ineligible ones come back in `skipped`. */
+export async function recommendToJob(jobId: string, doctorIds: string[]): Promise<import("./types").RecommendListResult> {
+  return request(`/admin/candidates/recommend-to-job`, { method: "POST", body: JSON.stringify({ jobId, doctorIds }) });
+}

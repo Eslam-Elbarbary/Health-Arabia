@@ -135,7 +135,7 @@ textarea {
    Without scripts the delay still ends, so content always appears. */
 :root {
   /* First visit: page entrances wait for the preloader to lift (its minimum time is set by RouteTransitions) */
-  --enter-delay: calc(var(--pl-min, 3s) - 0.25s);
+  --enter-delay: calc(var(--pl-min, 0.7s) - 0.25s);
 }
 
 html[data-preloader] {
@@ -221,8 +221,8 @@ html[data-reveal-ready] [data-reveal-stagger]:not(.is-revealed) > * {
   background:
     radial-gradient(70% 60% at 50% 42%, rgba(27, 138, 138, 0.12), transparent 70%),
     linear-gradient(160deg, #ffffff 0%, #f1f8f8 55%, #e3f1f1 100%);
-  /* Failsafe without JavaScript (and if scripts stall): lifts by itself at the hard cap */
-  animation: preloader-failsafe 0.5s ease 5.5s forwards;
+  /* Failsafe without JavaScript (and if scripts stall): fully gone by the 3 s hard cap */
+  animation: preloader-failsafe 0.4s ease 2.6s forwards;
 }
 
 .site-preloader-inner {
@@ -414,7 +414,7 @@ html[data-reveal-ready] [data-reveal-stagger]:not(.is-revealed) > * {
   background: linear-gradient(90deg, var(--green-400), var(--green-500));
   transform: scaleX(0);
   transform-origin: left;
-  animation: pl-fill var(--pl-min, 3s) cubic-bezier(0.3, 0.1, 0.2, 1) forwards;
+  animation: pl-fill var(--pl-min, 0.7s) cubic-bezier(0.3, 0.1, 0.2, 1) forwards;
 }
 
 /* Soft particles drifting upwards */
@@ -618,7 +618,7 @@ html[data-route="go"] .route-veil-bar {
   }
 
   html:not([data-preloader]) .site-preloader {
-    animation: preloader-failsafe 0.01ms linear 1.6s forwards !important;
+    animation: preloader-failsafe 0.01ms linear 1s forwards !important;
   }
 
   html[data-preloader="done"] .site-preloader {

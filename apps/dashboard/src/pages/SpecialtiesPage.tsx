@@ -3,6 +3,7 @@ import { useRouter } from "../router";
 import { createSpecialty, getSpecialties, updateSpecialty } from "../api";
 import type { SpecialtiesResponse, SpecialtyRow } from "../types";
 import { HcDialog } from "../components/HcDialog";
+import { Button, Card, DataTable, EmptyState, ErrorState, PageHeader, StatusPill, Tabs, type DataColumn } from "../components/ui";
 
 type Status = "all" | "active" | "inactive";
 type Dialog =
@@ -20,6 +21,7 @@ function SpecialtyForm({
   onSaved,
   onEditExisting,
   onNeedConfirm,
+  onToggle,
 }: {
   row: SpecialtyRow | null;
   types: { slug: string; name: string }[];
@@ -27,6 +29,7 @@ function SpecialtyForm({
   onSaved: (message: string) => void;
   onEditExisting: (id: string) => void;
   onNeedConfirm: (body: Parameters<typeof updateSpecialty>[1], affected: number) => void;
+  onToggle?: () => void;
 }) {
   const [nameEn, setNameEn] = useState(row?.nameEn ?? "");
   const [nameAr, setNameAr] = useState(row?.nameAr ?? "");
@@ -124,6 +127,11 @@ function SpecialtyForm({
           </label>
         </div>
         <div className="hcDialogActions">
+          {row && onToggle && (
+            <button type="button" className="secondaryButton p4bPushLeft" onClick={onToggle} disabled={busy}>
+              {row.isActive ? "Deactivate…" : "Activate…"}
+            </button>
+          )}
           <button type="button" className="secondaryButton" onClick={onClose} disabled={busy}>
             Cancel
           </button>
@@ -226,160 +234,87 @@ export function SpecialtiesPage() {
 
   const typeBadges = (r: SpecialtyRow) =>
     r.healthcareTypes.length ? (
-      <span className="spBadges">
+      <span className="p4bChips">
         {r.healthcareTypes.map((t) => (
-          <span key={t.slug} className="roleBadge roleBadge-doctor">
+          <span key={t.slug} className="p4bChip">
             {t.name}
           </span>
         ))}
       </span>
     ) : (
-      <span className="statusPill statusPill-pending">Not offered anywhere</span>
+      <StatusPill label="Not offered anywhere" tone="warning" />
     );
-  const activePill = (r: SpecialtyRow) => <span className={`statusPill ${r.isActive ? "statusPill-approved" : "statusPill-draft"}`}>{r.isActive ? "Active" : "Inactive"}</span>;
+
+  const columns: DataColumn<SpecialtyRow>[] = [
+    { key: "en", header: "English name", width: "22%", render: (r) => <span className="uiCellPrimary">{r.nameEn}</span> },
+    { key: "ar", header: "Arabic name", width: "20%", render: (r) => <span className="appsCellText" dir="rtl" lang="ar">{r.nameAr}</span> },
+    { key: "types", header: "Healthcare Types", render: typeBadges },
+    { key: "status", header: "Status", width: 120, render: (r) => <StatusPill label={r.isActive ? "Active" : "Inactive"} tone={r.isActive ? "success" : "neutral"} /> },
+    { key: "order", header: "Order", width: 90, align: "right", render: (r) => <span className="appsCellDate">{r.sortOrder}</span> },
+    { key: "usage", header: "Used by", width: 220, render: (r) => <span className="uiCellSecondary">{usageText(r.usage)}</span> },
+  ];
 
   return (
-    <div className="queuePageWrapper hcPage">
-      <div className="queueHeaderRow">
-        <div>
-          <h1 className="queueTitle">Specialties</h1>
-          <p className="queueSubtitle">Each Healthcare Type has its own specialties. Registration and profile forms offer a professional only the specialties of their type.</p>
-        </div>
-        <div className="queueHeaderStatsPill">
-          <span>{data ? `${data.totals.all} specialties` : "Specialties"}</span>
-        </div>
-        <button type="button" className="confirmApproveBtn" onClick={() => setDialog({ kind: "form", row: null })}>
-          Add specialty
-        </button>
-      </div>
+    <div className="appsPage p4bPage">
+      <PageHeader
+        title="Specialties"
+        subtitle="Each Healthcare Type has its own specialties. Registration and profile forms offer a professional only the specialties of their type. Click a row to edit it."
+        actions={
+          <Button variant="primary" onClick={() => setDialog({ kind: "form", row: null })}>
+            Add specialty
+          </Button>
+        }
+      />
 
       {notice && (
-        <div className="noticeBanner" role="status">
-          {notice}{" "}
-          <button type="button" className="hcLinkButton" onClick={() => setNotice(null)}>
+        <div className="appsNotice" role="status">
+          <span>{notice}</span>
+          <button type="button" className="appsLinkButton" onClick={() => setNotice(null)}>
             Dismiss
           </button>
         </div>
       )}
-      {error && (
-        <div className="alertBox" role="alert">
-          <div className="alertContentWithRetry">
-            <span>{error}</span>
-            <button type="button" className="retryButton" onClick={load}>
-              Retry
-            </button>
+
+      <Card flush className="appsCard">
+        <div className="appsToolbar">
+          <Tabs ariaLabel="Healthcare Type" active={type} onChange={(id) => go({ type: id })} items={tabs.map((t) => ({ id: t.slug, label: t.name, count: data ? t.count : null }))} />
+          <div className="appsFilterRow">
+            <div className="appsSearch" role="search">
+              <svg className="appsSearchIcon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <circle cx="11" cy="11" r="7" />
+                <path d="M20 20l-3.5-3.5" />
+              </svg>
+              <input type="search" className="appsSearchInput" placeholder="Search English or Arabic name" aria-label="Search specialties" value={q} maxLength={100} onChange={(e) => setQ(e.target.value)} />
+            </div>
+            <select className="p4bSelect" aria-label="Filter by status" value={status} onChange={(e) => go({ status: e.target.value })}>
+              <option value="all">All statuses</option>
+              <option value="active">Active</option>
+              <option value="inactive">Inactive</option>
+            </select>
           </div>
+          {type === "unassigned" && <p className="p4bHint">Unassigned specialties are not offered in registration or profile forms. Edit one to choose its Healthcare Types.</p>}
         </div>
-      )}
 
-      <div className="spTabs" role="tablist" aria-label="Healthcare Type">
-        {tabs.map((t) => (
-          <button key={t.slug} type="button" role="tab" aria-selected={type === t.slug} className={`spTab ${type === t.slug ? "spTabActive" : ""}`} onClick={() => go({ type: t.slug })}>
-            {t.name} <span className="spTabCount">{t.count}</span>
-          </button>
-        ))}
-      </div>
-      {type === "unassigned" && <div className="noticeBanner pendingBanner">Unassigned specialties are not offered in registration or profile forms. Edit one to choose its Healthcare Types.</div>}
-
-      <div className="filterSection">
-        <div className="searchBox">
-          <input type="search" className="searchInput" placeholder="Search English or Arabic name" aria-label="Search specialties" value={q} maxLength={100} onChange={(e) => setQ(e.target.value)} />
-        </div>
-        <select className="filterSelect" aria-label="Filter by status" value={status} onChange={(e) => go({ status: e.target.value })}>
-          <option value="all">All statuses</option>
-          <option value="active">Active</option>
-          <option value="inactive">Inactive</option>
-        </select>
-      </div>
-
-      <div className="tableContainer">
-        {loading ? (
-          <div className="tableSkeletonWrapper" aria-busy="true">
-            {[1, 2, 3, 4, 5].map((i) => (
-              <div key={i} className="tableSkeletonRow">
-                <div className="skeletonBox textSkeleton" style={{ width: "25%" }} />
-                <div className="skeletonBox textSkeleton" style={{ width: "20%" }} />
-                <div className="skeletonBox badgeSkeleton" style={{ width: "15%" }} />
-              </div>
-            ))}
-          </div>
-        ) : rows.length === 0 ? (
-          <div className="tableEmptyState">
-            <h3 className="emptyStateTitle">No specialties here</h3>
-            <p className="emptyStateSubtitle">Try another Healthcare Type or clear the search, or add a specialty.</p>
-            <button type="button" className="emptyStateResetBtn" onClick={() => { setQ(""); go({ type: "all", status: "all", q: "" }); }}>
-              Clear filters
-            </button>
-          </div>
+        {error ? (
+          <div className="appsStateBox"><ErrorState message={error} onRetry={load} /></div>
         ) : (
-          <>
-            <table className="desktopTable spTable">
-              <thead>
-                <tr>
-                  <th>English name</th>
-                  <th>Arabic name</th>
-                  <th>Healthcare Types</th>
-                  <th>Status</th>
-                  <th>Order</th>
-                  <th>Used by</th>
-                  <th style={{ textAlign: "right" }}>Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((r) => (
-                  <tr key={r.id}>
-                    <td>
-                      <strong>{r.nameEn}</strong>
-                    </td>
-                    <td dir="rtl" lang="ar">
-                      {r.nameAr}
-                    </td>
-                    <td>{typeBadges(r)}</td>
-                    <td>{activePill(r)}</td>
-                    <td>{r.sortOrder}</td>
-                    <td className="hcSub">{usageText(r.usage)}</td>
-                    <td>
-                      <div className="hcSavedActions" style={{ justifyContent: "flex-end" }}>
-                        <button type="button" className="secondaryButton btnCompact" onClick={() => setDialog({ kind: "form", row: r })}>
-                          Edit
-                        </button>
-                        <button type="button" className="secondaryButton btnCompact" onClick={() => { setActionError(null); setDialog({ kind: "toggle", row: r }); }}>
-                          {r.isActive ? "Deactivate" : "Activate"}
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            <ul className="spCards">
-              {rows.map((r) => (
-                <li key={r.id} className="spCard">
-                  <div className="spCardTop">
-                    <strong>{r.nameEn}</strong>
-                    {activePill(r)}
-                  </div>
-                  <div dir="rtl" lang="ar" className="spCardAr">
-                    {r.nameAr}
-                  </div>
-                  {typeBadges(r)}
-                  <div className="hcSub">
-                    Order {r.sortOrder} · {usageText(r.usage)}
-                  </div>
-                  <div className="hcSavedActions">
-                    <button type="button" className="secondaryButton btnCompact" onClick={() => setDialog({ kind: "form", row: r })}>
-                      Edit
-                    </button>
-                    <button type="button" className="secondaryButton btnCompact" onClick={() => { setActionError(null); setDialog({ kind: "toggle", row: r }); }}>
-                      {r.isActive ? "Deactivate" : "Activate"}
-                    </button>
-                  </div>
-                </li>
-              ))}
-            </ul>
-          </>
+          <DataTable
+            caption="Specialties"
+            columns={columns}
+            rows={rows}
+            loading={loading}
+            getRowKey={(r) => r.id}
+            rowLabel={(r) => r.nameEn}
+            onRowClick={(r) => setDialog({ kind: "form", row: r })}
+            empty={
+              <div>
+                <EmptyState title="No specialties here" text="Try another Healthcare Type or clear the search, or add a specialty." />
+                <Button compact onClick={() => { setQ(""); go({ type: "all", status: "all", q: "" }); }}>Clear filters</Button>
+              </div>
+            }
+          />
         )}
-      </div>
+      </Card>
 
       {dialog?.kind === "form" && (
         <SpecialtyForm
@@ -389,6 +324,7 @@ export function SpecialtiesPage() {
           onSaved={done}
           onEditExisting={(id) => { setDialog(null); setTimeout(() => openEdit(id), 0); }}
           onNeedConfirm={(body, affected) => setDialog({ kind: "detach", row: dialog.row!, body, affected })}
+          onToggle={dialog.row ? () => { setActionError(null); setDialog({ kind: "toggle", row: dialog.row! }); } : undefined}
         />
       )}
 

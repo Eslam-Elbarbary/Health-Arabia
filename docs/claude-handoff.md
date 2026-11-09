@@ -1,24 +1,25 @@
-# Claude handoff (2026-11-04, candidate pipeline)
+# Claude handoff (2026-11-08, dashboard redesign)
 
-Branch `feature/candidate-pipeline` (not merged, not pushed). `576cf0d` = baseline commit of all earlier uncommitted work; candidate pipeline commits follow up to `60b60e1`. `main` is unchanged at `43afb58`. `apps/web/public/images/countries/gallery/` (~15MB) is still untracked on purpose.
+On `main` (the client merged `feature/candidate-pipeline` and committed up to `18c1a1d`). Everything below is uncommitted on `main`. History: `docs/client-requirements-progress.md`.
 
-Detail: `docs/client-requirements-progress.md` section "Candidate pipeline". Spec and plan in `docs/superpowers/`.
-
-## Done (verified)
-- Hospital sees only candidates the platform forwards (screened applicants) or recommends (from the database), anonymously; picks some; hire request; existing consent/identity/chat flow; HIRED.
-- Admin: Candidates tab per job, screening queue, suggestions, recommend from profile, close job.
-- Professional: simple statuses; recommendation hidden until selected; consent card with job details and a Closed state.
-- Privacy rule (`60b60e1`): if an Admin rejected a nomination and the professional later applies, the same candidacy restarts in PLATFORM_REVIEW with a new code and snapshot; old status/code/note kept in audit action `REJECTED_RECOMMENDATION_REOPENED_BY_APPLICATION`. Approved-account and open-job checks run first. Test: section `sectionRejectedRecommendationThenApply` (failed on the old code, passes now).
-- Preloader shows on every load (`?preloader=0` skips), bigger logo, logo centred (PNG art fills only left 157px of 272).
-- Tests (2026-11-05): `apps/api/test-candidate-pipeline.ts` all PASS (incl. new section), `test-e2e-workflow.ts` 11/11, `src/lib/candidates.test.ts`, `scripts/e2e/p9-admin.cjs`, `scripts/e2e/p9-web.cjs` (Playwright uses `channel: "chrome"`; bundled browser not installed). Typechecks api/dashboard/web clean.
-- Dev DB migrated (backup: session scratchpad `healtharabia-before-job-candidates.dump`). 38 "ZZ P9" test jobs closed.
+## Done, uncommitted (verified)
+- Homepage Phase 1 (`docs/health-arabia-homepage-enhancement.md`, checklist ticked): hero photos, compact search, jobs carousel, one-row ticker with pause, preloader min 0.7 s / cap 3 s.
+- Home hero slider (spec `docs/superpowers/specs/2026-11-05-home-hero-slider-design.md`): table `HomeHeroSlide` (migration `20261110100000_home_hero_slides`, applied; backup in session scratchpad), admin API `/admin/content/hero-slides`, dashboard page `/home-banners`, web `HeroSlider` with CSS 3D depth. 3 slides published (`apps/api/scripts/add-sample-hero-slides.ts`). Tests: `apps/api/test-hero-slides.ts` 71 PASS, `scripts/e2e/hero-banners-admin.cjs`, `scripts/e2e/hero-slider.cjs`.
+- Dashboard redesign Phase 1 (spec `docs/superpowers/specs/2026-11-08-dashboard-redesign-phase1.md`): Inter font (`@fontsource-variable/inter`), tokens, `src/status.ts` (human labels), new ui components, regrouped sidebar, new Applications list (row opens page) and Application page (actions, stepper, prev/next). API: detail returns submission/documents/reviewQueue. Test `scripts/e2e/dashboard-p1.cjs` PASS; `test-candidate-pipeline.ts` PASS; dashboard tsc + vite build OK.
+- Admin token helper for local tests: `scripts/e2e/admin-token.ts` (cookie `ha_admin_session`; `--revoke <t>`).
 
 ## Open
-- Client questions: real hospital name on the consent card (now "Confidential Client Institution"); plan prices/specialties/Arabic text (from earlier rounds).
-- `prisma migrate dev` broken on shadow DB (hospital_plans migration needs SAR currency). Use `migrate diff` + `migrate deploy`, or add SAR in that migration.
-- Admin release approve/reject/revoke have no state guards (can 500 on closed items). Apply does not lock the job row (rare race with close).
-- ZZ P8/P9 fixtures still exist (audit log is append-only; close, never delete).
-- Production builds pass (2026-11-05, from a temporary worktree so the dev servers were not touched): api `tsc`, dashboard `tsc + vite build` (chunk-size warning only), web `next build --webpack`. The default Turbopack build was not run: in the worktree it cannot follow linked node_modules; run `npm run build` in apps/web once the dev server is stopped.
+- Site content still shows duplicate "60 Employers" stats and "Location/Job Type" labels (client edits in Site content).
+- Some applied candidates have no Application row (list shows id null; opens job page) — data check.
+- `prisma migrate dev` broken on shadow DB (hospital_plans migration needs SAR); use `migrate diff` + `migrate deploy`.
+- Plans code (Starter/Professional/Enterprise, job limit enforced) conflicts with the homepage brief Phase 2 — client decision pending.
+- Two orphan API `tsx watch` processes (PIDs 1572, 8812) may still exist; API was restarted from a Claude session.
+
+- Dashboard redesign Phase 2 (spec `docs/superpowers/specs/2026-11-08-dashboard-redesign-phase2.md`): Jobs list (tabs, row opens job), Job page (Candidates / Job details / History, header actions), Recommend from Suggestions / a Healthcare list / Search. API: `GET /admin/jobs/:jobId/candidates/list-preview`, `POST /admin/jobs/:jobId/candidates/recommend-list` (skips ineligible), shared `recommendProfessionals()`. Tests: `test-recommend-list.ts`, `test-candidate-pipeline.ts`, `scripts/e2e/dashboard-p2.cjs` (67) + p1 PASS.
+
+- Dashboard redesign Phase 3 (spec `...-phase3.md`): Talent pool at `/healthcare-database` (lists panel, filter chips + More filters drawer, saved searches, selection: add/remove list, recommend to job), old `/healthcare-lists` URLs redirect; profile page restyled with candidacies + activity. API: `POST /admin/candidates/recommend-to-job`, `?listId=` on profile search. Tests: `test-recommend-list.ts`, `scripts/e2e/dashboard-p3.cjs` (74) + p1/p2 PASS. If the dashboard looks stale on Windows, restart Vite.
+
+- Dashboard redesign Phase 4: every page full width on the shared components (CSS in `src/styles/phase4-a.css` + `phase4-b.css`; `.appsPage`/`.talentPage` caps removed; tabs never show a scrollbar). Plan requests rows open the hospital account (Plan card: Activate/Decline/Cancel). Registrations "All" tab bug fixed. Unused: `KpiStatsBar`, `FilterBar`, `ReviewQueueTable`, `AdminHeader` (not deleted). Checks: dashboard tsc + vite build OK; e2e p1/p2/p3/hero-banners-admin PASS.
 
 ## Single next task
-User decides how to integrate `feature/candidate-pipeline` (merge to main or PR); before that, run the Turbopack web build with the dev server stopped.
+Ask the client for feedback on the redesigned dashboard; then commit the dashboard + homepage work (nothing committed since `18c1a1d`) when they approve.

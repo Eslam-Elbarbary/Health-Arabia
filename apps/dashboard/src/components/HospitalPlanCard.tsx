@@ -1,14 +1,15 @@
 import { useState } from "react";
-import { cancelSubscription } from "../api";
+import { cancelSubscription, rejectSubscription } from "../api";
 import type { AccountDetail, AccountSubscription } from "../types";
 import { ActivateDialog, AssignDialog, ReasonDialog } from "./PlanDialogs";
 import { priceText } from "../pages/PlansPage";
+import { Button, Card, StatusPill, Timeline } from "./ui";
+import { Fields } from "./ListSearch";
+import { statusInfo } from "../status";
 
 const fmt = (d: string | null) => (d ? new Date(d).toLocaleDateString(undefined, { dateStyle: "medium" }) : "—");
-const STATUS_LABEL: Record<string, string> = { PENDING_ACTIVATION: "Pending", ACTIVE: "Active", EXPIRED: "Expired", CANCELLED: "Cancelled", REJECTED: "Declined" };
-const STATUS_CLASS: Record<string, string> = { PENDING_ACTIVATION: "statusPill-pending", ACTIVE: "statusPill-approved", EXPIRED: "statusPill-draft", CANCELLED: "statusPill-draft", REJECTED: "statusPill-rejected" };
 
-type Dialog = "assign" | "activate" | "cancel" | null;
+type Dialog = "assign" | "activate" | "decline" | "cancel" | null;
 
 /** Plan card on a hospital's registration page: current plan, any pending request, history, and the Admin actions. */
 export function HospitalPlanCard({ account, onChanged, onNotify }: { account: AccountDetail; onChanged: () => void; onNotify?: (message: string) => void }) {
@@ -26,39 +27,17 @@ export function HospitalPlanCard({ account, onChanged, onNotify }: { account: Ac
   };
 
   return (
-    <div className="contentCard">
-      <div className="cardHeader">
-        <h2 className="cardTitle">Plan</h2>
-        <span className="cardPill">{active ? active.plan.name : "No active plan"}</span>
-      </div>
-
+    <Card title="Plan" actions={<StatusPill label={active ? active.plan.name : "No active plan"} tone={active ? "success" : "neutral"} />}>
       {active ? (
-        <div className="profileInfoGrid">
-          <div className="profileField">
-            <span className="fieldLabel">Current plan</span>
-            <span className="fieldValue highlightValue">{active.plan.name}</span>
-          </div>
-          <div className="profileField">
-            <span className="fieldLabel">Price</span>
-            <span className="fieldValue">{priceText(active.price.amount, active.price.currency, active.price.period)}</span>
-          </div>
-          <div className="profileField">
-            <span className="fieldLabel">Open jobs allowed</span>
-            <span className="fieldValue">{active.plan.maxActiveJobs === null ? "Unlimited" : active.plan.maxActiveJobs}</span>
-          </div>
-          <div className="profileField">
-            <span className="fieldLabel">Active since</span>
-            <span className="fieldValue">{fmt(active.activatedAt)}{active.endsAt ? ` · ends ${fmt(active.endsAt)}` : ""}</span>
-          </div>
-          {active.paymentReference && (
-            <div className="profileField">
-              <span className="fieldLabel">Payment reference</span>
-              <span className="fieldValue">{active.paymentReference}</span>
-            </div>
-          )}
-        </div>
+        <Fields rows={[
+          ["Current plan", active.plan.name],
+          ["Price", priceText(active.price.amount, active.price.currency, active.price.period)],
+          ["Open jobs allowed", active.plan.maxActiveJobs === null ? "Unlimited" : String(active.plan.maxActiveJobs)],
+          ["Active since", `${fmt(active.activatedAt)}${active.endsAt ? ` · ends ${fmt(active.endsAt)}` : ""}`],
+          active.paymentReference ? ["Payment reference", active.paymentReference] : null,
+        ]} />
       ) : (
-        <p className="fieldDescription">This hospital has no active plan, so it cannot post jobs until one is activated or assigned.</p>
+        <p className="uiMuted">This hospital has no active plan, so it cannot post jobs until one is activated or assigned.</p>
       )}
 
       {pending && (
@@ -67,29 +46,30 @@ export function HospitalPlanCard({ account, onChanged, onNotify }: { account: Ac
             <strong>Pending request: {pending.plan.name}</strong>
             <div className="hcSub">{priceText(pending.price.amount, pending.price.currency, pending.price.period)} · requested {fmt(pending.requestedAt)}</div>
           </div>
-          <button type="button" className="confirmApproveBtn btnCompact" onClick={() => setDialog("activate")}>Activate</button>
+          <div className="plRowActions">
+            <Button variant="primary" compact onClick={() => setDialog("activate")}>Activate</Button>
+            <Button compact onClick={() => setDialog("decline")}>Decline</Button>
+          </div>
         </div>
       )}
 
       <div className="plRowActions" style={{ marginTop: 16 }}>
-        <button type="button" className="btnApproveAction" onClick={() => setDialog("assign")}>Change / assign plan</button>
-        {active && (
-          <button type="button" className="btnRejectAction" onClick={() => setDialog("cancel")}>Cancel plan</button>
-        )}
+        <Button onClick={() => setDialog("assign")}>Change / assign plan</Button>
+        {active && <Button variant="danger" onClick={() => setDialog("cancel")}>Cancel plan</Button>}
       </div>
 
       {history.length > 0 && (
-        <div className="plHistory">
-          <h3 className="plHistoryTitle">Earlier plans and requests</h3>
-          <ul>
-            {history.map((s) => (
-              <li key={s.id}>
-                <span className={`statusPill ${STATUS_CLASS[s.status]}`}>{STATUS_LABEL[s.status]}</span>
-                <span>{s.plan.name} · {priceText(s.price.amount, s.price.currency, s.price.period)}</span>
-                <span className="hcSub">{fmt(s.requestedAt)}{s.note ? ` · ${s.note}` : ""}</span>
-              </li>
-            ))}
-          </ul>
+        <div className="appBlock">
+          <h3 className="appSubheading">Earlier plans and requests</h3>
+          <Timeline
+            items={history.map((s) => ({
+              id: s.id,
+              title: `${s.plan.name} · ${priceText(s.price.amount, s.price.currency, s.price.period)} · ${statusInfo(s.status, "subscription").label}`,
+              time: fmt(s.requestedAt),
+              meta: s.note || undefined,
+              tone: statusInfo(s.status, "subscription").tone,
+            }))}
+          />
         </div>
       )}
 
@@ -97,9 +77,12 @@ export function HospitalPlanCard({ account, onChanged, onNotify }: { account: Ac
       {dialog === "activate" && pending && (
         <ActivateDialog subscriptionId={pending.id} hospital={hospital} planName={pending.plan.name} amount={pending.price.amount} currency={pending.price.currency} period={pending.price.period} onClose={() => setDialog(null)} onDone={done} />
       )}
+      {dialog === "decline" && pending && (
+        <ReasonDialog title={`Decline ${pending.plan.name} for ${hospital}?`} label="Reason (shown in the history)" confirmLabel="Decline request" onClose={() => setDialog(null)} onSubmit={async (reason) => { await rejectSubscription(pending.id, reason); done("Request declined."); }} />
+      )}
       {dialog === "cancel" && active && (
         <ReasonDialog title={`Cancel the ${active.plan.name} plan?`} label="Reason (shown in the history)" confirmLabel="Cancel plan" onClose={() => setDialog(null)} onSubmit={async (reason) => { await cancelSubscription(active.id, reason); done("Plan cancelled. The hospital cannot post new jobs until it has an active plan."); }} />
       )}
-    </div>
+    </Card>
   );
 }

@@ -27,42 +27,69 @@ const NAV_GROUPS: NavGroup[] = [
   {
     title: "Hiring",
     items: [
-      { to: "/jobs", label: "Job approvals", icon: "M20 7H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2zM16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16", badge: true },
-      { to: "/applications", label: "Doctor applications", icon: "M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM14 2v6h6M8 13h8M8 17h5", badge: true },
+      { to: "/jobs", label: "Jobs", icon: "M20 7H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2zM16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16", badge: true },
+      { to: "/applications", label: "Applications", icon: "M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM14 2v6h6M8 13h8M8 17h5", badge: true },
       { to: "/hire-requests", label: "Hire requests", icon: "M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75", badge: true },
     ],
   },
   {
-    title: "Accounts",
+    title: "Professionals",
     items: [
-      { to: "/healthcare-registrations", label: "Healthcare registrations", icon: "M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM17 11l2 2 4-4", badge: true },
-      { to: "/accounts", label: "Hospital registrations", icon: "M3 21h18M5 21V7l7-4 7 4v14M9 21v-6h6v6M9 9h.01M15 9h.01M9 13h.01M15 13h.01", badge: true },
-      { to: "/plans", label: "Plans", icon: "M12 1v22M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6" },
-      { to: "/subscriptions", label: "Plan requests", icon: "M9 11l3 3L22 4M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11", badge: true },
-      { to: "/healthcare-database", label: "Healthcare database", icon: "M21 21l-4.35-4.35M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16zM8 11h6M11 8v6" },
-      { to: "/healthcare-lists", label: "Healthcare lists", icon: "M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01" },
-      { to: "/specialties", label: "Specialties", icon: "M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82zM7 7h.01" },
-      { to: "/doctor-changes", label: "Doctor profile edits", icon: "M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z", badge: true },
-      { to: "/facility-changes", label: "Facility profile changes", icon: "M3 21h18M5 21V7l7-4 7 4v14M9 21v-6h6v6", badge: true },
-      { to: "/deletion-requests", label: "Deletion requests", icon: "M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14M10 11v5M14 11v5", badge: true },
+      { to: "/healthcare-registrations", label: "New registrations", icon: "M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM17 11l2 2 4-4", badge: true },
+      { to: "/healthcare-database", label: "Talent pool", icon: "M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75" },
+      { to: "/doctor-changes", label: "Profile edits", icon: "M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z", badge: true },
     ],
   },
   {
-    title: "Website & platform",
+    title: "Hospitals",
     items: [
-      { to: "/directory", label: "Hospitals directory", icon: "M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11zM12 12a2 2 0 1 0 0-4 2 2 0 0 0 0 4z" },
+      { to: "/accounts", label: "New registrations", icon: "M3 21h18M5 21V7l7-4 7 4v14M9 21v-6h6v6M9 9h.01M15 9h.01M9 13h.01M15 13h.01", badge: true },
+      { to: "/facility-changes", label: "Profile changes", icon: "M3 21h18M5 21V7l7-4 7 4v14M9 21v-6h6v6", badge: true },
+      { to: "/plans", label: "Plans", icon: "M12 1v22M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6" },
+      { to: "/subscriptions", label: "Plan requests", icon: "M9 11l3 3L22 4M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11", badge: true },
+    ],
+  },
+  {
+    title: "Website",
+    items: [
+      { to: "/home-banners", label: "Home banners", icon: "M3 5h18v14H3zM3 15l5-5 4 4 3-3 6 6M15 9h.01" },
       { to: "/countries", label: "Countries", icon: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18" },
+      { to: "/directory", label: "Hospitals directory", icon: "M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11zM12 12a2 2 0 1 0 0-4 2 2 0 0 0 0 4z" },
       { to: "/reference-data", label: "Site content & lists", icon: "M4 6h16M4 12h16M4 18h10" },
       { to: "/settings", label: "Site settings & SEO", icon: "M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" },
+    ],
+  },
+  {
+    title: "System",
+    items: [
       { to: "/contact-submissions", label: "Contact messages", icon: "M4 4h16v12H5.2L4 17.2zM8 9h8M8 12h5", badge: true },
+      { to: "/deletion-requests", label: "Deletion requests", icon: "M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14M10 11v5M14 11v5", badge: true },
+      { to: "/specialties", label: "Specialties", icon: "M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82zM7 7h.01" },
       { to: "/audit", label: "Activity history", icon: "M12 8v5l3 2M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0z" },
     ],
   },
 ];
+const DEFAULT_OPEN: Record<string, boolean> = Object.fromEntries(NAV_GROUPS.filter((g) => g.title).map((g) => [g.title!, true]));
+const NAV_STORAGE_KEY = "ha_admin_nav_groups_v2";
+// Titles for detail / create pages shown as the last breadcrumb
+const DETAIL_TITLES: Record<string, string> = {
+  "/accounts/:id": "Hospital review",
+  "/healthcare-registrations/:id": "Registration review",
+  "/facility-changes/:id": "Change review",
+  "/doctor-changes/:id": "Edit review",
+  "/jobs/:id": "Job details",
+  "/hire-requests/:id": "Request details",
+  "/applications/:id": "Application",
+  "/contact-submissions/:id": "Message",
+  "/countries/new": "Add country",
+  "/countries/:id": "Country",
+  "/deletion-requests/:id": "Request details",
+  "/healthcare-database/:id": "Profile",
+};
 const NAV_TARGETS = NAV_GROUPS.flatMap((g) => g.items.map((i) => i.to));
 
 function resolveActiveNav(path: string, search: string): string | null {
-  const basePath = path.replace(/\/:id$/, "");
+  const basePath = path.replace(/\/(:id|new)$/, "");
   const current = new URLSearchParams(search);
   let best: string | null = null;
   let bestSpecificity = -1;
@@ -98,35 +125,11 @@ export function AdminShell({
   const { path, search, navigate } = useRouter();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
-  const isAccountsActive = path === "/accounts" || path === "/accounts/:id";
-  const isHealthcareActive = path === "/healthcare-registrations" || path === "/healthcare-registrations/:id";
-  const isChangesActive = path === "/facility-changes" || path === "/facility-changes/:id";
-  const isDoctorChangesActive = path === "/doctor-changes" || path === "/doctor-changes/:id";
-  const isJobsActive = path === "/jobs" || path === "/jobs/:id";
-  const isHiresActive = path === "/hire-requests" || path === "/hire-requests/:id";
-  const isApplicationsActive = path === "/applications" || path === "/applications/:id";
-  const PLATFORM_TITLES: Record<string, string> = {
-    "/overview": "Overview",
-    "/directory": "Hospitals directory",
-    "/reference-data": "Site content & lists",
-    "/contact-submissions": "Contact messages",
-    "/contact-submissions/:id": "Contact message",
-    "/countries": "Countries",
-    "/countries/new": "Add country",
-    "/countries/:id": "Country",
-    "/settings": "Site settings & SEO",
-    "/deletion-requests": "Deletion requests",
-    "/deletion-requests/:id": "Deletion request",
-    "/audit": "Activity history",
-    "/healthcare-database": "Healthcare database",
-    "/healthcare-database/:id": "Healthcare profile",
-    "/healthcare-lists": "Healthcare lists",
-    "/specialties": "Specialties",
-    "/plans": "Plans",
-    "/subscriptions": "Plan requests",
-    "/healthcare-lists/:id": "Healthcare list",
-  };
   const activeNav = resolveActiveNav(path, search);
+  // Breadcrumb: Group / Page / Detail, all derived from the nav so labels never drift
+  const activeGroup = NAV_GROUPS.find((g) => g.items.some((i) => i.to === activeNav));
+  const activeItem = activeGroup?.items.find((i) => i.to === activeNav);
+  const detailTitle = DETAIL_TITLES[path] ?? (path.endsWith("/:id") ? "Details" : null);
 
   // Badge counts only where an administrator needs to act
   const badges: Record<string, number> = {
@@ -145,17 +148,17 @@ export function AdminShell({
   // Group open/closed state is remembered; the group holding the current page is always open
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>(() => {
     try {
-      const saved = JSON.parse(localStorage.getItem("ha_admin_nav_groups") || "{}");
-      return { Hiring: true, Accounts: true, "Website & platform": true, ...saved };
+      const saved = JSON.parse(localStorage.getItem(NAV_STORAGE_KEY) || "{}");
+      return { ...DEFAULT_OPEN, ...(saved && typeof saved === "object" ? saved : {}) };
     } catch {
-      return { Hiring: true, Accounts: true, "Website & platform": true };
+      return { ...DEFAULT_OPEN };
     }
   });
   const toggleGroup = (title: string) =>
     setOpenGroups((prev) => {
       const next = { ...prev, [title]: !prev[title] };
       try {
-        localStorage.setItem("ha_admin_nav_groups", JSON.stringify(next));
+        localStorage.setItem(NAV_STORAGE_KEY, JSON.stringify(next));
       } catch {
         // storage unavailable: state still works for this session
       }
@@ -174,7 +177,7 @@ export function AdminShell({
       aria-current={activeNav === item.to ? "page" : undefined}
       onClick={() => handleNavClick(item.to)}
     >
-      <svg className="navIcon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <svg className="navIcon" width="18" height="18" strokeWidth="1.75" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
         <path d={item.icon} />
       </svg>
       <span className="navItemLabel">{item.label}</span>
@@ -202,7 +205,7 @@ export function AdminShell({
       <aside className={`adminSidebar ${mobileMenuOpen ? "sidebarOpen" : ""}`}>
         {/* Sidebar Brand Header */}
         <div className="sidebarBrand">
-          <div className="sidebarLogoContainer" onClick={() => handleNavClick("/accounts")}>
+          <div className="sidebarLogoContainer" onClick={() => handleNavClick("/overview")}>
             <img
               src="/brand/health-arabia-logo.png"
               alt="Health Arabia"
@@ -217,10 +220,6 @@ export function AdminShell({
           >
             ×
           </button>
-        </div>
-
-        <div className="sidebarBadgeSection">
-          <span className="adminPortalPill">Platform Administration</span>
         </div>
 
         {/* Navigation Sections */}
@@ -285,135 +284,36 @@ export function AdminShell({
               </svg>
             </button>
 
-            {/* Breadcrumb Navigation */}
             <nav className="topBreadcrumbs" aria-label="Breadcrumbs">
-              <span
-                className="breadcrumbItem breadcrumbLink"
-                onClick={() => handleNavClick("/accounts")}
-              >
-                Platform Console
-              </span>
-              <span className="breadcrumbSeparator">/</span>
-              {isAccountsActive && (
+              {activeGroup?.title && (
                 <>
-                  <span
-                    className={`breadcrumbItem ${path === "/accounts" ? "breadcrumbActive" : "breadcrumbLink"}`}
-                    onClick={() => handleNavClick("/accounts")}
-                  >
-                    Hospital registrations
-                  </span>
-                  {path === "/accounts/:id" && (
-                    <>
-                      <span className="breadcrumbSeparator">/</span>
-                      <span className="breadcrumbItem breadcrumbActive">Account Inspection</span>
-                    </>
-                  )}
+                  <span className="breadcrumbItem">{activeGroup.title}</span>
+                  <span className="breadcrumbSeparator" aria-hidden="true">/</span>
                 </>
               )}
-              {isHealthcareActive && (
+              {activeItem && (
+                detailTitle ? (
+                  <button type="button" className="breadcrumbItem breadcrumbLink" onClick={() => handleNavClick(activeItem.to)}>{activeItem.label}</button>
+                ) : (
+                  <span className="breadcrumbItem breadcrumbActive" aria-current="page">{activeItem.label}</span>
+                )
+              )}
+              {detailTitle && (
                 <>
-                  <span
-                    className={`breadcrumbItem ${path === "/healthcare-registrations" ? "breadcrumbActive" : "breadcrumbLink"}`}
-                    onClick={() => handleNavClick("/healthcare-registrations")}
-                  >
-                    Healthcare registrations
-                  </span>
-                  {path === "/healthcare-registrations/:id" && (
-                    <>
-                      <span className="breadcrumbSeparator">/</span>
-                      <span className="breadcrumbItem breadcrumbActive">Registration review</span>
-                    </>
-                  )}
+                  {activeItem && <span className="breadcrumbSeparator" aria-hidden="true">/</span>}
+                  <span className="breadcrumbItem breadcrumbActive" aria-current="page">{detailTitle}</span>
                 </>
               )}
-              {isChangesActive && (
-                <>
-                  <span
-                    className={`breadcrumbItem ${path === "/facility-changes" ? "breadcrumbActive" : "breadcrumbLink"}`}
-                    onClick={() => handleNavClick("/facility-changes")}
-                  >
-                    Facility Profile Changes
-                  </span>
-                  {path === "/facility-changes/:id" && (
-                    <>
-                      <span className="breadcrumbSeparator">/</span>
-                      <span className="breadcrumbItem breadcrumbActive">Field Comparison Review</span>
-                    </>
-                  )}
-                </>
-              )}
-              {isDoctorChangesActive && (
-                <>
-                  <span
-                    className={`breadcrumbItem ${path === "/doctor-changes" ? "breadcrumbActive" : "breadcrumbLink"}`}
-                    onClick={() => handleNavClick("/doctor-changes")}
-                  >
-                    Doctor Profile Changes
-                  </span>
-                  {path === "/doctor-changes/:id" && (
-                    <>
-                      <span className="breadcrumbSeparator">/</span>
-                      <span className="breadcrumbItem breadcrumbActive">Doctor Profile Diff Review</span>
-                    </>
-                  )}
-                </>
-              )}
-              {isJobsActive && (
-                <>
-                  <span
-                    className={`breadcrumbItem ${path === "/jobs" ? "breadcrumbActive" : "breadcrumbLink"}`}
-                    onClick={() => handleNavClick("/jobs")}
-                  >
-                    Job Moderation Queue
-                  </span>
-                  {path === "/jobs/:id" && (
-                    <>
-                      <span className="breadcrumbSeparator">/</span>
-                      <span className="breadcrumbItem breadcrumbActive">Job Requisition Inspection</span>
-                    </>
-                  )}
-                </>
-              )}
-              {isHiresActive && (
-                <>
-                  <span
-                    className={`breadcrumbItem ${path === "/hire-requests" ? "breadcrumbActive" : "breadcrumbLink"}`}
-                    onClick={() => handleNavClick("/hire-requests")}
-                  >
-                    Hire requests
-                  </span>
-                  {path === "/hire-requests/:id" && (
-                    <>
-                      <span className="breadcrumbSeparator">/</span>
-                      <span className="breadcrumbItem breadcrumbActive">Request details</span>
-                    </>
-                  )}
-                </>
-              )}
-              {isApplicationsActive && (
-                <>
-                  <span
-                    className={`breadcrumbItem ${path === "/applications" ? "breadcrumbActive" : "breadcrumbLink"}`}
-                    onClick={() => handleNavClick("/applications")}
-                  >
-                    Doctor Applications
-                  </span>
-                  {path === "/applications/:id" && (
-                    <>
-                      <span className="breadcrumbSeparator">/</span>
-                      <span className="breadcrumbItem breadcrumbActive">Application Detail</span>
-                    </>
-                  )}
-                </>
-              )}
-              {PLATFORM_TITLES[path] && <span className="breadcrumbItem breadcrumbActive">{PLATFORM_TITLES[path]}</span>}
             </nav>
           </div>
 
           <div className="topBarRight">
-            <div className="topAdminIdentity">
-              <span className="topAdminEmail" title={user.email || undefined}>{user.email}</span>
-              <span className="topAdminRole">Platform administrator</span>
+            <div className="topAdminUser">
+              <span className="topAdminAvatar" aria-hidden="true">{(user.displayName || user.email || "A").trim().charAt(0).toUpperCase()}</span>
+              <div className="topAdminIdentity">
+                <span className="topAdminEmail" title={user.email || undefined}>{user.email}</span>
+                <span className="topAdminRole">Platform administrator</span>
+              </div>
             </div>
 
             <button
@@ -445,9 +345,12 @@ export function AdminShell({
         <main className="adminPageContent">{children}</main>
 
         <footer className="adminFooter">
-          <span>Copyright © 2026</span>{" "}
-          <a href="https://www.qeematech.net/" target="_blank" rel="noopener noreferrer">QEEMATECH</a>{" "}
-          <span>| All Rights Reserved</span>
+          <span>Health Arabia admin</span>
+          <span className="adminFooterCopy">
+            Copyright © 2026{" "}
+            <a href="https://www.qeematech.net/" target="_blank" rel="noopener noreferrer">QEEMATECH</a>
+            {" · "}All rights reserved
+          </span>
         </footer>
       </div>
     </div>
