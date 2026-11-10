@@ -1,3 +1,4 @@
+import { tr } from "../i18n";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "../router";
 import { createSpecialty, getSpecialties, updateSpecialty } from "../api";
@@ -12,7 +13,7 @@ type Dialog =
   | { kind: "detach"; row: SpecialtyRow; body: Parameters<typeof updateSpecialty>[1]; affected: number };
 
 const usageText = (u: SpecialtyRow["usage"]) =>
-  `${u.professionals} ${u.professionals === 1 ? "professional" : "professionals"} · ${u.jobs} ${u.jobs === 1 ? "job" : "jobs"}`;
+  tr("{p} professionals · {j} jobs", { p: u.professionals, j: u.jobs });
 
 function SpecialtyForm({
   row,
@@ -46,21 +47,21 @@ function SpecialtyForm({
     e.preventDefault();
     setError(null);
     setExistingId(null);
-    if (!nameEn.trim() || !nameAr.trim()) return setError("Enter both the English and the Arabic name.");
-    if (selected.length === 0) return setError("Choose at least one Healthcare Type.");
+    if (!nameEn.trim() || !nameAr.trim()) return setError(tr("Enter both the English and the Arabic name."));
+    if (selected.length === 0) return setError(tr("Choose at least one Healthcare Type."));
     const sortOrder = order.trim() === "" ? undefined : Number(order);
-    if (sortOrder !== undefined && !Number.isInteger(sortOrder)) return setError("Order must be a whole number.");
+    if (sortOrder !== undefined && !Number.isInteger(sortOrder)) return setError(tr("Order must be a whole number."));
     setBusy(true);
     try {
       if (!row) {
         await createSpecialty({ nameEn: nameEn.trim(), nameAr: nameAr.trim(), healthcareTypes: selected, isActive, sortOrder });
-        onSaved("Specialty added.");
+        onSaved(tr("Specialty added."));
       } else {
         const typesChanged = selected.slice().sort().join() !== row.healthcareTypes.map((t) => t.slug).sort().join();
         const body: Parameters<typeof updateSpecialty>[1] = { nameEn: nameEn.trim(), nameAr: nameAr.trim(), isActive, ...(sortOrder !== undefined ? { sortOrder } : {}), ...(typesChanged ? { healthcareTypes: selected } : {}) };
         try {
           await updateSpecialty(row.id, body);
-          onSaved("Specialty saved.");
+          onSaved(tr("Specialty saved."));
         } catch (err: any) {
           if (err.code === "IN_USE") return onNeedConfirm(body, err.data?.affected ?? 0);
           throw err;
@@ -68,13 +69,13 @@ function SpecialtyForm({
       }
     } catch (err: any) {
       if (err.code === "NAME_EXISTS" && err.data?.existingId) setExistingId(err.data.existingId);
-      setError(err.message || "Something went wrong.");
+      setError(err.message || tr("Something went wrong."));
       setBusy(false);
     }
   };
 
   return (
-    <HcDialog title={row ? "Edit specialty" : "Add specialty"} onClose={onClose} labelledBy="sp-form-title" wide>
+    <HcDialog title={row ? tr("Edit specialty") : tr("Add specialty")} onClose={onClose} labelledBy="sp-form-title" wide>
       <form onSubmit={submit} noValidate>
         {error && (
           <div className="modalErrorMessage" role="alert">
@@ -83,7 +84,7 @@ function SpecialtyForm({
               <>
                 {" "}
                 <button type="button" className="hcLinkButton" onClick={() => onEditExisting(existingId)}>
-                  Edit existing
+                  {tr("Edit existing")}
                 </button>
               </>
             )}
@@ -92,19 +93,19 @@ function SpecialtyForm({
         <div className="spFormGrid">
           <div className="formGroup">
             <label className="formLabel" htmlFor="sp-name-en">
-              English name
+              {tr("English name")}
             </label>
             <input id="sp-name-en" className="formInput" maxLength={120} value={nameEn} onChange={(e) => setNameEn(e.target.value)} data-autofocus />
           </div>
           <div className="formGroup">
             <label className="formLabel" htmlFor="sp-name-ar">
-              Arabic name
+              {tr("Arabic name")}
             </label>
             <input id="sp-name-ar" className="formInput" dir="rtl" lang="ar" maxLength={120} value={nameAr} onChange={(e) => setNameAr(e.target.value)} />
           </div>
         </div>
         <fieldset className="spTypesField">
-          <legend className="formLabel">Healthcare Types</legend>
+          <legend className="formLabel">{tr("Healthcare Types")}</legend>
           <div className="spTypeChecks">
             {types.map((t) => (
               <label key={t.slug} className="spTypeCheck">
@@ -117,26 +118,26 @@ function SpecialtyForm({
         <div className="spFormGrid">
           <div className="formGroup">
             <label className="formLabel" htmlFor="sp-order">
-              Order {row ? "" : "(optional)"}
+              {tr("Order")} {row ? "" : tr("(optional)")}
             </label>
             <input id="sp-order" className="formInput" inputMode="numeric" value={order} onChange={(e) => setOrder(e.target.value)} />
           </div>
           <label className="spTypeCheck spActiveCheck">
             <input type="checkbox" checked={isActive} onChange={(e) => setIsActive(e.target.checked)} />
-            <span>Active</span>
+            <span>{tr("Active")}</span>
           </label>
         </div>
         <div className="hcDialogActions">
           {row && onToggle && (
             <button type="button" className="secondaryButton p4bPushLeft" onClick={onToggle} disabled={busy}>
-              {row.isActive ? "Deactivate…" : "Activate…"}
+              {row.isActive ? tr("Deactivate…") : tr("Activate…")}
             </button>
           )}
           <button type="button" className="secondaryButton" onClick={onClose} disabled={busy}>
-            Cancel
+            {tr("Cancel")}
           </button>
           <button type="submit" className="confirmApproveBtn" disabled={busy}>
-            {busy ? "Saving…" : row ? "Save" : "Add specialty"}
+            {busy ? tr("Saving…") : row ? tr("Save") : tr("Add specialty")}
           </button>
         </div>
       </form>
@@ -191,7 +192,7 @@ export function SpecialtiesPage() {
         if (type === "all" && status === "all" && !urlQ) setAllTypes(res.types.map((t) => ({ slug: t.slug, name: t.name })));
         else setAllTypes((cur) => (cur.length ? cur : res.types.map((t) => ({ slug: t.slug, name: t.name }))));
       })
-      .catch((e) => setError(e.message || "Could not load specialties."))
+      .catch((e) => setError(e.message || tr("Could not load specialties.")))
       .finally(() => setLoading(false));
   }, [type, status, urlQ]);
   useEffect(load, [load]);
@@ -209,7 +210,7 @@ export function SpecialtiesPage() {
       await updateSpecialty(row.id, body);
       done(message);
     } catch (err: any) {
-      setActionError(err.message || "Something went wrong.");
+      setActionError(err.message || tr("Something went wrong."));
     } finally {
       setBusy(false);
     }
@@ -217,9 +218,9 @@ export function SpecialtiesPage() {
 
   const rows = data?.data ?? [];
   const tabs = [
-    { slug: "all", name: "All", count: data?.totals.all ?? 0 },
+    { slug: "all", name: tr("All"), count: data?.totals.all ?? 0 },
     ...(data?.types ?? []).map((t) => ({ slug: t.slug, name: t.name, count: t.count })),
-    { slug: "unassigned", name: "Unassigned", count: data?.totals.unassigned ?? 0 },
+    { slug: "unassigned", name: tr("Unassigned"), count: data?.totals.unassigned ?? 0 },
   ];
   const openEdit = (id: string) => {
     const r = rows.find((x) => x.id === id);
@@ -227,7 +228,7 @@ export function SpecialtiesPage() {
     else {
       go({ type: "all", status: "all", q: "" });
       setQ("");
-      setNotice("The specialty is in the full list. Open it from there.");
+      setNotice(tr("The specialty is in the full list. Open it from there."));
       setDialog(null);
     }
   };
@@ -242,26 +243,26 @@ export function SpecialtiesPage() {
         ))}
       </span>
     ) : (
-      <StatusPill label="Not offered anywhere" tone="warning" />
+      <StatusPill label={tr("Not offered anywhere")} tone="warning" />
     );
 
   const columns: DataColumn<SpecialtyRow>[] = [
-    { key: "en", header: "English name", width: "22%", render: (r) => <span className="uiCellPrimary">{r.nameEn}</span> },
-    { key: "ar", header: "Arabic name", width: "20%", render: (r) => <span className="appsCellText" dir="rtl" lang="ar">{r.nameAr}</span> },
-    { key: "types", header: "Healthcare Types", render: typeBadges },
-    { key: "status", header: "Status", width: 120, render: (r) => <StatusPill label={r.isActive ? "Active" : "Inactive"} tone={r.isActive ? "success" : "neutral"} /> },
-    { key: "order", header: "Order", width: 90, align: "right", render: (r) => <span className="appsCellDate">{r.sortOrder}</span> },
-    { key: "usage", header: "Used by", width: 220, render: (r) => <span className="uiCellSecondary">{usageText(r.usage)}</span> },
+    { key: "en", header: tr("English name"), width: "22%", render: (r) => <span className="uiCellPrimary">{r.nameEn}</span> },
+    { key: "ar", header: tr("Arabic name"), width: "20%", render: (r) => <span className="appsCellText" dir="rtl" lang="ar">{r.nameAr}</span> },
+    { key: "types", header: tr("Healthcare Types"), render: typeBadges },
+    { key: "status", header: tr("Status"), width: 120, render: (r) => <StatusPill label={r.isActive ? tr("Active") : tr("Inactive")} tone={r.isActive ? "success" : "neutral"} /> },
+    { key: "order", header: tr("Order"), width: 90, align: "right", render: (r) => <span className="appsCellDate">{r.sortOrder}</span> },
+    { key: "usage", header: tr("Used by"), width: 220, render: (r) => <span className="uiCellSecondary">{usageText(r.usage)}</span> },
   ];
 
   return (
     <div className="appsPage p4bPage">
       <PageHeader
-        title="Specialties"
-        subtitle="Each Healthcare Type has its own specialties. Registration and profile forms offer a professional only the specialties of their type. Click a row to edit it."
+        title={tr("Specialties")}
+        subtitle={tr("Each Healthcare Type has its own specialties. Registration and profile forms offer a professional only the specialties of their type. Click a row to edit it.")}
         actions={
           <Button variant="primary" onClick={() => setDialog({ kind: "form", row: null })}>
-            Add specialty
+            {tr("Add specialty")}
           </Button>
         }
       />
@@ -270,36 +271,36 @@ export function SpecialtiesPage() {
         <div className="appsNotice" role="status">
           <span>{notice}</span>
           <button type="button" className="appsLinkButton" onClick={() => setNotice(null)}>
-            Dismiss
+            {tr("Dismiss")}
           </button>
         </div>
       )}
 
       <Card flush className="appsCard">
         <div className="appsToolbar">
-          <Tabs ariaLabel="Healthcare Type" active={type} onChange={(id) => go({ type: id })} items={tabs.map((t) => ({ id: t.slug, label: t.name, count: data ? t.count : null }))} />
+          <Tabs ariaLabel={tr("Healthcare Type")} active={type} onChange={(id) => go({ type: id })} items={tabs.map((t) => ({ id: t.slug, label: t.name, count: data ? t.count : null }))} />
           <div className="appsFilterRow">
             <div className="appsSearch" role="search">
               <svg className="appsSearchIcon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                 <circle cx="11" cy="11" r="7" />
                 <path d="M20 20l-3.5-3.5" />
               </svg>
-              <input type="search" className="appsSearchInput" placeholder="Search English or Arabic name" aria-label="Search specialties" value={q} maxLength={100} onChange={(e) => setQ(e.target.value)} />
+              <input type="search" className="appsSearchInput" placeholder={tr("Search English or Arabic name")} aria-label={tr("Search specialties")} value={q} maxLength={100} onChange={(e) => setQ(e.target.value)} />
             </div>
-            <select className="p4bSelect" aria-label="Filter by status" value={status} onChange={(e) => go({ status: e.target.value })}>
-              <option value="all">All statuses</option>
-              <option value="active">Active</option>
-              <option value="inactive">Inactive</option>
+            <select className="p4bSelect" aria-label={tr("Filter by status")} value={status} onChange={(e) => go({ status: e.target.value })}>
+              <option value="all">{tr("All statuses")}</option>
+              <option value="active">{tr("Active")}</option>
+              <option value="inactive">{tr("Inactive")}</option>
             </select>
           </div>
-          {type === "unassigned" && <p className="p4bHint">Unassigned specialties are not offered in registration or profile forms. Edit one to choose its Healthcare Types.</p>}
+          {type === "unassigned" && <p className="p4bHint">{tr("Unassigned specialties are not offered in registration or profile forms. Edit one to choose its Healthcare Types.")}</p>}
         </div>
 
         {error ? (
           <div className="appsStateBox"><ErrorState message={error} onRetry={load} /></div>
         ) : (
           <DataTable
-            caption="Specialties"
+            caption={tr("Specialties")}
             columns={columns}
             rows={rows}
             loading={loading}
@@ -308,8 +309,8 @@ export function SpecialtiesPage() {
             onRowClick={(r) => setDialog({ kind: "form", row: r })}
             empty={
               <div>
-                <EmptyState title="No specialties here" text="Try another Healthcare Type or clear the search, or add a specialty." />
-                <Button compact onClick={() => { setQ(""); go({ type: "all", status: "all", q: "" }); }}>Clear filters</Button>
+                <EmptyState title={tr("No specialties here")} text={tr("Try another Healthcare Type or clear the search, or add a specialty.")} />
+                <Button compact onClick={() => { setQ(""); go({ type: "all", status: "all", q: "" }); }}>{tr("Clear filters")}</Button>
               </div>
             }
           />
@@ -329,7 +330,7 @@ export function SpecialtiesPage() {
       )}
 
       {dialog?.kind === "toggle" && (
-        <HcDialog title={dialog.row.isActive ? "Deactivate specialty?" : "Activate specialty?"} onClose={() => setDialog(null)} labelledBy="sp-toggle-title">
+        <HcDialog title={dialog.row.isActive ? tr("Deactivate specialty?") : tr("Activate specialty?")} onClose={() => setDialog(null)} labelledBy="sp-toggle-title">
           <p className="hcMuted">
             {dialog.row.isActive
               ? `“${dialog.row.nameEn}” will no longer be offered in new registrations or job forms. Professionals and jobs that already use it keep it.`
@@ -338,27 +339,27 @@ export function SpecialtiesPage() {
           {actionError && <div className="modalErrorMessage" role="alert">{actionError}</div>}
           <div className="hcDialogActions">
             <button type="button" className="secondaryButton" onClick={() => setDialog(null)} disabled={busy} data-autofocus>
-              Cancel
+              {tr("Cancel")}
             </button>
             <button type="button" className={dialog.row.isActive ? "confirmRejectBtn" : "confirmApproveBtn"} disabled={busy} onClick={() => runUpdate(dialog.row, { isActive: !dialog.row.isActive }, dialog.row.isActive ? "Specialty deactivated." : "Specialty activated.")}>
-              {busy ? "Working…" : dialog.row.isActive ? "Deactivate" : "Activate"}
+              {busy ? tr("Working…") : dialog.row.isActive ? tr("Deactivate") : tr("Activate")}
             </button>
           </div>
         </HcDialog>
       )}
 
       {dialog?.kind === "detach" && (
-        <HcDialog title="Stop offering this specialty to a Healthcare Type?" onClose={() => setDialog(null)} labelledBy="sp-detach-title">
+        <HcDialog title={tr("Stop offering this specialty to a Healthcare Type?")} onClose={() => setDialog(null)} labelledBy="sp-detach-title">
           <p className="hcMuted">
-            {dialog.affected} {dialog.affected === 1 ? "professional" : "professionals"} of the removed Healthcare Type use “{dialog.row.nameEn}”. They keep it, but it will no longer be offered to new registrations or profile edits of that type.
+            {dialog.affected} {dialog.affected === 1 ? "professional" : "professionals"} {tr("of the removed Healthcare Type use “")}{dialog.row.nameEn}{tr("”. They keep it, but it will no longer be offered to new registrations or profile edits of that type.")}
           </p>
           {actionError && <div className="modalErrorMessage" role="alert">{actionError}</div>}
           <div className="hcDialogActions">
             <button type="button" className="secondaryButton" onClick={() => setDialog(null)} disabled={busy} data-autofocus>
-              Cancel
+              {tr("Cancel")}
             </button>
             <button type="button" className="confirmRejectBtn" disabled={busy} onClick={() => runUpdate(dialog.row, { ...dialog.body, confirmDetach: true }, "Specialty saved.")}>
-              {busy ? "Working…" : "Save anyway"}
+              {busy ? tr("Working…") : tr("Save anyway")}
             </button>
           </div>
         </HcDialog>

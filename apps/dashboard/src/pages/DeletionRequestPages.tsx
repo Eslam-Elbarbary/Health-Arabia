@@ -1,3 +1,4 @@
+import { tr } from "../i18n";
 import { useEffect, useState } from "react";
 import type { DeletionAction, DeletionRequestDetail, DeletionRequestsResponse } from "../types";
 import { decideDeletionRequest, getDeletionRequest, getDeletionRequests } from "../api";
@@ -10,12 +11,12 @@ import { formatDate, formatDateTime } from "../lib/format";
 type Row = DeletionRequestsResponse["items"][number];
 const ACTION_LABEL: Record<DeletionAction, string> = { review: "Start review", reject: "Decline request", complete: "Complete and deactivate" };
 const TABS: Array<{ id: string; label: string }> = [
-  { id: "ALL", label: "All" },
-  { id: "REQUESTED", label: "Requested" },
-  { id: "IN_REVIEW", label: "In review" },
-  { id: "COMPLETED", label: "Completed" },
-  { id: "REJECTED", label: "Rejected" },
-  { id: "CANCELLED", label: "Cancelled" },
+  { id: "ALL", label: tr("All") },
+  { id: "REQUESTED", label: tr("Requested") },
+  { id: "IN_REVIEW", label: tr("In review") },
+  { id: "COMPLETED", label: tr("Completed") },
+  { id: "REJECTED", label: tr("Rejected") },
+  { id: "CANCELLED", label: tr("Cancelled") },
 ];
 const roleLabel = (role: string) => (role === "DOCTOR" ? "Healthcare professional" : role === "FACILITY" ? "Hospital" : statusLabel(role));
 
@@ -34,7 +35,7 @@ export function DeletionRequestsPage() {
     let alive = true;
     setData(null);
     setError(null);
-    getDeletionRequests({ status, search: q, page }).then((d) => alive && setData(d)).catch((e) => alive && setError(e.message || "Could not load deletion requests."));
+    getDeletionRequests({ status, search: q, page }).then((d) => alive && setData(d)).catch((e) => alive && setError(e.message || tr("Could not load deletion requests.")));
     return () => { alive = false; };
   }, [status, q, page, reloadKey]);
 
@@ -51,40 +52,40 @@ export function DeletionRequestsPage() {
 
   const columns: DataColumn<Row>[] = [
     {
-      key: "account", header: "Account", width: "34%",
+      key: "account", header: tr("Account"), width: "34%",
       render: (r) => (
         <div className="appsCell">
           <span className="uiCellPrimary">{r.account.name}</span>
-          <span className="uiCellSecondary">{r.account.email ?? "No email"}</span>
+          <span className="uiCellSecondary">{r.account.email ?? tr("No email")}</span>
         </div>
       ),
     },
-    { key: "type", header: "Type", render: (r) => <span className="appsCellText">{roleLabel(r.account.role)}</span> },
-    { key: "accountStatus", header: "Account", width: 170, render: (r) => <StatusPill value={r.account.status} kind="account" /> },
-    { key: "requested", header: "Requested", width: 130, render: (r) => <span className="appsCellDate">{formatDate(r.requestedAt)}</span> },
-    { key: "status", header: "Request", width: 150, render: (r) => <StatusPill value={r.status} kind="deletion" /> },
+    { key: "type", header: tr("Type"), render: (r) => <span className="appsCellText">{roleLabel(r.account.role)}</span> },
+    { key: "accountStatus", header: tr("Account"), width: 170, render: (r) => <StatusPill value={r.account.status} kind="account" /> },
+    { key: "requested", header: tr("Requested"), width: 130, render: (r) => <span className="appsCellDate">{formatDate(r.requestedAt)}</span> },
+    { key: "status", header: tr("Request"), width: 150, render: (r) => <StatusPill value={r.status} kind="deletion" /> },
   ];
 
   return (
     <div className="appsPage">
-      <PageHeader title="Deletion requests" subtitle="Doctors and hospitals who asked to close their account. Completing a request deactivates the account; no records are deleted." />
+      <PageHeader title={tr("Deletion requests")} subtitle={tr("Doctors and hospitals who asked to close their account. Completing a request deactivates the account; no records are deleted.")} />
       <Card flush className="p4aCard">
         <div className="appsToolbar">
           <Tabs
-            ariaLabel="Request status"
+            ariaLabel={tr("Request status")}
             active={status}
             onChange={(id) => go({ status: id, page: 1 })}
             items={TABS.map((t) => ({ id: t.id, label: t.label, count: data ? data.meta.counts[t.id] ?? 0 : null }))}
           />
           <div className="appsFilterRow">
-            <ListSearch value={q} label="Search deletion requests" placeholder="Search name or email" onSearch={(v) => go({ search: v, page: 1 })} />
+            <ListSearch value={q} label={tr("Search deletion requests")} placeholder={tr("Search name or email")} onSearch={(v) => go({ search: v, page: 1 })} />
           </div>
         </div>
         {error ? (
           <div className="appsStateBox"><ErrorState message={error} onRetry={() => setReloadKey((k) => k + 1)} /></div>
         ) : (
           <DataTable
-            caption="Deletion requests"
+            caption={tr("Deletion requests")}
             columns={columns}
             rows={data?.items ?? []}
             loading={!data}
@@ -93,8 +94,8 @@ export function DeletionRequestsPage() {
             onRowClick={(r) => navigate(`/deletion-requests/${r.id}`)}
             empty={
               <div>
-                <EmptyState title={q ? "No matching requests" : "Nothing here"} text={q ? "Try a different search." : "No deletion requests with this status."} />
-                {q && <Button compact onClick={() => go({ search: "", page: 1 })}>Clear search</Button>}
+                <EmptyState title={q ? tr("No matching requests") : tr("Nothing here")} text={q ? tr("Try a different search.") : tr("No deletion requests with this status.")} />
+                {q && <Button compact onClick={() => go({ search: "", page: 1 })}>{tr("Clear search")}</Button>}
               </div>
             }
           />
@@ -114,34 +115,34 @@ export function DeletionRequestDetailPage({ requestId, onActionComplete }: { req
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
 
-  const load = () => getDeletionRequest(requestId).then(setReq).catch((e) => setError(e.message || "Could not load this request."));
+  const load = () => getDeletionRequest(requestId).then(setReq).catch((e) => setError(e.message || tr("Could not load this request.")));
   useEffect(() => { setReq(null); setError(null); load(); }, [requestId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const run = async (action: DeletionAction) => {
-    if (action === "reject" && text.trim().length < 3) { setActionError("Please give a reason of at least 3 characters."); return; }
+    if (action === "reject" && text.trim().length < 3) { setActionError(tr("Please give a reason of at least 3 characters.")); return; }
     setBusy(true); setActionError(null);
     try {
       await decideDeletionRequest(requestId, action, text.trim() || undefined);
       setDialog(null); setText("");
       onActionComplete?.(action === "complete" ? "Request completed. The account is now deactivated." : action === "reject" ? "Request declined." : "Review started.");
       await load();
-    } catch (e: any) { setActionError(e.message || "The action failed."); } finally { setBusy(false); }
+    } catch (e: any) { setActionError(e.message || tr("The action failed.")); } finally { setBusy(false); }
   };
 
-  const back = { label: "Deletion requests", to: "/deletion-requests" };
-  if (error) return <div className="appsPage"><PageHeader title="Deletion request" back={back} /><ErrorState message={error} onRetry={() => { setError(null); load(); }} /></div>;
-  if (!req) return <div className="appsPage"><LoadingState text="Loading request..." /></div>;
+  const back = { label: tr("Deletion requests"), to: "/deletion-requests" };
+  if (error) return <div className="appsPage"><PageHeader title={tr("Deletion request")} back={back} /><ErrorState message={error} onRetry={() => { setError(null); load(); }} /></div>;
+  if (!req) return <div className="appsPage"><LoadingState text={tr("Loading request...")} /></div>;
 
   const accountPath = req.account.role === "DOCTOR" ? `/healthcare-registrations/${req.account.id}` : `/accounts/${req.account.id}`;
 
   const side = (
     <>
-      <Card title="Actions">
+      <Card title={tr("Actions")}>
         <div className="p4aSideActions">
           {req.nextActions.length === 0 ? (
-            <p className="appActionText">{req.status === "COMPLETED" ? "Completed. The account is deactivated." : "No further actions."}</p>
+            <p className="appActionText">{req.status === "COMPLETED" ? tr("Completed. The account is deactivated.") : tr("No further actions.")}</p>
           ) : (
-            <p className="appActionText">Completing the request deactivates the account. Records are kept.</p>
+            <p className="appActionText">{tr("Completing the request deactivates the account. Records are kept.")}</p>
           )}
           {req.nextActions.map((a) => (
             <Button
@@ -154,24 +155,24 @@ export function DeletionRequestDetailPage({ requestId, onActionComplete }: { req
             </Button>
           ))}
           {actionError && !dialog && <div className="appInlineError" role="alert">{actionError}</div>}
-          <Button onClick={() => navigate(accountPath)}>Open account page</Button>
+          <Button onClick={() => navigate(accountPath)}>{tr("Open account page")}</Button>
         </div>
       </Card>
-      <Card title="Account">
+      <Card title={tr("Account")}>
         <MetaList rows={[
-          ["Type", roleLabel(req.account.role)],
-          ["Status", <StatusPill value={req.account.status} kind="account" />],
-          ["Email", req.account.email],
-          ["Mobile", req.account.mobile],
-          ["Member since", formatDate(req.account.createdAt)],
+          [tr("Type"), roleLabel(req.account.role)],
+          [tr("Status"), <StatusPill value={req.account.status} kind="account" />],
+          [tr("Email"), req.account.email],
+          [tr("Mobile"), req.account.mobile],
+          [tr("Member since"), formatDate(req.account.createdAt)],
           req.account.deactivatedAt ? ["Deactivated", formatDate(req.account.deactivatedAt)] : null,
         ]} />
       </Card>
-      <Card title="History">
+      <Card title={tr("History")}>
         <Timeline
-          empty="No decisions yet."
+          empty={tr("No decisions yet.")}
           items={[
-            { id: "req", title: "Deletion requested", time: formatDateTime(req.requestedAt), tone: "warning" as const },
+            { id: "req", title: tr("Deletion requested"), time: formatDateTime(req.requestedAt), tone: "warning" as const },
             ...req.history.map((h, i) => {
               const code = h.action.replace("ACCOUNT_DELETION_", "");
               return { id: String(i), title: statusLabel(code, "deletion"), time: formatDateTime(h.at), meta: [h.actor ? `by ${h.actor}` : null, h.reason ? `Reason: ${codeText(h.reason)}` : null].filter(Boolean).join(" · "), tone: statusInfo(code, "deletion").tone };
@@ -184,22 +185,22 @@ export function DeletionRequestDetailPage({ requestId, onActionComplete }: { req
 
   const main = (
     <>
-      <Card title="Request">
+      <Card title={tr("Request")}>
         <Fields rows={[
-          ["Requested", formatDateTime(req.requestedAt)],
-          ["Status", <StatusPill value={req.status} kind="deletion" />],
+          [tr("Requested"), formatDateTime(req.requestedAt)],
+          [tr("Status"), <StatusPill value={req.status} kind="deletion" />],
           req.processedAt ? ["Processed", `${formatDateTime(req.processedAt)}${req.processedBy ? ` by ${req.processedBy}` : ""}`] : null,
-          ["Reason given", req.reason ?? "No reason given", "wide"],
+          [tr("Reason given"), req.reason ?? "No reason given", "wide"],
           req.resolutionNote ? ["Resolution note", req.resolutionNote, "wide"] : null,
         ]} />
       </Card>
-      <Card title="Records that are kept" subtitle="Completing a request only deactivates the account. Nothing below is deleted.">
+      <Card title={tr("Records that are kept")} subtitle={tr("Completing a request only deactivates the account. Nothing below is deleted.")}>
         <Fields rows={[
-          ["Applications", String(req.preserved.applications)],
-          ["Hire request items", String(req.preserved.hireRequestItems)],
-          ["Chats", String(req.preserved.conversations)],
-          ["Messages sent", String(req.preserved.messages)],
-          ["Jobs", String(req.preserved.jobs)],
+          [tr("Applications"), String(req.preserved.applications)],
+          [tr("Hire request items"), String(req.preserved.hireRequestItems)],
+          [tr("Chats"), String(req.preserved.conversations)],
+          [tr("Messages sent"), String(req.preserved.messages)],
+          [tr("Jobs"), String(req.preserved.jobs)],
         ]} />
       </Card>
     </>
@@ -211,15 +212,15 @@ export function DeletionRequestDetailPage({ requestId, onActionComplete }: { req
       <DetailLayout main={main} side={side} />
       {dialog && dialog !== "review" && (
         <ConfirmDialog
-          title={dialog === "complete" ? "Deactivate this account?" : "Decline this request?"}
+          title={dialog === "complete" ? tr("Deactivate this account?") : tr("Decline this request?")}
           message={dialog === "complete"
             ? `${req.account.name} will be signed out everywhere and can no longer sign in. This is final: deactivated accounts cannot be reactivated. All records are kept.`
-            : "The account stays active. The person is told that the request was declined."}
-          confirmLabel={dialog === "complete" ? "Deactivate account" : "Decline request"}
+            : tr("The account stays active. The person is told that the request was declined.")}
+          confirmLabel={dialog === "complete" ? tr("Deactivate account") : tr("Decline request")}
           danger
           busy={busy}
           error={actionError}
-          reasonLabel={dialog === "reject" ? "Reason" : "Note"}
+          reasonLabel={dialog === "reject" ? tr("Reason") : tr("Note")}
           reasonRequired={dialog === "reject"}
           reason={text}
           onReason={setText}

@@ -1,3 +1,4 @@
+import { tr } from "../i18n";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import type { AdminApplicationDetail, AdminFileRef } from "../types";
 import { completePlacement, forwardCandidates, getAdminApplicationDetail, rejectCandidate, resolveApiUrl } from "../api";
@@ -11,12 +12,12 @@ type App = AdminApplicationDetail;
 type Latest = App["hireRequests"][number] | undefined;
 
 const STEPS = [
-  { id: "applied", label: "Applied" },
-  { id: "review", label: "Platform review" },
-  { id: "hospital", label: "With hospital" },
-  { id: "selected", label: "Selected" },
-  { id: "consent", label: "Doctor consent" },
-  { id: "hired", label: "Hired" },
+  { id: "applied", label: tr("Applied") },
+  { id: "review", label: tr("Platform review") },
+  { id: "hospital", label: tr("With hospital") },
+  { id: "selected", label: tr("Selected") },
+  { id: "consent", label: tr("Doctor consent") },
+  { id: "hired", label: tr("Hired") },
 ];
 
 /** Which step the application is on (or stopped at, for Not selected / Withdrawn). */
@@ -35,12 +36,12 @@ function stepOf(app: App, latest: Latest): string {
 }
 
 const ACTION_LABEL: Record<string, { label: string; tone: StatusTone }> = {
-  CANDIDATE_FORWARDED: { label: "Forwarded to the hospital", tone: "info" },
-  CANDIDATE_REJECTED: { label: "Rejected by the platform", tone: "danger" },
-  CANDIDATE_RECOMMENDED: { label: "Recommended by the platform", tone: "info" },
-  RECOMMENDATION_FOLLOWED_BY_APPLICATION: { label: "Doctor applied after being recommended", tone: "info" },
-  REJECTED_RECOMMENDATION_REOPENED_BY_APPLICATION: { label: "Reopened because the doctor applied", tone: "info" },
-  JOB_CLOSED: { label: "Job closed", tone: "neutral" },
+  CANDIDATE_FORWARDED: { label: tr("Forwarded to the hospital"), tone: "info" },
+  CANDIDATE_REJECTED: { label: tr("Rejected by the platform"), tone: "danger" },
+  CANDIDATE_RECOMMENDED: { label: tr("Recommended by the platform"), tone: "info" },
+  RECOMMENDATION_FOLLOWED_BY_APPLICATION: { label: tr("Doctor applied after being recommended"), tone: "info" },
+  REJECTED_RECOMMENDATION_REOPENED_BY_APPLICATION: { label: tr("Reopened because the doctor applied"), tone: "info" },
+  JOB_CLOSED: { label: tr("Job closed"), tone: "neutral" },
   DOCTOR_CONSENT_GRANTED: { label: HISTORY_ACTION.DOCTOR_CONSENT_GRANTED, tone: "success" },
   DOCTOR_CONSENT_DECLINED: { label: HISTORY_ACTION.DOCTOR_CONSENT_DECLINED, tone: "danger" },
   DOCTOR_CONSENT_REVOKED: { label: HISTORY_ACTION.DOCTOR_CONSENT_REVOKED, tone: "danger" },
@@ -52,14 +53,14 @@ const ACTION_LABEL: Record<string, { label: string; tone: StatusTone }> = {
 
 function buildTimeline(app: App): TimelineItem[] {
   const rows: Array<TimelineItem & { at: string }> = [
-    { id: "applied", at: app.submittedAt, title: "Doctor applied", time: formatDateTime(app.submittedAt), tone: "info" },
+    { id: "applied", at: app.submittedAt, title: tr("Doctor applied"), time: formatDateTime(app.submittedAt), tone: "info" },
   ];
   for (const h of app.hireRequests) {
-    rows.push({ id: `hr-${h.itemId}`, at: h.requestedAt, title: "Hospital asked to hire this doctor", time: formatDateTime(h.requestedAt), tone: "info" });
+    rows.push({ id: `hr-${h.itemId}`, at: h.requestedAt, title: tr("Hospital asked to hire this doctor"), time: formatDateTime(h.requestedAt), tone: "info" });
   }
   for (const h of app.history) {
     const known = ACTION_LABEL[h.action];
-    const meta = [h.actor && h.actor !== "System" ? `by ${h.actor}` : null, h.note ? `Note: ${h.note}` : null].filter(Boolean).join(" · ");
+    const meta = [h.actor && h.actor !== "System" ? tr("by {name}", { name: h.actor }) : null, h.note ? tr("Note: {note}", { note: h.note }) : null].filter(Boolean).join(" · ");
     rows.push({ id: h.id, at: h.createdAt, title: known?.label ?? humanize(h.action), time: formatDateTime(h.createdAt), meta: meta || undefined, tone: known?.tone ?? "neutral" });
   }
   return rows.sort((a, b) => new Date(a.at).getTime() - new Date(b.at).getTime()).map(({ at: _at, ...rest }) => rest);
@@ -70,7 +71,7 @@ const fileSize = (bytes: number) => (bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1
 /** Label/value grid. Rows with an empty value are skipped so only real answers show. */
 function Fields({ rows }: { rows: Array<[string, ReactNode]> }) {
   const shown = rows.filter(([, v]) => v !== null && v !== undefined && v !== "" && !(Array.isArray(v) && !v.length));
-  if (!shown.length) return <p className="uiMuted">Nothing recorded.</p>;
+  if (!shown.length) return <p className="uiMuted">{tr("Nothing recorded.")}</p>;
   return (
     <dl className="appFields">
       {shown.map(([k, v]) => (
@@ -135,7 +136,7 @@ export function ApplicationDetailPage({ applicationId, onActionComplete }: { app
   const [done, setDone] = useState<string | null>(null);
 
   const load = useCallback(
-    () => getAdminApplicationDetail(applicationId).then((a) => { setApp(a); setLoadError(null); }).catch((e) => setLoadError(e.message || "Could not load this application.")),
+    () => getAdminApplicationDetail(applicationId).then((a) => { setApp(a); setLoadError(null); }).catch((e) => setLoadError(e.message || tr("Could not load this application."))),
     [applicationId],
   );
   useEffect(() => {
@@ -150,12 +151,12 @@ export function ApplicationDetailPage({ applicationId, onActionComplete }: { app
   if (loadError && !app) {
     return (
       <div className="appsPage">
-        <PageHeader title="Application" back={{ label: "Applications", to: listUrl() }} />
+        <PageHeader title={tr("Application")} back={{ label: tr("Applications"), to: listUrl() }} />
         <ErrorState message={loadError} onRetry={load} />
       </div>
     );
   }
-  if (!app) return <div className="appsPage"><LoadingState text="Loading application..." /></div>;
+  if (!app) return <div className="appsPage"><LoadingState text={tr("Loading application...")} /></div>;
 
   const latest: Latest = app.hireRequests[0];
   const step = stepOf(app, latest);
@@ -172,7 +173,7 @@ export function ApplicationDetailPage({ applicationId, onActionComplete }: { app
       let message = "";
       if (kind === "forward") {
         await forwardCandidates([app.candidateId]);
-        message = `Sent to ${app.facility.name}. The hospital now sees the anonymous profile.`;
+        message = tr("Sent to {hospital}. The hospital now sees the anonymous profile.", { hospital: app.facility.name });
       } else if (kind === "reject") {
         await rejectCandidate(app.candidateId, rejectNote.trim() || undefined);
         message = "Application rejected. It will not be sent to the hospital.";
@@ -187,7 +188,7 @@ export function ApplicationDetailPage({ applicationId, onActionComplete }: { app
       onActionComplete?.(message);
       await load();
     } catch (e: any) {
-      setActionError(e.message || "Something went wrong. Try again.");
+      setActionError(e.message || tr("Something went wrong. Try again."));
     } finally {
       setBusy(null);
     }
@@ -199,15 +200,15 @@ export function ApplicationDetailPage({ applicationId, onActionComplete }: { app
 
   const side = (
     <>
-      <Card title="Actions">
+      <Card title={tr("Actions")}>
         <div className="appActions">
           {done && (
             <div className="appSuccess" role="status">
               <p>{done}</p>
               {nextId ? (
-                <Button variant="primary" className="appBlockBtn" onClick={() => navigate(`/applications/${nextId}`)}>Open next application</Button>
+                <Button variant="primary" className="appBlockBtn" onClick={() => navigate(`/applications/${nextId}`)}>{tr("Open next application")}</Button>
               ) : (
-                <p className="appHint">No other applications are waiting for review.</p>
+                <p className="appHint">{tr("No other applications are waiting for review.")}</p>
               )}
             </div>
           )}
@@ -215,14 +216,14 @@ export function ApplicationDetailPage({ applicationId, onActionComplete }: { app
           {inReview ? (
             <>
               <p className="appActionText">
-                Check the answers and CV. Forwarding shares only the anonymous profile with {app.facility.name}; the doctor's name stays hidden.
+                {tr("Check the answers and CV. Forwarding shares only the anonymous profile with")} {app.facility.name}{tr("; the doctor's name stays hidden.")}
               </p>
-              {!jobPublished && <p className="appHint">This job is not published, so the application cannot be forwarded.</p>}
+              {!jobPublished && <p className="appHint">{tr("This job is not published, so the application cannot be forwarded.")}</p>}
               <Button variant="primary" className="appBlockBtn" onClick={() => run("forward")} disabled={!jobPublished || busy !== null} loading={busy === "forward"}>
-                {busy === "forward" ? "Forwarding..." : "Forward to hospital"}
+                {busy === "forward" ? tr("Forwarding...") : tr("Forward to hospital")}
               </Button>
               <Button variant="danger" className="appBlockBtn" onClick={() => { setActionError(null); setRejectOpen(true); }} disabled={busy !== null}>
-                Reject
+                {tr("Reject")}
               </Button>
             </>
           ) : (
@@ -231,16 +232,16 @@ export function ApplicationDetailPage({ applicationId, onActionComplete }: { app
 
           {app.canCompletePlacement && (
             <div className="appPlacement">
-              <label htmlFor="placementNote" className="appLabel">Completion note (optional)</label>
+              <label htmlFor="placementNote" className="appLabel">{tr("Completion note (optional)")}</label>
               <textarea id="placementNote" className="appTextarea" rows={2} value={placementNote} onChange={(e) => setPlacementNote(e.target.value)} disabled={busy !== null} />
               <Button variant="primary" className="appBlockBtn" onClick={() => run("complete")} loading={busy === "complete"}>
-                {busy === "complete" ? "Completing..." : "Complete placement"}
+                {busy === "complete" ? tr("Completing...") : tr("Complete placement")}
               </Button>
             </div>
           )}
 
           {latest && (
-            <TextLink to={`/hire-requests/${latest.requestId}`}>Open the hire request</TextLink>
+            <TextLink to={`/hire-requests/${latest.requestId}`}>{tr("Open the hire request")}</TextLink>
           )}
 
           {actionError && !rejectOpen && <div className="appInlineError" role="alert">{actionError}</div>}
@@ -248,9 +249,9 @@ export function ApplicationDetailPage({ applicationId, onActionComplete }: { app
       </Card>
 
       {app.decisionNote && (
-        <Card title="Internal note">
+        <Card title={tr("Internal note")}>
           <p className="appNote">{app.decisionNote}</p>
-          <p className="appHint">Only the platform team sees this.</p>
+          <p className="appHint">{tr("Only the platform team sees this.")}</p>
         </Card>
       )}
     </>
@@ -258,93 +259,93 @@ export function ApplicationDetailPage({ applicationId, onActionComplete }: { app
 
   const main = (
     <>
-      <Card title="Doctor" actions={<TextLink to={`/healthcare-database/${app.doctor.id}`}>Full profile</TextLink>}>
+      <Card title={tr("Doctor")} actions={<TextLink to={`/healthcare-database/${app.doctor.id}`}>{tr("Full profile")}</TextLink>}>
         <Fields
           rows={[
-            ["Name", app.doctor.fullName],
-            ["Email", app.doctor.email],
-            ["Mobile", app.doctor.mobileE164],
-            ["Account", <StatusPill value={app.doctor.accountStatus} kind="account" />],
-            ["Hospital sees", `${app.anonymous.jobTitle} · ${app.anonymous.specialty} · ${app.anonymous.yearsOfExperience} years`],
+            [tr("Name"), app.doctor.fullName],
+            [tr("Email"), app.doctor.email],
+            [tr("Mobile"), app.doctor.mobileE164],
+            [tr("Account"), <StatusPill value={app.doctor.accountStatus} kind="account" />],
+            [tr("Hospital sees"), tr("{title} · {specialty} · {n} years", { title: app.anonymous.jobTitle, specialty: app.anonymous.specialty, n: app.anonymous.yearsOfExperience })],
           ]}
         />
       </Card>
 
-      <Card title="Application answers" subtitle={`Submitted ${formatDateTime(app.submittedAt)}`}>
+      <Card title={tr("Application answers")} subtitle={tr("Submitted {date}", { date: formatDateTime(app.submittedAt) })}>
         {s ? (
           <>
             <Fields
               rows={[
-                ["Current job title", s.currentJobTitle],
-                ["Specialty", s.specialty],
-                ["Years of experience", s.yearsOfExperience != null ? String(s.yearsOfExperience) : null],
-                ["Main qualification", s.mainQualification ? `${s.mainQualification}${s.qualificationDate ? ` (${formatDate(s.qualificationDate)})` : ""}` : null],
-                ["Nationality", s.nationality],
-                ["Current location", s.currentLocation],
-                ["Preferred city", s.preferredCity],
-                ["Also open to", s.acceptableLocations.join(", ")],
-                ["Employment type", s.preferredEmploymentType],
-                ["Notice period", s.noticePeriod],
-                ["Expected salary", salary],
-                ["Open to private sector", yesNo(s.openToPrivateSector)],
-                ["Date of birth", s.dateOfBirth ? formatDate(s.dateOfBirth) : null],
-                ["Gender", s.gender ? humanize(s.gender) : null],
-                ["Heard about us", s.referralSource],
+                [tr("Current job title"), s.currentJobTitle],
+                [tr("Specialty"), s.specialty],
+                [tr("Years of experience"), s.yearsOfExperience != null ? String(s.yearsOfExperience) : null],
+                [tr("Main qualification"), s.mainQualification ? `${s.mainQualification}${s.qualificationDate ? ` (${formatDate(s.qualificationDate)})` : ""}` : null],
+                [tr("Nationality"), s.nationality],
+                [tr("Current location"), s.currentLocation],
+                [tr("Preferred city"), s.preferredCity],
+                [tr("Also open to"), s.acceptableLocations.join(", ")],
+                [tr("Employment type"), s.preferredEmploymentType],
+                [tr("Notice period"), s.noticePeriod],
+                [tr("Expected salary"), salary],
+                [tr("Open to private sector"), yesNo(s.openToPrivateSector)],
+                [tr("Date of birth"), s.dateOfBirth ? formatDate(s.dateOfBirth) : null],
+                [tr("Gender"), s.gender ? humanize(s.gender) : null],
+                [tr("Heard about us"), s.referralSource],
               ]}
             />
             {s.additionalNotes && (
               <div className="appBlock">
-                <h3 className="appSubheading">Notes from the doctor</h3>
+                <h3 className="appSubheading">{tr("Notes from the doctor")}</h3>
                 <p className="appNote">{s.additionalNotes}</p>
               </div>
             )}
           </>
         ) : (
-          <p className="uiMuted">The doctor applied with their saved profile; no separate answers were recorded.</p>
+          <p className="uiMuted">{tr("The doctor applied with their saved profile; no separate answers were recorded.")}</p>
         )}
         <div className="appBlock">
-          <h3 className="appSubheading">CV and documents</h3>
+          <h3 className="appSubheading">{tr("CV and documents")}</h3>
           {s?.cv || app.documents.length ? (
             <div className="appFiles">
               {s?.cv && <FileLink file={s.cv} label={`CV · ${s.cv.originalName}`} />}
               {app.documents.map((d) => <FileLink key={d.id} file={d} />)}
             </div>
           ) : (
-            <p className="uiMuted">No CV was attached to this application.</p>
+            <p className="uiMuted">{tr("No CV was attached to this application.")}</p>
           )}
         </div>
       </Card>
 
-      <Card title="Job and hospital">
+      <Card title={tr("Job and hospital")}>
         <Fields
           rows={[
-            ["Job", <TextLink to={`/jobs/${app.job.id}`}>{app.job.title}</TextLink>],
-            ["Reference", app.job.ref],
-            ["Job status", <StatusPill value={app.job.status} kind="job" />],
-            ["Hospital", <TextLink to={`/accounts/${app.facility.accountId}`}>{app.facility.name}</TextLink>],
-            ["Recruitment contact", app.facility.recruitmentContact.name],
-            ["Contact email", app.facility.recruitmentContact.email],
-            ["Contact phone", app.facility.recruitmentContact.phone],
+            [tr("Job"), <TextLink to={`/jobs/${app.job.id}`}>{app.job.title}</TextLink>],
+            [tr("Reference"), app.job.ref],
+            [tr("Job status"), <StatusPill value={app.job.status} kind="job" />],
+            [tr("Hospital"), <TextLink to={`/accounts/${app.facility.accountId}`}>{app.facility.name}</TextLink>],
+            [tr("Recruitment contact"), app.facility.recruitmentContact.name],
+            [tr("Contact email"), app.facility.recruitmentContact.email],
+            [tr("Contact phone"), app.facility.recruitmentContact.phone],
           ]}
         />
       </Card>
 
-      <Card title="Hire request and identity release">
+      <Card title={tr("Hire request and identity release")}>
         {!app.hireRequests.length ? (
-          <p className="uiMuted">The hospital has not asked to hire this doctor yet.</p>
+          <p className="uiMuted">{tr("The hospital has not asked to hire this doctor yet.")}</p>
         ) : (
           app.hireRequests.map((h) => (
             <div key={h.itemId} className="appHire">
               <Fields
                 rows={[
-                  ["Requested", formatDateTime(h.requestedAt)],
-                  ["Hire request", <StatusPill value={h.requestStatus} kind="hireRequest" />],
-                  ["This doctor", <StatusPill value={h.itemStatus} kind="hireRequestItem" />],
-                  ["Doctor consent", h.identityRelease ? <StatusPill value={h.identityRelease.doctorConsentStatus} kind="consent" /> : "Not asked yet"],
-                  ["Identity release", h.identityRelease ? <StatusPill value={h.identityRelease.status} kind="identityRelease" /> : null],
-                  ["Decided by", h.identityRelease?.decidedBy ? `${h.identityRelease.decidedBy}, ${formatDateTime(h.identityRelease.decidedAt)}` : null],
-                  ["Group chat", h.identityRelease?.conversation ? `${h.identityRelease.conversation.messageCount} messages` : null],
-                  ["Hospital note", h.facilityNote],
+                  [tr("Requested"), formatDateTime(h.requestedAt)],
+                  [tr("Hire request"), <StatusPill value={h.requestStatus} kind="hireRequest" />],
+                  [tr("This doctor"), <StatusPill value={h.itemStatus} kind="hireRequestItem" />],
+                  [tr("Doctor consent"), h.identityRelease ? <StatusPill value={h.identityRelease.doctorConsentStatus} kind="consent" /> : "Not asked yet"],
+                  [tr("Identity release"), h.identityRelease ? <StatusPill value={h.identityRelease.status} kind="identityRelease" /> : null],
+                  [tr("Decided by"), h.identityRelease?.decidedBy ? `${h.identityRelease.decidedBy}, ${formatDateTime(h.identityRelease.decidedAt)}` : null],
+                  [tr("Group chat"), h.identityRelease?.conversation ? tr("{n} messages", { n: h.identityRelease.conversation.messageCount }) : null],
+                  [tr("Hospital note"), h.facilityNote],
                 ]}
               />
             </div>
@@ -352,7 +353,7 @@ export function ApplicationDetailPage({ applicationId, onActionComplete }: { app
         )}
       </Card>
 
-      <Card title="History">
+      <Card title={tr("History")}>
         <Timeline items={buildTimeline(app)} />
       </Card>
     </>
@@ -361,20 +362,20 @@ export function ApplicationDetailPage({ applicationId, onActionComplete }: { app
   return (
     <div className="appsPage appDetailPage">
       <PageHeader
-        back={{ label: "Applications", to: back }}
+        back={{ label: tr("Applications"), to: back }}
         title={app.doctor.fullName}
         meta={<StatusPill value={app.status} kind="candidate" />}
         subtitle={
           <>
-            Candidate {app.candidateCode} · applied to <TextLink to={`/jobs/${app.job.id}`}>{app.job.title}</TextLink> at {app.facility.name}
+            {tr("Candidate")} {app.candidateCode} {tr("· applied to")} <TextLink to={`/jobs/${app.job.id}`}>{app.job.title}</TextLink> at {app.facility.name}
           </>
         }
         actions={
           (prevId || nextId) && (
-            <div className="appQueueNav" aria-label="To-review queue">
-              <span className="appQueueLabel">Review queue</span>
-              <Button compact disabled={!prevId} onClick={() => prevId && navigate(`/applications/${prevId}`)}>Previous</Button>
-              <Button compact disabled={!nextId} onClick={() => nextId && navigate(`/applications/${nextId}`)}>Next</Button>
+            <div className="appQueueNav" aria-label={tr("To-review queue")}>
+              <span className="appQueueLabel">{tr("Review queue")}</span>
+              <Button compact disabled={!prevId} onClick={() => prevId && navigate(`/applications/${prevId}`)}>{tr("Previous")}</Button>
+              <Button compact disabled={!nextId} onClick={() => nextId && navigate(`/applications/${nextId}`)}>{tr("Next")}</Button>
             </div>
           )
         }
@@ -385,7 +386,7 @@ export function ApplicationDetailPage({ applicationId, onActionComplete }: { app
           steps={STEPS}
           current={step}
           complete={app.status === "HIRED"}
-          endState={ended ? { label: app.status === "WITHDRAWN" ? "Withdrawn" : "Not selected", tone: "neutral" } : undefined}
+          endState={ended ? { label: app.status === "WITHDRAWN" ? tr("Withdrawn") : tr("Not selected"), tone: "neutral" } : undefined}
         />
       </Card>
 
@@ -393,13 +394,13 @@ export function ApplicationDetailPage({ applicationId, onActionComplete }: { app
 
       {rejectOpen && (
         <ConfirmDialog
-          title="Reject this application?"
-          message={<>It will not be sent to {app.facility.name}. You can add a short internal note; the doctor and the hospital never see it.</>}
-          confirmLabel="Reject application"
+          title={tr("Reject this application?")}
+          message={<>{tr("It will not be sent to")} {app.facility.name}{tr(". You can add a short internal note; the doctor and the hospital never see it.")}</>}
+          confirmLabel={tr("Reject application")}
           danger
           busy={busy === "reject"}
           error={actionError}
-          reasonLabel="Internal note"
+          reasonLabel={tr("Internal note")}
           reason={rejectNote}
           onReason={setRejectNote}
           onConfirm={() => run("reject")}

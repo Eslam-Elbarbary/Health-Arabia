@@ -259,7 +259,8 @@ export function SiteHeader({
         return null;
       })
       .then((data) => {
-        if (mounted && data?.user) {
+        // Admins work in the dashboard; the public site shows them as a visitor (no admin badge or console link)
+        if (mounted && data?.user && data.user.role !== "PLATFORM_ADMIN") {
           setUser(data.user);
         } else if (mounted) {
           setUser(null);

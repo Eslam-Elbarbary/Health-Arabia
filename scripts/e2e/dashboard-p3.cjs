@@ -143,28 +143,28 @@ const card = (page, title) => page.locator(".uiCard", { has: page.locator(".uiCa
     check(true, "list renamed");
 
     // ---- Search, quick filter chip, chip removal ----
-    await page.locator(".talentListBtn", { hasText: "All professionals" }).click();
+    await page.locator(".talentListBtn", { hasText: "Whole pool" }).click();
     await page.waitForURL((u) => !u.searchParams.get("list"));
     await page.fill('input[aria-label="Search professionals"]', `DP3 Doctor`);
     await page.fill('input[aria-label="Search professionals"]', `${seed.tag}`);
     await page.waitForURL((u) => u.searchParams.get("q") === seed.tag);
-    await waitRows(page, 4);
-    check((await rowCount(page)) === 4, `search by tag finds 4 (got ${await rowCount(page)})`);
+    await waitRows(page, 3);
+    check((await rowCount(page)) === 3, `search by tag finds the 3 approved (got ${await rowCount(page)})`);
+    check(!(await rowsText(page)).includes(seed.pending.name), "talent pool shows approved professionals only (pending one hidden)");
     const headers = (await page.locator(".talentCard .uiTable thead th").allInnerTexts()).map((t) => t.trim()).filter(Boolean);
-    check(headers.join(",") === "Professional,Type · specialty,Experience,Residence,Availability,Registration,Lists", `columns: ${headers.join(", ")}`);
+    check(headers.map((h) => h.toLowerCase()).join(",") === "professional,type · specialty,experience,residence,availability,registration,lists", `columns: ${headers.join(", ")}`);
     await page.locator(".talentChipBtn", { hasText: "Availability" }).click();
     await page.locator(".talentPopover label", { hasText: /^Available$/ }).click();
     await page.waitForURL((u) => u.searchParams.get("available") === "true");
-    await waitRows(page, 3);
-    check((await rowCount(page)) === 3 && !(await rowsText(page)).includes(seed.away.name), "Availability chip filters out the unavailable one");
+    await waitRows(page, 2);
+    check((await rowCount(page)) === 2 && !(await rowsText(page)).includes(seed.away.name), "Availability chip filters out the unavailable one");
     await page.keyboard.press("Escape");
     const chip = page.locator(".talentActiveChips .appsFilterChip", { hasText: "Available" });
     check((await chip.count()) === 1, "active filter chip shown");
     await chip.getByRole("button").click();
     await page.waitForURL((u) => !u.searchParams.get("available"));
-    await waitRows(page, 4);
-    check((await rowCount(page)) === 4, "removing the chip restores the results");
-    check((await page.locator(`.talentCard tr:has-text("${seed.pending.name}") input[type=checkbox]`).isDisabled()), "not-approved professional cannot be selected");
+    await waitRows(page, 3);
+    check((await rowCount(page)) === 3, "removing the chip restores the results");
     check((await page.locator(`.talentCard tr:has-text("${seed.ok1.name}")`).innerText()).includes(seed.seedListName.slice(0, 10)), "row shows list tags");
     await noRawEnums(page, "talent pool");
 
@@ -173,14 +173,14 @@ const card = (page, title) => page.locator(".uiCard", { has: page.locator(".uiCa
     await page.fill("#talent-name", searchName);
     await dialog(page).getByRole("button", { name: "Save search" }).click();
     await page.waitForURL((u) => !!u.searchParams.get("saved"));
-    check((await page.locator(".jobNotice").innerText()).includes(`Saved search "${searchName}"`), "search saved");
+    check((await page.locator(".jobNotice").innerText()).includes(`Saved search “${searchName}”`), "search saved");
     await page.locator(".talentClearAll").click();
     await page.waitForURL((u) => !u.searchParams.get("q") && !u.searchParams.get("saved"));
     await page.locator(".talentSavedBtn").click();
     await page.locator(".talentSavedRun", { hasText: searchName }).click();
     await page.waitForURL((u) => u.searchParams.get("q") === seed.tag && !!u.searchParams.get("saved"));
-    await waitRows(page, 4);
-    check((await rowCount(page)) === 4, "running the saved search restores its results");
+    await waitRows(page, 3);
+    check((await rowCount(page)) === 3, "running the saved search restores its results");
     check((await page.inputValue('input[aria-label="Search professionals"]')) === seed.tag, "search box filled from the saved search");
 
     // ---- Add to list from selection ----

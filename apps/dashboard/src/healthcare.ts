@@ -1,3 +1,4 @@
+import { tr } from "./i18n";
 import type { HcFilterState, HcOptions } from "./types";
 
 // Helpers shared by the Healthcare Database pages. Filters live in the URL query string (arrays comma-separated),
@@ -22,11 +23,11 @@ export const EMPTY_FILTERS: HcFilterState = {
 
 export const ARRAY_KEYS = ["healthcareType", "specialty", "residence", "nationality", "destination", "dataflow", "status"] as const;
 export const SORTS: { value: string; label: string }[] = [
-  { value: "registered", label: "Registered" },
-  { value: "name", label: "Name" },
-  { value: "experience", label: "Experience" },
-  { value: "type", label: "Healthcare Type" },
-  { value: "updated", label: "Last updated" },
+  { value: "registered", label: tr("Registered") },
+  { value: "name", label: tr("Name") },
+  { value: "experience", label: tr("Experience") },
+  { value: "type", label: tr("Healthcare Type") },
+  { value: "updated", label: tr("Last updated") },
 ];
 
 const csv = (v: string | null) => (v ? v.split(",").map((s) => s.trim()).filter(Boolean) : []);
@@ -116,20 +117,20 @@ export interface FilterChip { key: keyof HcFilterState; value?: string; label: s
 export function activeChips(f: HcFilterState, o: HcOptions | null): FilterChip[] {
   const name = (list: { value: string; label: string }[] | undefined, v: string) => list?.find((x) => x.value === v)?.label ?? v;
   const chips: FilterChip[] = [];
-  if (f.q) chips.push({ key: "q", label: `Search: ${f.q}` });
-  f.healthcareType.forEach((v) => chips.push({ key: "healthcareType", value: v, label: `Healthcare Type: ${name(o?.healthcareTypes, v)}` }));
-  f.specialty.forEach((v) => chips.push({ key: "specialty", value: v, label: `Medical specialty: ${name(o?.specialties, v)}` }));
-  f.residence.forEach((v) => chips.push({ key: "residence", value: v, label: `Residence: ${name(o?.worldCountries, v)}` }));
-  f.nationality.forEach((v) => chips.push({ key: "nationality", value: v, label: `Nationality: ${name(o?.worldCountries, v)}` }));
-  f.destination.forEach((v) => chips.push({ key: "destination", value: v, label: `Job destination: ${name(o?.destinations, v)}` }));
-  if (f.minYears) chips.push({ key: "minYears", label: `Experience from ${f.minYears} years` });
-  if (f.maxYears) chips.push({ key: "maxYears", label: `Experience up to ${f.maxYears} years` });
-  if (f.qualification) chips.push({ key: "qualification", label: `Qualification: ${f.qualification}` });
-  if (f.certification) chips.push({ key: "certification", label: `Certification: ${f.certification}` });
-  if (f.hasCertificates) chips.push({ key: "hasCertificates", label: f.hasCertificates === "true" ? "Has certificates" : "No certificates" });
-  f.dataflow.forEach((v) => chips.push({ key: "dataflow", value: v, label: `DataFlow: ${name(o?.dataflowStatuses, v)}` }));
-  f.status.forEach((v) => chips.push({ key: "status", value: v, label: `Registration: ${name(o?.registrationStatuses, v)}` }));
-  if (f.available) chips.push({ key: "available", label: f.available === "true" ? "Available" : "Not available" });
+  if (f.q) chips.push({ key: "q", label: tr("Search: {v}", { v: f.q }) });
+  f.healthcareType.forEach((v) => chips.push({ key: "healthcareType", value: v, label: tr("Healthcare Type: {v}", { v: name(o?.healthcareTypes, v) }) }));
+  f.specialty.forEach((v) => chips.push({ key: "specialty", value: v, label: tr("Specialty: {v}", { v: name(o?.specialties, v) }) }));
+  f.residence.forEach((v) => chips.push({ key: "residence", value: v, label: tr("Residence: {v}", { v: name(o?.worldCountries, v) }) }));
+  f.nationality.forEach((v) => chips.push({ key: "nationality", value: v, label: tr("Nationality: {v}", { v: name(o?.worldCountries, v) }) }));
+  f.destination.forEach((v) => chips.push({ key: "destination", value: v, label: tr("Job destination: {v}", { v: name(o?.destinations, v) }) }));
+  if (f.minYears) chips.push({ key: "minYears", label: tr("Experience from {n} years", { n: f.minYears }) });
+  if (f.maxYears) chips.push({ key: "maxYears", label: tr("Experience up to {n} years", { n: f.maxYears }) });
+  if (f.qualification) chips.push({ key: "qualification", label: tr("Qualification: {v}", { v: f.qualification }) });
+  if (f.certification) chips.push({ key: "certification", label: tr("Certification: {v}", { v: f.certification }) });
+  if (f.hasCertificates) chips.push({ key: "hasCertificates", label: f.hasCertificates === "true" ? tr("Has certificates") : tr("No certificates") });
+  f.dataflow.forEach((v) => chips.push({ key: "dataflow", value: v, label: tr("DataFlow: {v}", { v: name(o?.dataflowStatuses, v) }) }));
+  f.status.forEach((v) => chips.push({ key: "status", value: v, label: tr("Registration: {status}", { status: name(o?.registrationStatuses, v) }) }));
+  if (f.available) chips.push({ key: "available", label: f.available === "true" ? tr("Available") : tr("Not available") });
   return chips;
 }
 

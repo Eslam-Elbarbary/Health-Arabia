@@ -1,3 +1,4 @@
+import { tr } from "../i18n";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { GalleryPhoto } from "../types";
 import { contentImageUrl, getCountryGallery, removeGalleryPhoto, reorderGallery, updateGalleryPhoto, uploadGalleryPhoto } from "../api";
@@ -36,13 +37,13 @@ function EditDialog({ countryId, photo, onClose, onSaved }: { countryId: string;
       await updateGalleryPhoto(countryId, photo.id, { ...v });
       onSaved();
     } catch (err: any) {
-      setError(err.message || "The photo could not be saved.");
+      setError(err.message || tr("The photo could not be saved."));
       setBusy(false);
     }
   };
 
   return (
-    <HcDialog title="Photo details" onClose={onClose} labelledBy="gal-edit-title" wide>
+    <HcDialog title={tr("Photo details")} onClose={onClose} labelledBy="gal-edit-title" wide>
       <form onSubmit={submit}>
         {error && <div className="modalErrorMessage" role="alert">{error}</div>}
         <div className="galEditPreview">
@@ -50,34 +51,34 @@ function EditDialog({ countryId, photo, onClose, onSaved }: { countryId: string;
         </div>
         <div className="galFormGrid">
           <div className="formGroup">
-            <label className="formLabel" htmlFor="gal-cap-en">Caption (English)</label>
+            <label className="formLabel" htmlFor="gal-cap-en">{tr("Caption (English)")}</label>
             <input id="gal-cap-en" className="formInput" maxLength={200} value={v.captionEn} onChange={(e) => set("captionEn", e.target.value)} data-autofocus />
           </div>
           <div className="formGroup">
-            <label className="formLabel" htmlFor="gal-cap-ar">Caption (Arabic)</label>
+            <label className="formLabel" htmlFor="gal-cap-ar">{tr("Caption (Arabic)")}</label>
             <input id="gal-cap-ar" className="formInput" dir="rtl" lang="ar" maxLength={200} value={v.captionAr} onChange={(e) => set("captionAr", e.target.value)} />
           </div>
           <div className="formGroup">
-            <label className="formLabel" htmlFor="gal-credit">Credit (photographer or source)</label>
+            <label className="formLabel" htmlFor="gal-credit">{tr("Credit (photographer or source)")}</label>
             <input id="gal-credit" className="formInput" maxLength={200} value={v.credit} onChange={(e) => set("credit", e.target.value)} />
           </div>
           <div className="formGroup">
-            <label className="formLabel" htmlFor="gal-licence">Licence</label>
+            <label className="formLabel" htmlFor="gal-licence">{tr("Licence")}</label>
             <input id="gal-licence" className="formInput" maxLength={80} value={v.licence} onChange={(e) => set("licence", e.target.value)} />
           </div>
         </div>
         <div className="formGroup">
-          <label className="formLabel" htmlFor="gal-source">Source link</label>
+          <label className="formLabel" htmlFor="gal-source">{tr("Source link")}</label>
           <input id="gal-source" className="formInput" inputMode="url" maxLength={500} placeholder="https://" value={v.sourceUrl} onChange={(e) => set("sourceUrl", e.target.value)} />
         </div>
         <label className="galCheck">
           <input type="checkbox" checked={v.isPublished} onChange={(e) => set("isPublished", e.target.checked)} />
-          <span>Show this photo on the country page</span>
+          <span>{tr("Show this photo on the country page")}</span>
         </label>
-        <p className="galHelp">For photos taken from other sources, fill in the credit and licence.</p>
+        <p className="galHelp">{tr("For photos taken from other sources, fill in the credit and licence.")}</p>
         <div className="hcDialogActions">
-          <button type="button" className="secondaryButton" onClick={onClose} disabled={busy}>Cancel</button>
-          <button type="submit" className="confirmApproveBtn" disabled={busy}>{busy ? "Saving…" : "Save details"}</button>
+          <button type="button" className="secondaryButton" onClick={onClose} disabled={busy}>{tr("Cancel")}</button>
+          <button type="submit" className="confirmApproveBtn" disabled={busy}>{busy ? tr("Saving…") : tr("Save details")}</button>
         </div>
       </form>
     </HcDialog>
@@ -104,7 +105,7 @@ export function CountryGalleryManager({ countryId, countryName }: { countryId: s
       setPhotos(r.data);
       setMax(r.max);
     } catch (e: any) {
-      setLoadError(e.message || "The gallery could not be loaded.");
+      setLoadError(e.message || tr("The gallery could not be loaded."));
     }
   }, [countryId]);
 
@@ -123,7 +124,7 @@ export function CountryGalleryManager({ countryId, countryName }: { countryId: s
     const files = Array.from(list);
     const room = max - photos.length;
     if (files.length > room) {
-      setError(room <= 0 ? `The gallery is full (${max} photos). Remove one first.` : `Only ${room} more photo${room === 1 ? "" : "s"} fit. Choose fewer files.`);
+      setError(room <= 0 ? tr("The gallery is full ({n} photos). Remove one first.", { n: max }) : `Only ${room} more photo${room === 1 ? "" : "s"} fit. Choose fewer files.`);
       return;
     }
     const problems: string[] = [];
@@ -131,7 +132,7 @@ export function CountryGalleryManager({ countryId, countryName }: { countryId: s
     let lastAdded: GalleryPhoto | null = null;
     setBusy(true);
     for (const [i, file] of files.entries()) {
-      setProgress(`Uploading ${i + 1} of ${files.length}: ${file.name}`);
+      setProgress(tr("Uploading {n} of {total}: {name}", { n: i + 1, total: files.length, name: file.name }));
       if (!IMAGE_TYPES.includes(file.type)) { problems.push(`${file.name}: use a JPEG, PNG or WebP image.`); continue; }
       if (file.size > MAX_BYTES) { problems.push(`${file.name}: larger than 5MB.`); continue; }
       try {
@@ -140,7 +141,7 @@ export function CountryGalleryManager({ countryId, countryName }: { countryId: s
         added += 1;
         lastAdded = r.image;
       } catch (e: any) {
-        problems.push(`${file.name}: ${e.message || "could not be uploaded."}`);
+        problems.push(`${file.name}: ${e.message || tr("could not be uploaded.")}`);
       }
     }
     setProgress(null);
@@ -162,7 +163,7 @@ export function CountryGalleryManager({ countryId, countryName }: { countryId: s
       announce(message);
     } catch (e: any) {
       setPhotos(previous);
-      setError(e.message || "The order could not be saved.");
+      setError(e.message || tr("The order could not be saved."));
     }
   };
 
@@ -172,7 +173,7 @@ export function CountryGalleryManager({ countryId, countryName }: { countryId: s
     if (target < 0 || target >= photos.length) return;
     const ids = photos.map((p) => p.id);
     [ids[index], ids[target]] = [ids[target], ids[index]];
-    saveOrder(ids, `Photo moved to position ${target + 1} of ${ids.length}.`);
+    saveOrder(ids, tr("Moved to position {n} of {total}.", { n: target + 1, total: ids.length }));
   };
 
   const dropOn = (targetId: string) => {
@@ -181,7 +182,7 @@ export function CountryGalleryManager({ countryId, countryName }: { countryId: s
     const from = ids.indexOf(dragId);
     const to = ids.indexOf(targetId);
     ids.splice(to, 0, ids.splice(from, 1)[0]);
-    saveOrder(ids, `Photo moved to position ${to + 1} of ${ids.length}.`);
+    saveOrder(ids, tr("Moved to position {n} of {total}.", { n: to + 1, total: ids.length }));
   };
 
   const toggle = async (p: GalleryPhoto) => {
@@ -190,18 +191,18 @@ export function CountryGalleryManager({ countryId, countryName }: { countryId: s
       notify(p.isPublished ? "Photo hidden from the country page." : "Photo shown on the country page.");
       await load();
     } catch (e: any) {
-      setError(e.message || "The photo could not be updated.");
+      setError(e.message || tr("The photo could not be updated."));
     }
   };
 
   const remove = async (p: GalleryPhoto) => {
-    if (!(await confirm({ title: "Remove this photo from the gallery?", message: "The photo leaves the gallery and the country page. The file is kept.", confirmLabel: "Remove photo", danger: true }))) return;
+    if (!(await confirm({ title: tr("Remove this photo from the gallery?"), message: tr("The photo leaves the gallery and the country page. The file is kept."), confirmLabel: tr("Remove photo"), danger: true }))) return;
     try {
       await removeGalleryPhoto(countryId, p.id);
-      notify("Photo removed from the gallery.");
+      notify(tr("Photo removed from the gallery."));
       await load();
     } catch (e: any) {
-      setError(e.message || "The photo could not be removed.");
+      setError(e.message || tr("The photo could not be removed."));
     }
   };
 
@@ -209,16 +210,16 @@ export function CountryGalleryManager({ countryId, countryName }: { countryId: s
 
   return (
     <section className="cmsGroup" aria-labelledby="gal-title">
-      <h4 className="cmsGroupTitle" id="gal-title">Photo gallery</h4>
-      <p className="cmsFieldHelp">Photos shown in the gallery on the {countryName} page, in the order below. Changes are saved as soon as you make them.</p>
+      <h4 className="cmsGroupTitle" id="gal-title">{tr("Photo gallery")}</h4>
+      <p className="cmsFieldHelp">{tr("Photos shown in the gallery on the")} {countryName} {tr("page, in the order below. Changes are saved as soon as you make them.")}</p>
       <div className="galToolbar">
-        <span className="galCount" role="status">{photos ? `${count} of ${max} photos` : "Loading…"}</span>
+        <span className="galCount" role="status">{photos ? tr("{n} of {total} photos", { n: count, total: max }) : tr("Loading…")}</span>
         <label className={`btnReviewAction ${busy || !photos || count >= max ? "isDisabled" : ""}`}>
-          {busy ? "Uploading…" : "Add photos"}
+          {busy ? tr("Uploading…") : tr("Add photos")}
           <input type="file" multiple accept={IMAGE_TYPES.join(",")} disabled={busy || !photos || count >= max} className="visuallyHiddenInput" onChange={(e) => { onFiles(e.target.files); e.target.value = ""; }} />
         </label>
       </div>
-      <p className="galHelp">JPEG, PNG or WebP, up to 5MB each. For photos taken from other sources, fill in the credit and licence.</p>
+      <p className="galHelp">{tr("JPEG, PNG or WebP, up to 5MB each. For photos taken from other sources, fill in the credit and licence.")}</p>
       {progress && <div className="galProgress" role="status">{progress}</div>}
       {error && <div className="cmsSaveError" role="alert">{error}</div>}
       <div ref={live} className="visuallyHiddenInput" aria-live="polite" />
@@ -227,7 +228,7 @@ export function CountryGalleryManager({ countryId, countryName }: { countryId: s
         <div className="alertBox" role="alert">
           <div className="alertContentWithRetry">
             <span>{loadError}</span>
-            <button type="button" className="retryButton" onClick={load}>Retry</button>
+            <button type="button" className="retryButton" onClick={load}>{tr("Retry")}</button>
           </div>
         </div>
       ) : photos === null ? (
@@ -235,7 +236,7 @@ export function CountryGalleryManager({ countryId, countryName }: { countryId: s
           {[1, 2, 3].map((i) => <div key={i} className="galCard galSkeleton" />)}
         </div>
       ) : photos.length === 0 ? (
-        <p className="galEmpty">No photos yet. Photos you add appear in the gallery on the country page.</p>
+        <p className="galEmpty">{tr("No photos yet. Photos you add appear in the gallery on the country page.")}</p>
       ) : (
         <ul className="galGrid">
           {photos.map((p, index) => (
@@ -250,12 +251,12 @@ export function CountryGalleryManager({ countryId, countryName }: { countryId: s
               onDragEnd={() => { setDragId(null); setOverId(null); }}
             >
               <div className="galThumb">
-                {p.url ? <img src={contentImageUrl(p.url) ?? ""} alt={p.captionEn || p.fileName} loading="lazy" decoding="async" draggable={false} /> : <span>No image</span>}
+                {p.url ? <img src={contentImageUrl(p.url) ?? ""} alt={p.captionEn || p.fileName} loading="lazy" decoding="async" draggable={false} /> : <span>{tr("No image")}</span>}
                 <span className="galOrder" aria-label={`Position ${index + 1}`}>{index + 1}</span>
-                <span className={`statusPill ${p.isPublished ? "statusPill-approved" : "statusPill-draft"} galPill`}>{p.isPublished ? "Published" : "Hidden"}</span>
+                <span className={`statusPill ${p.isPublished ? "statusPill-approved" : "statusPill-draft"} galPill`}>{p.isPublished ? tr("Published") : tr("Hidden")}</span>
               </div>
               <div className="galBody">
-                <div className="galCaption">{p.captionEn || <span className="hcMuted">No English caption</span>}</div>
+                <div className="galCaption">{p.captionEn || <span className="hcMuted">{tr("No English caption")}</span>}</div>
                 <div className="galCaption galCaptionAr" dir="rtl" lang="ar">{p.captionAr || <span className="hcMuted">بدون تعليق عربي</span>}</div>
                 {(p.credit || p.licence) && (
                   <div className="galCredit" title={[p.credit, p.licence].filter(Boolean).join(" · ")}>
@@ -263,20 +264,20 @@ export function CountryGalleryManager({ countryId, countryName }: { countryId: s
                   </div>
                 )}
                 <div className="galActions">
-                  <button type="button" className="secondaryButton btnCompact" onClick={() => setEditing(p)}>Edit details</button>
-                  <button type="button" className="secondaryButton btnCompact" onClick={() => toggle(p)}>{p.isPublished ? "Hide" : "Show"}</button>
-                  <button type="button" className="secondaryButton btnCompact hcDanger" onClick={() => remove(p)}>Remove</button>
+                  <button type="button" className="secondaryButton btnCompact" onClick={() => setEditing(p)}>{tr("Edit details")}</button>
+                  <button type="button" className="secondaryButton btnCompact" onClick={() => toggle(p)}>{p.isPublished ? tr("Hide") : tr("Show")}</button>
+                  <button type="button" className="secondaryButton btnCompact hcDanger" onClick={() => remove(p)}>{tr("Remove")}</button>
                 </div>
                 <div className="galMove" role="group" aria-label={`Move photo ${index + 1}`}>
-                  <button type="button" className="secondaryButton btnCompact" onClick={() => move(index, -1)} disabled={index === 0 || busy}>Move earlier</button>
-                  <button type="button" className="secondaryButton btnCompact" onClick={() => move(index, 1)} disabled={index === photos.length - 1 || busy}>Move later</button>
+                  <button type="button" className="secondaryButton btnCompact" onClick={() => move(index, -1)} disabled={index === 0 || busy}>{tr("Move earlier")}</button>
+                  <button type="button" className="secondaryButton btnCompact" onClick={() => move(index, 1)} disabled={index === photos.length - 1 || busy}>{tr("Move later")}</button>
                 </div>
               </div>
             </li>
           ))}
         </ul>
       )}
-      {photos && photos.length > 1 && <p className="galHelp">You can also drag a photo onto another to change the order.</p>}
+      {photos && photos.length > 1 && <p className="galHelp">{tr("You can also drag a photo onto another to change the order.")}</p>}
 
       {editing && (
         <EditDialog
@@ -285,7 +286,7 @@ export function CountryGalleryManager({ countryId, countryName }: { countryId: s
           onClose={() => setEditing(null)}
           onSaved={async () => {
             setEditing(null);
-            notify("Photo details saved.");
+            notify(tr("Photo details saved."));
             await load();
           }}
         />

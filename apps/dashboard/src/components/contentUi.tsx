@@ -1,4 +1,6 @@
+import { tr } from "../i18n";
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
+import { ImageField } from "./MediaPicker";
 
 // ---------------------------------------------------------------------------
 // Shared building blocks for the content editors: confirmations, save state, form fields,
@@ -67,7 +69,7 @@ export function ContentProvider({ notify, children }: { notify: (m: string) => v
             <h2 className="modalTitle" id="confirm-title">{dialog.title}</h2>
             <p className="modalBodyText">{dialog.message}</p>
             <div className="modalActionRow">
-              <button type="button" className="modalCancelBtn" autoFocus onClick={() => close(false)}>Keep editing</button>
+              <button type="button" className="modalCancelBtn" autoFocus onClick={() => close(false)}>{tr("Keep editing")}</button>
               <button type="button" className={dialog.danger ? "btnReject" : "btnApprove"} onClick={() => close(true)}>{dialog.confirmLabel}</button>
             </div>
           </div>
@@ -121,7 +123,7 @@ export function useEditor<T>({ id, initial, save, successMessage, confirmBeforeS
       onSaved?.();
     } catch (e: any) {
       // The draft is kept exactly as typed so nothing the admin entered is lost
-      setError({ field: e?.field ?? null, message: e?.message || "Could not save. Please try again." });
+      setError({ field: e?.field ?? null, message: e?.message || tr("Could not save. Please try again.") });
     } finally {
       setSaving(false);
     }
@@ -164,12 +166,12 @@ export function SaveBar({ dirty, saving, error, onSave, onDiscard, saveLabel = "
   return (
     <div className="cmsSaveBar">
       <div className="cmsSaveStatus" role="status">
-        {saving ? <span>Saving...</span> : dirty ? <span className="cmsUnsaved">● Unsaved changes</span> : <span style={{ color: "#047857" }}>All changes saved</span>}
+        {saving ? <span>{tr("Saving...")}</span> : dirty ? <span className="cmsUnsaved">{tr("● Unsaved changes")}</span> : <span style={{ color: "#047857" }}>{tr("All changes saved")}</span>}
       </div>
       {error && !inline && <div className="cmsSaveError" role="alert">{error.message}</div>}
       <div className="cmsSaveButtons">
-        <button type="button" className="modalCancelBtn" disabled={!dirty || saving} onClick={onDiscard}>Discard changes</button>
-        <button type="button" className="btnApproveAction" disabled={!dirty || saving} onClick={onSave}>{saving ? "Saving..." : saveLabel}</button>
+        <button type="button" className="modalCancelBtn" disabled={!dirty || saving} onClick={onDiscard}>{tr("Discard changes")}</button>
+        <button type="button" className="btnApproveAction" disabled={!dirty || saving} onClick={onSave}>{saving ? tr("Saving...") : saveLabel}</button>
       </div>
     </div>
   );
@@ -186,39 +188,39 @@ const IMAGE_KEYS = new Set(["bgImage", "image", "mapImage"]);
 const LONG_KEYS = new Set(["body", "desc", "subtitle", "message"]);
 
 const FIELD_LABELS: Record<string, { label: string; help?: string }> = {
-  eyebrow: { label: "Small heading above the title", help: "Short line shown just above the main heading." },
-  subtitle: { label: "Subtitle" },
-  bgImage: { label: "Background image", help: "Picture behind this section." },
-  mapImage: { label: "Map image" },
-  submitLabel: { label: "Search button text" },
-  jobTypeLabel: { label: "“Job type” field name" },
-  locationLabel: { label: "“Location” field name" },
-  specialtyLabel: { label: "“Specialty” field name" },
-  jobTypePlaceholder: { label: "“Job type” hint text", help: "Grey text shown before the visitor chooses." },
-  locationPlaceholder: { label: "“Location” hint text", help: "Grey text shown before the visitor chooses." },
-  specialtyPlaceholder: { label: "“Specialty” hint text", help: "Grey text shown before the visitor chooses." },
-  urgentLabel: { label: "Text for urgent jobs" },
-  referencePrefix: { label: "Reference number prefix", help: "Shown in front of each job’s reference number." },
-  viewDetailsLabel: { label: "Text of the “view details” link" },
-  hours: { label: "Opening hours" },
-  phone: { label: "Phone number" },
-  location: { label: "Address" },
-  desc: { label: "Description" },
-  body: { label: "Description" },
-  name: { label: "Step title" },
-  step: { label: "Step number" },
-  num: { label: "Number" },
-  value: { label: "Number or value shown" },
-  title: { label: "Title" },
-  search: { label: "Search box", help: "The job search shown in this section." },
-  vision: { label: "Our vision" },
-  mission: { label: "Our mission" },
-  seeMore: { label: "“See more” link" },
-  action: { label: "Button" },
-  actions: { label: "Buttons" },
-  items: { label: "Items" },
-  cards: { label: "Cards" },
-  steps: { label: "Steps" },
+  eyebrow: { label: tr("Small heading above the title"), help: tr("Short line shown just above the main heading.") },
+  subtitle: { label: tr("Subtitle") },
+  bgImage: { label: tr("Background image"), help: tr("Picture behind this section.") },
+  mapImage: { label: tr("Map image") },
+  submitLabel: { label: tr("Search button text") },
+  jobTypeLabel: { label: tr("“Job type” field name") },
+  locationLabel: { label: tr("“Location” field name") },
+  specialtyLabel: { label: tr("“Specialty” field name") },
+  jobTypePlaceholder: { label: tr("“Job type” hint text"), help: tr("Grey text shown before the visitor chooses.") },
+  locationPlaceholder: { label: tr("“Location” hint text"), help: tr("Grey text shown before the visitor chooses.") },
+  specialtyPlaceholder: { label: tr("“Specialty” hint text"), help: tr("Grey text shown before the visitor chooses.") },
+  urgentLabel: { label: tr("Text for urgent jobs") },
+  referencePrefix: { label: tr("Reference number prefix"), help: tr("Shown in front of each job’s reference number.") },
+  viewDetailsLabel: { label: tr("Text of the “view details” link") },
+  hours: { label: tr("Opening hours") },
+  phone: { label: tr("Phone number") },
+  location: { label: tr("Address") },
+  desc: { label: tr("Description") },
+  body: { label: tr("Description") },
+  name: { label: tr("Step title") },
+  step: { label: tr("Step number") },
+  num: { label: tr("Number") },
+  value: { label: tr("Number or value shown") },
+  title: { label: tr("Title") },
+  search: { label: tr("Search box"), help: tr("The job search shown in this section.") },
+  vision: { label: tr("Our vision") },
+  mission: { label: tr("Our mission") },
+  seeMore: { label: tr("“See more” link") },
+  action: { label: tr("Button") },
+  actions: { label: tr("Buttons") },
+  items: { label: tr("Items") },
+  cards: { label: tr("Cards") },
+  steps: { label: tr("Steps") },
 };
 
 const ARRAY_NAMES: Record<string, [string, string]> = {
@@ -232,13 +234,13 @@ const ARRAY_NAMES: Record<string, [string, string]> = {
 
 function fieldLabel(key: string, parent: string | null, blockKey: string): { label: string; help?: string } {
   if (key === "label") {
-    if (parent === "seeMore") return { label: "Link text" };
-    if (parent === "action" || parent === "actions") return { label: "Button text" };
-    if (blockKey === "partners") return { label: "Partner name" };
-    return { label: "Label" };
+    if (parent === "seeMore") return { label: tr("Link text") };
+    if (parent === "action" || parent === "actions") return { label: tr("Button text") };
+    if (blockKey === "partners") return { label: tr("Partner name") };
+    return { label: tr("Label") };
   }
-  if (key === "href") return { label: parent === "seeMore" ? "Link address" : "Link address", help: "Where it leads: a full web address (https://…) or a page on this site such as /jobs." };
-  if (key === "image") return { label: blockKey === "partners" ? "Logo image" : "Image", help: "Picture shown for this item." };
+  if (key === "href") return { label: parent === "seeMore" ? tr("Link address") : tr("Link address"), help: tr("Where it leads: a full web address (https://…) or a page on this site such as /jobs.") };
+  if (key === "image") return { label: blockKey === "partners" ? tr("Logo image") : tr("Image"), help: tr("Picture shown for this item.") };
   return FIELD_LABELS[key] ?? { label: humanize(key) };
 }
 
@@ -280,6 +282,14 @@ function Leaf({ k, parent, blockKey, path, value, onChange, rtl, problems }: Nod
   }
   const text = value ?? "";
   const isImage = IMAGE_KEYS.has(k);
+  // Images are uploaded or picked from the Media library (a link can still be pasted under "Use a link instead")
+  if (isImage) {
+    return (
+      <Field label={meta.label} help={meta.help} error={err}>
+        <ImageField value={String(text)} onChange={onChange} wide={!(blockKey === "partners" && k === "image")} hint={blockKey === "partners" && k === "image" ? tr("A logo on a transparent or white background works best.") : undefined} />
+      </Field>
+    );
+  }
   const long = LONG_KEYS.has(k) || String(text).length > 90 || String(text).includes("\n");
   return (
     <Field label={meta.label} help={meta.help} error={err}>
@@ -315,17 +325,17 @@ function Node(props: NodeProps) {
     return (
       <section className="cmsGroup">
         <h4 className="cmsGroupTitle">{names[0]}</h4>
-        {value.length === 0 && <p className="cmsFieldHelp">Nothing here yet.</p>}
+        {value.length === 0 && <p className="cmsFieldHelp">{tr("Nothing here yet.")}</p>}
         {value.map((item, i) => (
           <div className="cmsRepeatCard" key={i}>
             <div className="cmsRepeatHeader">
               <strong>{names[1]} {i + 1}{summarize(item) ? ` · ${summarize(item).slice(0, 40)}` : ""}</strong>
               <span className="cmsRepeatActions">
-                <button type="button" className="cmsLinkBtn" aria-label={`Move ${names[1]} ${i + 1} up`} disabled={i === 0} onClick={() => move(i, -1)}>↑ Up</button>
-                <button type="button" className="cmsLinkBtn" aria-label={`Move ${names[1]} ${i + 1} down`} disabled={i === value.length - 1} onClick={() => move(i, 1)}>↓ Down</button>
+                <button type="button" className="cmsLinkBtn" aria-label={`Move ${names[1]} ${i + 1} up`} disabled={i === 0} onClick={() => move(i, -1)}>{tr("↑ Up")}</button>
+                <button type="button" className="cmsLinkBtn" aria-label={`Move ${names[1]} ${i + 1} down`} disabled={i === value.length - 1} onClick={() => move(i, 1)}>{tr("↓ Down")}</button>
                 <button type="button" className="cmsLinkBtn cmsLinkDanger" onClick={async () => {
-                  if (await confirm({ title: `Remove ${names[1].toLowerCase()} ${i + 1}?`, message: "It disappears from this section once you save. Until then you can still discard your changes.", confirmLabel: "Remove", danger: true })) onChange(value.filter((_, x) => x !== i));
-                }}>Remove</button>
+                  if (await confirm({ title: `Remove ${names[1].toLowerCase()} ${i + 1}?`, message: tr("It disappears from this section once you save. Until then you can still discard your changes."), confirmLabel: tr("Remove"), danger: true })) onChange(value.filter((_, x) => x !== i));
+                }}>{tr("Remove")}</button>
               </span>
             </div>
             {objects ? (
@@ -336,7 +346,7 @@ function Node(props: NodeProps) {
           </div>
         ))}
         {template !== null && (
-          <button type="button" className="btnReviewAction" style={{ alignSelf: "flex-start" }} onClick={() => onChange([...value, template])}>+ Add {names[1].toLowerCase()}</button>
+          <button type="button" className="btnReviewAction" style={{ alignSelf: "flex-start" }} onClick={() => onChange([...value, template])}>{tr("+ Add")} {names[1].toLowerCase()}</button>
         )}
       </section>
     );

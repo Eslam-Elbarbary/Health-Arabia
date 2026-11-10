@@ -1,3 +1,4 @@
+import { tr } from "../i18n";
 import { useEffect, useState, type ReactNode } from "react";
 import { humanize } from "../status";
 
@@ -16,20 +17,39 @@ export function ListSearch({ value, placeholder, label, onSearch }: { value: str
   );
 }
 
-/** Label/value grid for detail pages. Rows with an empty value are skipped. */
+/** Phone numbers, emails, links and codes always read left to right, also inside Arabic pages. */
+export function ltrValue(v: ReactNode): ReactNode {
+  return typeof v === "string" && /^[+\d][\d\s()+-]{5,}$|@|^https?:|^[A-Z]{2,}[-\d]/.test(v.trim()) ? <bdi dir="ltr">{v}</bdi> : v;
+}
+
+/** True when a detail value carries nothing to show. */
+export const isBlank = (v: unknown) => v === null || v === undefined || v === "" || v === "—" || (Array.isArray(v) && v.length === 0);
+
+/** Label/value grid for detail pages. Empty values are not shown as rows; they are named once in a "Not provided" line. */
 export function Fields({ rows }: { rows: Array<[ReactNode, ReactNode] | [ReactNode, ReactNode, "wide"] | null | false> }) {
+  const all = rows.filter(Boolean) as Array<[ReactNode, ReactNode, string?]>;
+  const shown = all.filter(([, v]) => !isBlank(v));
+  const missing = all.filter(([, v]) => isBlank(v)).map(([k]) => k);
   return (
-    <dl className="p4aFields">
-      {rows.filter(Boolean).map((r, i) => {
-        const [k, v, wide] = r as [ReactNode, ReactNode, string?];
-        return (
-          <div key={i} className={wide ? "p4aWide" : undefined}>
-            <dt>{k}</dt>
-            <dd>{v === null || v === undefined || v === "" ? "—" : v}</dd>
-          </div>
-        );
-      })}
-    </dl>
+    <>
+      {shown.length > 0 ? (
+        <dl className="p4aFields">
+          {shown.map(([k, v, wide], i) => (
+            <div key={i} className={wide ? "p4aWide" : undefined}>
+              <dt>{k}</dt>
+              <dd>{ltrValue(v)}</dd>
+            </div>
+          ))}
+        </dl>
+      ) : (
+        <p className="uiMuted">{tr("Nothing recorded.")}</p>
+      )}
+      {missing.length > 0 && (
+        <p className="fieldsMissing">
+          <strong>{tr("Not provided:")}</strong> {missing.map((k, i) => <span key={i}>{i > 0 ? ", " : ""}{k}</span>)}
+        </p>
+      )}
+    </>
   );
 }
 
@@ -63,7 +83,7 @@ export function MetaList({ rows }: { rows: Array<[ReactNode, ReactNode] | null |
     <dl className="p4aMeta">
       {rows.filter(Boolean).map((r, i) => {
         const [k, v] = r as [ReactNode, ReactNode];
-        return <div key={i}><dt>{k}</dt><dd>{v === null || v === undefined || v === "" ? "—" : v}</dd></div>;
+        return <div key={i}><dt>{k}</dt><dd>{v === null || v === undefined || v === "" ? "—" : ltrValue(v)}</dd></div>;
       })}
     </dl>
   );

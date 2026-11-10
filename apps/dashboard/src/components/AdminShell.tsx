@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import { getLang, setLang, t } from "../i18n";
 import type { AdminUser } from "../types";
 import { useRouter } from "../router";
 
@@ -12,6 +13,7 @@ interface AdminShellProps {
   pendingDoctorChangesCount?: number;
   pendingJobsCount?: number;
   pendingHiresCount?: number;
+  hiringDeskCount?: number;
   newContactCount?: number;
   placementsReadyCount?: number;
   deletionOpenCount?: number;
@@ -27,22 +29,27 @@ const NAV_GROUPS: NavGroup[] = [
   {
     title: "Hiring",
     items: [
-      { to: "/jobs", label: "Jobs", icon: "M20 7H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2zM16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16", badge: true },
-      { to: "/applications", label: "Applications", icon: "M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM14 2v6h6M8 13h8M8 17h5", badge: true },
-      { to: "/hire-requests", label: "Hire requests", icon: "M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75", badge: true },
+      // One badge for the whole hiring flow: the desk lists every task waiting for the platform team
+      { to: "/hiring", label: "Hiring workspace", icon: "M9 11l3 3L22 4M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11", badge: true },
+      { to: "/jobs", label: "Jobs", icon: "M20 7H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2zM16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16" },
+      { to: "/hire-requests", label: "Hire requests", icon: "M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75" },
     ],
   },
   {
-    title: "Professionals",
+    // Every professional with their status; Talent pool holds only the approved ones
+    title: "Healthcare professionals",
     items: [
+      { to: "/healthcare-registrations?status=ALL", label: "All professionals", icon: "M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 6h0M23 11h-6" },
       { to: "/healthcare-registrations", label: "New registrations", icon: "M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM17 11l2 2 4-4", badge: true },
       { to: "/healthcare-database", label: "Talent pool", icon: "M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75" },
       { to: "/doctor-changes", label: "Profile edits", icon: "M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z", badge: true },
     ],
   },
   {
-    title: "Hospitals",
+    // Hospitals, clinics and every other facility type
+    title: "Healthcare facilities",
     items: [
+      { to: "/directory", label: "All facilities", icon: "M3 21h18M5 21V7l7-4 7 4v14M9 21v-6h6v6M9 9h.01M15 9h.01M9 13h.01M15 13h.01" },
       { to: "/accounts", label: "New registrations", icon: "M3 21h18M5 21V7l7-4 7 4v14M9 21v-6h6v6M9 9h.01M15 9h.01M9 13h.01M15 13h.01", badge: true },
       { to: "/facility-changes", label: "Profile changes", icon: "M3 21h18M5 21V7l7-4 7 4v14M9 21v-6h6v6", badge: true },
       { to: "/plans", label: "Plans", icon: "M12 1v22M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6" },
@@ -52,9 +59,9 @@ const NAV_GROUPS: NavGroup[] = [
   {
     title: "Website",
     items: [
+      { to: "/media", label: "Media library", icon: "M3 5h18v14H3zM3 15l5-5 4 4 3-3 6 6M15 9h.01" },
       { to: "/home-banners", label: "Home banners", icon: "M3 5h18v14H3zM3 15l5-5 4 4 3-3 6 6M15 9h.01" },
       { to: "/countries", label: "Countries", icon: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18" },
-      { to: "/directory", label: "Hospitals directory", icon: "M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11zM12 12a2 2 0 1 0 0-4 2 2 0 0 0 0 4z" },
       { to: "/reference-data", label: "Site content & lists", icon: "M4 6h16M4 12h16M4 18h10" },
       { to: "/settings", label: "Site settings & SEO", icon: "M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" },
     ],
@@ -88,6 +95,9 @@ const DETAIL_TITLES: Record<string, string> = {
 };
 const NAV_TARGETS = NAV_GROUPS.flatMap((g) => g.items.map((i) => i.to));
 
+// Applications are reached from the Hiring desk and job pages
+const NAV_ALIASES: Record<string, string> = { "/applications": "/hiring" };
+
 function resolveActiveNav(path: string, search: string): string | null {
   const basePath = path.replace(/\/(:id|new)$/, "");
   const current = new URLSearchParams(search);
@@ -103,7 +113,8 @@ function resolveActiveNav(path: string, search: string): string | null {
       bestSpecificity = params.length;
     }
   }
-  return best;
+  // Pages without their own sidebar item belong to the closest one
+  return best ?? NAV_ALIASES[basePath] ?? null;
 }
 
 export function AdminShell({
@@ -116,6 +127,7 @@ export function AdminShell({
   pendingDoctorChangesCount = 0,
   pendingJobsCount = 0,
   pendingHiresCount = 0,
+  hiringDeskCount = 0,
   newContactCount = 0,
   placementsReadyCount = 0,
   deletionOpenCount = 0,
@@ -136,6 +148,7 @@ export function AdminShell({
     "/jobs": pendingJobsCount,
     "/applications": placementsReadyCount,
     "/hire-requests": pendingHiresCount,
+    "/hiring": hiringDeskCount,
     "/accounts": pendingHospitalsCount ?? pendingCount,
     "/healthcare-registrations": pendingHealthcareCount ?? 0,
     "/subscriptions": pendingSubscriptionsCount,
@@ -180,7 +193,7 @@ export function AdminShell({
       <svg className="navIcon" width="18" height="18" strokeWidth="1.75" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
         <path d={item.icon} />
       </svg>
-      <span className="navItemLabel">{item.label}</span>
+      <span className="navItemLabel">{t(item.label)}</span>
       {item.badge && (badges[item.to] ?? 0) > 0 && <span className="navCounterBadge">{badges[item.to]}</span>}
     </button>
   );
@@ -225,7 +238,7 @@ export function AdminShell({
         {/* Navigation Sections */}
         <nav className="sidebarNav" aria-label="Admin Navigation">
           {NAV_GROUPS.map((group) => {
-            const badge = group.items.reduce((sum, item) => sum + (badges[item.to] ?? 0), 0);
+            const badge = group.items.reduce((sum, item) => sum + (item.badge ? badges[item.to] ?? 0 : 0), 0);
             if (!group.title) {
               return group.items.map((item) => renderItem(item));
             }
@@ -240,7 +253,7 @@ export function AdminShell({
                   aria-controls={`navgroup-${group.title}`}
                   onClick={() => toggleGroup(group.title!)}
                 >
-                  <span className="navGroupTitle">{group.title}</span>
+                  <span className="navGroupTitle">{t(group.title)}</span>
                   {!isOpen && badge > 0 && <span className="navCounterBadge">{badge}</span>}
                   <svg className={`navGroupChevron ${isOpen ? "navGroupChevronOpen" : ""}`} width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                     <polyline points="6 9 12 15 18 9" />
@@ -287,21 +300,21 @@ export function AdminShell({
             <nav className="topBreadcrumbs" aria-label="Breadcrumbs">
               {activeGroup?.title && (
                 <>
-                  <span className="breadcrumbItem">{activeGroup.title}</span>
+                  <span className="breadcrumbItem">{t(activeGroup.title ?? "")}</span>
                   <span className="breadcrumbSeparator" aria-hidden="true">/</span>
                 </>
               )}
               {activeItem && (
                 detailTitle ? (
-                  <button type="button" className="breadcrumbItem breadcrumbLink" onClick={() => handleNavClick(activeItem.to)}>{activeItem.label}</button>
+                  <button type="button" className="breadcrumbItem breadcrumbLink" onClick={() => handleNavClick(activeItem.to)}>{t(activeItem.label)}</button>
                 ) : (
-                  <span className="breadcrumbItem breadcrumbActive" aria-current="page">{activeItem.label}</span>
+                  <span className="breadcrumbItem breadcrumbActive" aria-current="page">{t(activeItem.label)}</span>
                 )
               )}
               {detailTitle && (
                 <>
                   {activeItem && <span className="breadcrumbSeparator" aria-hidden="true">/</span>}
-                  <span className="breadcrumbItem breadcrumbActive" aria-current="page">{detailTitle}</span>
+                  <span className="breadcrumbItem breadcrumbActive" aria-current="page">{t(detailTitle)}</span>
                 </>
               )}
             </nav>
@@ -312,10 +325,19 @@ export function AdminShell({
               <span className="topAdminAvatar" aria-hidden="true">{(user.displayName || user.email || "A").trim().charAt(0).toUpperCase()}</span>
               <div className="topAdminIdentity">
                 <span className="topAdminEmail" title={user.email || undefined}>{user.email}</span>
-                <span className="topAdminRole">Platform administrator</span>
+                <span className="topAdminRole">{t("Platform administrator")}</span>
               </div>
             </div>
 
+            <button
+              type="button"
+              className="langToggle"
+              onClick={() => setLang(getLang() === "ar" ? "en" : "ar")}
+              aria-label={getLang() === "ar" ? "Switch to English" : "التبديل إلى العربية"}
+              lang={getLang() === "ar" ? "en" : "ar"}
+            >
+              {getLang() === "ar" ? "EN" : "عربي"}
+            </button>
             <button
               type="button"
               className="topSignOutBtn"
@@ -336,7 +358,7 @@ export function AdminShell({
                 <polyline points="16 17 21 12 16 7" />
                 <line x1="21" y1="12" x2="9" y2="12" />
               </svg>
-              <span className="topSignOutText">Logout</span>
+              <span className="topSignOutText">{t("Logout")}</span>
             </button>
           </div>
         </header>
@@ -345,11 +367,11 @@ export function AdminShell({
         <main className="adminPageContent">{children}</main>
 
         <footer className="adminFooter">
-          <span>Health Arabia admin</span>
+          <span>{t("Health Arabia admin")}</span>
           <span className="adminFooterCopy">
             Copyright © 2026{" "}
             <a href="https://www.qeematech.net/" target="_blank" rel="noopener noreferrer">QEEMATECH</a>
-            {" · "}All rights reserved
+            {" · "}{t("All rights reserved")}
           </span>
         </footer>
       </div>

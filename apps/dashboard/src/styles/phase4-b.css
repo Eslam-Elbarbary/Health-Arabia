@@ -289,3 +289,259 @@
   .topAdminUser { display: none; }
 }
 @media (max-width: 860px) { .topAdminUser { border-right: 0; padding-right: 0; } }
+
+/* Plans: roomier add/edit dialog in clear sections, plus the "Subscribed hospitals" tab */
+.hcDialogWide:has(.plFormLayout),
+.hcDialogWide:has(.plSubs) {
+  width: calc(100vw - 48px);
+  max-width: 1120px;
+}
+
+.plDialogTabs {
+  margin: -4px 0 18px;
+}
+
+.plFormLayout {
+  grid-template-columns: minmax(0, 1fr) 300px;
+  gap: 28px;
+}
+
+.plSection {
+  margin: 0 0 16px;
+  padding: 18px 20px;
+  border: 1px solid #e6eaf0;
+  border-radius: 14px;
+  background: #fbfcfd;
+}
+
+.plSection .formGroup {
+  margin-bottom: 12px;
+}
+
+.plSectionTitle {
+  margin: 0 0 14px;
+  padding: 0;
+  font-size: var(--fs-body);
+  font-weight: var(--fw-semibold);
+  color: #0a2647;
+}
+
+.plGrid2,
+.plGrid3 {
+  gap: 16px;
+}
+
+.plFeaturesField {
+  gap: 10px;
+}
+
+.plFeaturesField > legend {
+  float: left;
+  width: 100%;
+}
+
+.plFeatureHead,
+.plFeatureRow {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  gap: 10px;
+}
+
+.plFeatureHead {
+  display: grid;
+  font-size: var(--fs-small);
+  font-weight: var(--fw-medium);
+  color: #5b6e84;
+}
+
+.plToggles {
+  gap: 6px;
+  margin: 0 0 16px;
+}
+
+.plSubs .appsToolbar {
+  padding: 0 0 12px;
+}
+
+.subsLink {
+  border: 0;
+  background: none;
+  padding: 0;
+  color: var(--brand-teal);
+  font: inherit;
+  font-weight: var(--fw-semibold);
+  cursor: pointer;
+}
+
+@media (max-width: 900px) {
+  .plFormLayout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 560px) {
+  .plFeatureHead {
+    display: none;
+  }
+
+  .plSection {
+    padding: 14px;
+  }
+}
+
+@media (max-width: 560px) {
+  .plFeatureRow {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* Plan features: text areas that grow with long text */
+.plFeatureText {
+  field-sizing: content;
+  min-height: 46px;
+  max-height: 160px;
+  line-height: 1.45;
+  resize: vertical;
+  overflow-wrap: anywhere;
+}
+
+.plFeatureRow {
+  align-items: start;
+}
+
+.plFeatureActions {
+  padding-top: 6px;
+}
+
+/* Facility page: recruitment officer card (the main contact, shown first) */
+.officerCard {
+  position: relative;
+  overflow: hidden;
+  padding: 22px 24px;
+  border-radius: 16px;
+  background: linear-gradient(135deg, #0a2647 0%, #0e3a5c 60%, #13636b 100%);
+  color: #fff;
+  box-shadow: var(--shadow-card);
+}
+
+.officerHead {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.officerAvatar {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.14);
+  border: 2px solid rgba(255, 255, 255, 0.35);
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.officerWho {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.officerEyebrow {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #7fe0e0;
+}
+
+.officerName {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 1.25;
+  color: #fff;
+  overflow-wrap: anywhere;
+}
+
+.officerSub {
+  font-size: 13px;
+  color: rgba(255, 255, 255, 0.72);
+}
+
+.officerContacts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 18px;
+}
+
+.officerContact {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.09);
+}
+
+.officerLabel {
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.7);
+}
+
+.officerValue {
+  font-size: 15px;
+  font-weight: 600;
+  color: #fff;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+
+a.officerValue:hover {
+  text-decoration: underline;
+}
+
+.officerMuted {
+  font-weight: 400;
+  color: rgba(255, 255, 255, 0.6);
+}
+
+.officerActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+.officerBtn {
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+  padding: 0 14px;
+  border-radius: 10px;
+  background: #fff;
+  color: #0a2647;
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.officerBtn:hover {
+  background: #e6f6f6;
+}
+
+.officerBtn:focus-visible,
+a.officerValue:focus-visible {
+  outline: 3px solid #7fe0e0;
+  outline-offset: 2px;
+}
+
+@media (max-width: 900px) {
+  .officerContacts {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

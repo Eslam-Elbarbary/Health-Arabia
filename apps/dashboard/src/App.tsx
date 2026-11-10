@@ -1,4 +1,7 @@
+import { tr } from "./i18n";
 import { useState, useEffect } from "react";
+import { HiringDeskPage } from "./pages/HiringDeskPage";
+import { MediaPage } from "./components/MediaPicker";
 import type { AdminUser } from "./types";
 import { getCurrentAdmin, logoutAdmin, getBadgeCounts } from "./api";
 import { RouterProvider, useRouter } from "./router";
@@ -45,6 +48,7 @@ function DashboardContent() {
   const [pendingDoctorChangesCount, setPendingDoctorChangesCount] = useState<number>(0);
   const [pendingJobsCount, setPendingJobsCount] = useState<number>(0);
   const [pendingHiresCount, setPendingHiresCount] = useState<number>(0);
+  const [hiringDeskCount, setHiringDeskCount] = useState<number>(0);
   const [newContactCount, setNewContactCount] = useState<number>(0);
   const [placementsReadyCount, setPlacementsReadyCount] = useState<number>(0);
   const [deletionOpenCount, setDeletionOpenCount] = useState<number>(0);
@@ -85,6 +89,7 @@ function DashboardContent() {
       setPendingDoctorChangesCount(c.doctorChanges);
       setPendingJobsCount(c.jobsPending);
       setPendingHiresCount(c.releasesToDecide);
+      setHiringDeskCount(c.jobsPending + (c.applicantsToReview ?? 0) + c.releasesToDecide + c.placementsReady);
       setNewContactCount(c.contactNew);
       setPlacementsReadyCount(c.placementsReady);
       setDeletionOpenCount(c.deletionOpen);
@@ -124,11 +129,11 @@ function DashboardContent() {
         <div className="authCheckingCard">
           <img
             src="/brand/health-arabia-logo.png"
-            alt="Health Arabia"
+            alt={tr("Health Arabia")}
             className="authCheckingLogo"
           />
           <div className="authCheckingSpinner" />
-          <div className="authCheckingText">Authenticating with Platform Console...</div>
+          <div className="authCheckingText">{tr("Authenticating with Platform Console...")}</div>
         </div>
       </div>
     );
@@ -156,6 +161,7 @@ function DashboardContent() {
       pendingDoctorChangesCount={pendingDoctorChangesCount}
       pendingJobsCount={pendingJobsCount}
       pendingHiresCount={pendingHiresCount}
+      hiringDeskCount={hiringDeskCount}
       newContactCount={newContactCount}
       placementsReadyCount={placementsReadyCount}
       deletionOpenCount={deletionOpenCount}
@@ -221,6 +227,10 @@ function DashboardContent() {
         <ApplicationsQueuePage />
       ) : path === "/overview" ? (
         <OverviewPage />
+      ) : path === "/hiring" ? (
+        <HiringDeskPage />
+      ) : path === "/media" ? (
+        <MediaPage />
       ) : path === "/directory" ? (
         <DirectoryPage onActionComplete={handleActionComplete} />
       ) : path === "/reference-data" ? (
@@ -263,7 +273,7 @@ function DashboardContent() {
             type="button"
             className="toastCloseBtn"
             onClick={() => setToastMessage(null)}
-            aria-label="Dismiss notification"
+            aria-label={tr("Dismiss notification")}
           >
             ×
           </button>

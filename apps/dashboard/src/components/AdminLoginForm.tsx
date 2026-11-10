@@ -1,3 +1,4 @@
+import { getLang, setLang, tr } from "../i18n";
 import { useState, type FormEvent } from "react";
 import type { AdminUser } from "../types";
 import { loginAdmin } from "../api";
@@ -19,17 +20,17 @@ export function AdminLoginForm({ onLoginSuccess }: AdminLoginFormProps) {
 
     const cleanEmail = email.trim();
     if (!cleanEmail) {
-      setError("Please provide your administrator email address.");
+      setError(tr("Please provide your administrator email address."));
       return;
     }
 
     if (!cleanEmail.includes("@") || !cleanEmail.includes(".")) {
-      setError("Please enter a valid email address format.");
+      setError(tr("Please enter a valid email address format."));
       return;
     }
 
     if (!password) {
-      setError("Please enter your administrator account password.");
+      setError(tr("Please enter your administrator account password."));
       return;
     }
 
@@ -41,7 +42,7 @@ export function AdminLoginForm({ onLoginSuccess }: AdminLoginFormProps) {
     } catch (err: any) {
       setError(
         err.message ||
-          "Authentication failed. Please verify your administrator credentials and privileges."
+          tr("Authentication failed. Please verify your administrator credentials and privileges.")
       );
       setLoading(false);
     }
@@ -50,6 +51,15 @@ export function AdminLoginForm({ onLoginSuccess }: AdminLoginFormProps) {
   return (
     <div className="loginPageContainer">
       <div className="loginBackgroundGlow" />
+      <button
+        type="button"
+        className="langToggle loginLangToggle"
+        onClick={() => setLang(getLang() === "ar" ? "en" : "ar")}
+        aria-label={getLang() === "ar" ? "Switch to English" : "التبديل إلى العربية"}
+        lang={getLang() === "ar" ? "en" : "ar"}
+      >
+        {getLang() === "ar" ? "EN" : "عربي"}
+      </button>
 
       <div className="loginCardWrapper">
         <div className="loginCard">
@@ -58,15 +68,14 @@ export function AdminLoginForm({ onLoginSuccess }: AdminLoginFormProps) {
             <div className="loginLogoRow">
               <img
                 src="/brand/health-arabia-logo.png"
-                alt="Health Arabia Logo"
+                alt={tr("Health Arabia Logo")}
                 className="loginBrandLogo"
               />
-              <span className="adminConsolePill">Platform Admin</span>
+              <span className="adminConsolePill">{tr("Platform Admin")}</span>
             </div>
-            <h1 className="loginTitle">Management Console</h1>
+            <h1 className="loginTitle">{tr("Management Console")}</h1>
             <p className="loginSubtitle">
-              Secure administrative access for reviewing and approving healthcare professional and
-              institutional credentials.
+              {tr("Secure administrative access for reviewing and approving healthcare professional and institutional credentials.")}
             </p>
           </div>
 
@@ -94,7 +103,7 @@ export function AdminLoginForm({ onLoginSuccess }: AdminLoginFormProps) {
                 type="button"
                 className="alertCloseBtn"
                 onClick={() => setError(null)}
-                aria-label="Dismiss error"
+                aria-label={tr("Dismiss error")}
               >
                 ×
               </button>
@@ -105,7 +114,7 @@ export function AdminLoginForm({ onLoginSuccess }: AdminLoginFormProps) {
           <form onSubmit={handleSubmit} className="loginForm" noValidate>
             <div className="loginField">
               <label htmlFor="login-email" className="loginLabel">
-                Administrator Email
+                {tr("Administrator Email")}
               </label>
               <div className="inputWithIcon">
                 <svg
@@ -126,7 +135,7 @@ export function AdminLoginForm({ onLoginSuccess }: AdminLoginFormProps) {
                   id="login-email"
                   type="email"
                   className="loginInput"
-                  placeholder="admin@healtharabia.local"
+                  placeholder={tr("admin@healtharabia.local")}
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   disabled={loading}
@@ -138,7 +147,7 @@ export function AdminLoginForm({ onLoginSuccess }: AdminLoginFormProps) {
 
             <div className="loginField">
               <label htmlFor="login-password" className="loginLabel">
-                Password
+                {tr("Password")}
               </label>
               <div className="inputWithIcon">
                 <svg
@@ -170,7 +179,7 @@ export function AdminLoginForm({ onLoginSuccess }: AdminLoginFormProps) {
                   type="button"
                   className="togglePasswordBtn"
                   onClick={() => setShowPassword(!showPassword)}
-                  aria-label={showPassword ? "Hide password" : "Show password"}
+                  aria-label={showPassword ? tr("Hide password") : tr("Show password")}
                   tabIndex={-1}
                 >
                   {showPassword ? (
@@ -210,11 +219,11 @@ export function AdminLoginForm({ onLoginSuccess }: AdminLoginFormProps) {
               {loading ? (
                 <span className="submitSpinnerRow">
                   <span className="buttonSpinner" />
-                  <span>Verifying Credentials...</span>
+                  <span>{tr("Verifying Credentials...")}</span>
                 </span>
               ) : (
                 <span className="submitTextRow">
-                  <span>Sign In to Console</span>
+                  <span>{tr("Sign In to Console")}</span>
                   <svg
                     width="16"
                     height="16"
@@ -247,7 +256,7 @@ export function AdminLoginForm({ onLoginSuccess }: AdminLoginFormProps) {
             >
               <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
             </svg>
-            <span>Strictly authorized administrators only. Session activity is audited.</span>
+            <span>{tr("Strictly authorized administrators only. Session activity is audited.")}</span>
           </div>
         </div>
       </div>

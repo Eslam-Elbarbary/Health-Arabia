@@ -17,7 +17,7 @@ const limitOf = (req: Request, max = 100, def = 25) => Math.min(max, Math.max(1,
 // ---------------------------------------------------------------------------
 adminPlatformRouter.get("/badge-counts", async (_req: Request, res: Response) => {
   try {
-    const [pendingAccounts, pendingHealthcare, pendingHospitals, pendingSubscriptions, doctorChanges, facilityChanges, jobsPending, releasesToDecide, placementsReady, contactNew, deletionOpen] = await Promise.all([
+    const [pendingAccounts, pendingHealthcare, pendingHospitals, pendingSubscriptions, doctorChanges, facilityChanges, jobsPending, releasesToDecide, placementsReady, contactNew, deletionOpen, applicantsToReview] = await Promise.all([
       prisma.user.count({ where: { role: { in: ["DOCTOR", "FACILITY"] }, status: "PENDING_REVIEW" } }),
       prisma.user.count({ where: { role: "DOCTOR", status: "PENDING_REVIEW" } }),
       prisma.user.count({ where: { role: "FACILITY", status: "PENDING_REVIEW" } }),
@@ -31,8 +31,9 @@ adminPlatformRouter.get("/badge-counts", async (_req: Request, res: Response) =>
       }),
       prisma.contactSubmission.count({ where: { status: "NEW" } }),
       prisma.accountDeletionRequest.count({ where: { status: { in: ["REQUESTED", "IN_REVIEW"] } } }),
+      prisma.jobCandidate.count({ where: { status: "PLATFORM_REVIEW" } }),
     ]);
-    res.json({ status: "success", counts: { pendingAccounts, pendingHealthcare, pendingHospitals, pendingSubscriptions, doctorChanges, facilityChanges, jobsPending, releasesToDecide, placementsReady, contactNew, deletionOpen } });
+    res.json({ status: "success", counts: { pendingAccounts, pendingHealthcare, pendingHospitals, pendingSubscriptions, doctorChanges, facilityChanges, jobsPending, releasesToDecide, placementsReady, contactNew, deletionOpen, applicantsToReview } });
   } catch (error) {
     console.error("Admin badge counts error:", error);
     res.status(500).json({ status: "error", message: "Failed to load counts." });
@@ -164,6 +165,10 @@ adminPlatformRouter.get("/facility-listings", async (req: Request, res: Response
     if (filter === "LISTED") Object.assign(where, { isListedPublicly: true });
     if (filter === "APPROVED_UNLISTED") Object.assign(where, { isListedPublicly: false, user: { status: "APPROVED" } });
     if (filter === "NOT_APPROVED") Object.assign(where, { user: { status: { not: "APPROVED" } } });
+    const q = typeof req.query.q === "string" ? req.query.q.trim().slice(0, 100) : "";
+    if (q) where.name = { contains: q, mode: "insensitive" };
+    const type = typeof req.query.type === "string" ? req.query.type.toUpperCase() : "";
+    if (["GOVERNMENT", "MILITARY", "UNIVERSITY", "PRIVATE", "CLINIC", "OTHER"].includes(type)) where.type = type;
     const facilities = await prisma.facility.findMany({
       where,
       orderBy: { name: "asc" },
@@ -171,7 +176,9 @@ adminPlatformRouter.get("/facility-listings", async (req: Request, res: Response
         id: true,
         name: true,
         slug: true,
+        type: true,
         isListedPublicly: true,
+        subscriptions: { where: { status: "ACTIVE" }, orderBy: { activatedAt: "desc" }, take: 1, select: { plan: { select: { nameEn: true } } } },
         publicListingEnabledAt: true,
         publicListingEnabledBy: { select: { displayName: true, email: true } },
         city: { select: { nameEn: true } },
@@ -187,6 +194,8 @@ adminPlatformRouter.get("/facility-listings", async (req: Request, res: Response
         accountId: f.user.id,
         name: f.name,
         slug: f.slug,
+        type: f.type,
+        plan: f.subscriptions[0]?.plan.nameEn ?? null,
         location: [f.city?.nameEn, f.country?.nameEn].filter(Boolean).join(", ") || null,
         accountStatus: f.user.status,
         isListedPublicly: f.isListedPublicly,

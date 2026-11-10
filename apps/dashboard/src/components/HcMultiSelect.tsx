@@ -1,3 +1,4 @@
+import { tr } from "../i18n";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { HcOption } from "../types";
 
@@ -77,7 +78,7 @@ export function HcMultiSelect({
             <input
               type="search"
               className="formInput hcMultiSearch"
-              placeholder="Search"
+              placeholder={tr("Search")}
               aria-label={`Search ${label}`}
               value={term}
               onChange={(e) => setTerm(e.target.value)}
@@ -85,7 +86,7 @@ export function HcMultiSelect({
             />
           )}
           <div className="hcMultiList">
-            {shown.length === 0 && <div className="hcMuted hcMultiEmpty">No matches</div>}
+            {shown.length === 0 && <div className="hcMuted hcMultiEmpty">{tr("No matches")}</div>}
             {shown.map((o) => {
               const checked = value.includes(o.value);
               return (
@@ -98,7 +99,7 @@ export function HcMultiSelect({
           </div>
           {value.length > 0 && (
             <button type="button" className="hcLinkButton" onClick={() => onChange([])}>
-              Clear {label.toLowerCase()}
+              {tr("Clear")} {label.toLowerCase()}
             </button>
           )}
         </div>

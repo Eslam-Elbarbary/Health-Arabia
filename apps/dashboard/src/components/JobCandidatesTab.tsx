@@ -1,3 +1,4 @@
+import { tr } from "../i18n";
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import type { AdminCandidate, CandidateStatus, CandidateSuggestion, HcList, RecommendEligibility, RecommendListResult } from "../types";
 import {
@@ -34,21 +35,21 @@ const MATCH_LABEL: Record<CandidateSuggestion["matchedOn"][number], string> = {
 };
 
 const ELIGIBILITY: Record<RecommendEligibility | "NOT_IN_LIST" | "NOT_FOUND", { label: string; short: string; tone: "success" | "neutral" | "warning" }> = {
-  ELIGIBLE: { label: "Eligible", short: "eligible", tone: "success" },
-  ALREADY_CANDIDATE: { label: "Already a candidate", short: "already a candidate", tone: "neutral" },
-  NOT_APPROVED: { label: "Not approved", short: "not approved", tone: "warning" },
-  NOT_AVAILABLE: { label: "Not available", short: "not available", tone: "warning" },
-  NO_EXPERIENCE: { label: "No experience recorded", short: "no experience recorded", tone: "warning" },
-  NOT_IN_LIST: { label: "Not in the list", short: "no longer in the list", tone: "neutral" },
-  NOT_FOUND: { label: "Not found", short: "not found", tone: "neutral" },
+  ELIGIBLE: { label: tr("Eligible"), short: "eligible", tone: "success" },
+  ALREADY_CANDIDATE: { label: tr("Already a candidate"), short: tr("already a candidate"), tone: "neutral" },
+  NOT_APPROVED: { label: tr("Not approved"), short: tr("not approved"), tone: "warning" },
+  NOT_AVAILABLE: { label: tr("Not available"), short: tr("not available"), tone: "warning" },
+  NO_EXPERIENCE: { label: tr("No experience recorded"), short: tr("no experience recorded"), tone: "warning" },
+  NOT_IN_LIST: { label: tr("Not in the list"), short: tr("no longer in the list"), tone: "neutral" },
+  NOT_FOUND: { label: tr("Not found"), short: tr("not found"), tone: "neutral" },
 };
 
-const years = (n: number | null | undefined) => (n == null ? "Experience not recorded" : `${n} ${n === 1 ? "year" : "years"}`);
-const people = (n: number) => `${n} ${n === 1 ? "professional" : "professionals"}`;
+const years = (n: number | null | undefined) => (n == null ? "Experience not recorded" : n === 1 ? tr("1 year") : tr("{n} years", { n }));
+const people = (n: number) => n === 1 ? tr("1 professional") : tr("{n} professionals", { n });
 
 /** "5 sent, 2 skipped (1 already a candidate, 1 not available)" */
 export function recommendResultText(created: number, skipped: RecommendListResult["skipped"] = []): string {
-  const sent = `${created} sent`;
+  const sent = tr("{n} sent", { n: created });
   if (!skipped.length) return `${sent}.`;
   const byReason = new Map<string, number>();
   for (const s of skipped) byReason.set(s.reason, (byReason.get(s.reason) ?? 0) + 1);
@@ -60,7 +61,7 @@ export function Notice({ tone = "success", children, onDismiss }: { tone?: "succ
   return (
     <div className={`jobNotice jobNotice-${tone}`} role={tone === "danger" ? "alert" : "status"}>
       <span>{children}</span>
-      {onDismiss && <button type="button" className="appsLinkButton" onClick={onDismiss}>Dismiss</button>}
+      {onDismiss && <button type="button" className="appsLinkButton" onClick={onDismiss}>{tr("Dismiss")}</button>}
     </div>
   );
 }
@@ -77,17 +78,41 @@ function PersonCell({ name, sub }: { name: string; sub?: ReactNode }) {
 // ---------------------------------------------------------------------------
 // Candidates tab
 // ---------------------------------------------------------------------------
+// Board columns follow the hiring flow; not selected / withdrawn are listed under the board
+type Stage = "review" | "with" | "selected" | "hired";
+const COLUMNS: Array<{ id: Stage; title: string; help: string; empty: string }> = [
+  { id: "review", title: tr("To review"), help: tr("Applied. Send the good matches to the hospital."), empty: tr("Nobody waiting.") },
+  { id: "with", title: tr("With the hospital"), help: "", empty: tr("Nobody sent yet. Send applicants or recommend below.") },
+  { id: "selected", title: tr("Selected by the hospital"), help: tr("Consent, identity release, then hire."), empty: tr("Nobody selected yet.") },
+  { id: "hired", title: tr("Hired"), help: tr("Placement recorded."), empty: tr("No hire yet.") },
+];
+const stageOf = (c: AdminCandidate): Stage | null =>
+  c.status === "PLATFORM_REVIEW" ? "review" : c.status === "FORWARDED" ? "with" : c.status === "SELECTED" ? "selected" : c.status === "HIRED" ? "hired" : null;
+/** Where a selected candidate stands, and what the admin does next. */
+function selectedStep(c: AdminCandidate): { label: string; tone: "wait" | "action"; cta?: string } | null {
+  if (c.status !== "SELECTED" || !c.hire) return null;
+  const h = c.hire;
+  if (h.release === "APPROVED" && h.itemStatus === "AGREED" && h.hasChat) return { label: tr("Ready to mark as hired"), tone: "action", cta: tr("Mark as hired") };
+  if (h.release === "APPROVED") return { label: tr("In coordination"), tone: "wait", cta: tr("Open hire request") };
+  if (h.consent === "GRANTED") return { label: tr("Doctor agreed: approve identity"), tone: "action", cta: tr("Approve identity") };
+  if (h.consent === "PENDING") return { label: tr("Waiting for the doctor's consent"), tone: "wait", cta: tr("Open hire request") };
+  return { label: tr("In coordination"), tone: "wait", cta: tr("Open hire request") };
+}
+
 export function JobCandidatesTab({
   jobId,
   isPublished,
   hospitalName,
   onChanged,
+  variant = "page",
 }: {
   jobId: string;
   isPublished: boolean;
   hospitalName: string;
   /** Called after any change (forward, reject, recommend) so the page can refresh counts and history. */
   onChanged?: () => void;
+  /** "workspace": three tabs (Applicants / Find people / Sent and hiring) for the Hiring workspace. */
+  variant?: "page" | "workspace";
 }) {
   const { navigate } = useRouter();
   const [items, setItems] = useState<AdminCandidate[]>([]);
@@ -100,6 +125,7 @@ export function JobCandidatesTab({
   const [rejectOpen, setRejectOpen] = useState(false);
   const [rejectNote, setRejectNote] = useState("");
   const [side, setSide] = useState<AdminCandidate | null>(null);
+  const [view, setView] = useState<"applicants" | "find" | "progress">("applicants");
 
   const load = useCallback(async () => {
     setError(null);
@@ -107,24 +133,19 @@ export function JobCandidatesTab({
       const res = await getJobCandidates(jobId);
       setItems(res.items);
     } catch (e: any) {
-      setError(e.message || "Could not load candidates.");
+      setError(e.message || tr("Could not load candidates."));
     } finally {
       setLoading(false);
     }
   }, [jobId]);
   useEffect(() => { void load(); }, [load]);
 
-  const toReview = items.filter((c) => c.status === "PLATFORM_REVIEW");
-  const withHospital = items.filter((c) => c.status !== "PLATFORM_REVIEW" && c.forwardedAt);
-  const notSent = items.filter((c) => c.status !== "PLATFORM_REVIEW" && !c.forwardedAt);
-  const count = (s: CandidateStatus) => items.filter((c) => c.status === s).length;
-  const chips: Array<{ label: string; n: number; tone: string }> = [
-    { label: "To review", n: toReview.length, tone: "warning" },
-    { label: "With hospital", n: count("FORWARDED"), tone: "info" },
-    { label: "Selected", n: count("SELECTED"), tone: "info" },
-    { label: "Hired", n: count("HIRED"), tone: "success" },
-    { label: "Not selected", n: count("NOT_SELECTED") + count("WITHDRAWN"), tone: "neutral" },
-  ];
+  const closed = items.filter((c) => c.status === "NOT_SELECTED" || c.status === "WITHDRAWN");
+  const ws = variant === "workspace";
+  const reviewCount = items.filter((c) => c.status === "PLATFORM_REVIEW").length;
+  const progressCount = items.filter((c) => c.status === "FORWARDED" || c.status === "SELECTED" || c.status === "HIRED").length;
+  const shownColumns = !ws ? COLUMNS : view === "applicants" ? COLUMNS.slice(0, 1) : COLUMNS.slice(1);
+  const showBoard = !ws || view !== "find";
   const existingDoctorIds = useMemo(() => new Set(items.map((c) => c.doctor.id)), [items]);
 
   const afterChange = async (message: string) => {
@@ -139,9 +160,9 @@ export function JobCandidatesTab({
     setActionError(null);
     try {
       const r = await forwardCandidates(selected);
-      await afterChange(`${r.forwarded} ${r.forwarded === 1 ? "candidate was" : "candidates were"} sent to ${hospitalName}.`);
+      await afterChange(tr("{n} sent to {hospital}.", { n: r.forwarded, hospital: hospitalName }));
     } catch (e: any) {
-      setActionError(e.message || "Could not forward the selected candidates.");
+      setActionError(e.message || tr("Could not forward the selected candidates."));
     } finally {
       setBusy(null);
     }
@@ -158,10 +179,23 @@ export function JobCandidatesTab({
       }
       setRejectOpen(false);
       setRejectNote("");
-      await afterChange(`${done} ${done === 1 ? "candidate was" : "candidates were"} rejected. They will not be sent to the hospital.`);
+      await afterChange(tr("{n} rejected. They will not be sent to the hospital.", { n: done }));
     } catch (e: any) {
-      setActionError(`${done ? `${done} rejected, then: ` : ""}${e.message || "Could not reject the selected candidates."}`);
+      setActionError(`${done ? `${done} rejected, then: ` : ""}${e.message || tr("Could not reject the selected candidates.")}`);
       if (done) await load();
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const forwardOne = async (id: string) => {
+    setBusy("forward");
+    setActionError(null);
+    try {
+      await forwardCandidates([id]);
+      await afterChange(tr("The candidate was sent to {hospital}.", { hospital: hospitalName }));
+    } catch (e: any) {
+      setActionError(e.message || tr("Could not send the candidate."));
     } finally {
       setBusy(null);
     }
@@ -169,85 +203,111 @@ export function JobCandidatesTab({
 
   const open = (c: AdminCandidate) => (c.applicationId ? navigate(`/applications/${c.applicationId}`) : setSide(c));
 
-  const reviewColumns: DataColumn<AdminCandidate>[] = [
-    { key: "who", header: "Candidate", width: "34%", render: (c) => <PersonCell name={c.doctor.fullName} sub={c.candidateCode} /> },
-    { key: "profile", header: "Profile", render: (c) => <PersonCell name={c.doctor.specialty} sub={years(c.doctor.yearsOfExperience)} /> },
-    { key: "date", header: "Applied", width: 130, render: (c) => <span className="appsCellDate">{formatDate(c.createdAt)}</span> },
-  ];
-  const hospitalColumns: DataColumn<AdminCandidate>[] = [
-    { key: "who", header: "Candidate", width: "34%", render: (c) => <PersonCell name={c.doctor.fullName} sub={`${c.candidateCode} · ${c.doctor.specialty}`} /> },
-    { key: "source", header: "How they came", width: 150, render: (c) => <span className="appsCellText">{c.source === "APPLIED" ? "Applied" : "Recommended"}</span> },
-    { key: "status", header: "Status", width: 150, render: (c) => <StatusPill value={c.status} kind="candidate" /> },
-    { key: "date", header: "Sent", width: 130, render: (c) => <span className="appsCellDate">{formatDate(c.forwardedAt)}</span> },
-  ];
-
   if (error && !items.length) return <ErrorState message={error} onRetry={load} />;
 
   return (
     <div className="jobCandidates">
-      <div className="jobChips" aria-label="Candidate pipeline">
-        {chips.map((c) => (
-          <div key={c.label} className={`jobChip jobChip-${c.tone}`}>
-            <span className="jobChipCount">{loading ? "–" : c.n}</span>
-            <span className="jobChipLabel">{c.label}</span>
-          </div>
-        ))}
-      </div>
-
+      {ws && (
+        <div className="wsTabs">
+          <Tabs
+            ariaLabel={tr("Candidates")}
+            active={view}
+            onChange={(id) => setView(id as typeof view)}
+            items={[
+              { id: "applicants", label: tr("Applicants"), count: loading ? null : reviewCount },
+              { id: "find", label: tr("Find people") },
+              { id: "progress", label: tr("Sent and hiring"), count: loading ? null : progressCount },
+            ]}
+          />
+        </div>
+      )}
       {notice && <Notice onDismiss={() => setNotice(null)}>{notice}</Notice>}
       {actionError && !rejectOpen && <Notice tone="danger" onDismiss={() => setActionError(null)}>{actionError}</Notice>}
 
-      <Card flush className="jobTableCard" title="To review" subtitle="Doctors who applied. Check each one, then forward the good matches to the hospital.">
-        <DataTable
-          caption="Candidates to review"
-          columns={reviewColumns}
-          rows={toReview}
-          loading={loading}
-          getRowKey={(c) => c.id}
-          rowLabel={(c) => c.doctor.fullName}
-          onRowClick={open}
-          selectable={isPublished}
-          selectedIds={selected}
-          onSelect={setSelected}
-          empty={<EmptyState title="Nobody to review" text="New applications for this job will appear here." />}
-        />
-      </Card>
-
-      <Card flush className="jobTableCard" title="With the hospital" subtitle={`Candidates ${hospitalName} can see, anonymously.`}>
-        <DataTable
-          caption="Candidates with the hospital"
-          columns={hospitalColumns}
-          rows={withHospital}
-          loading={loading}
-          getRowKey={(c) => c.id}
-          rowLabel={(c) => c.doctor.fullName}
-          onRowClick={open}
-          empty={<EmptyState title="No candidates sent yet" text="Forward applicants or recommend professionals below." />}
-        />
-      </Card>
-
-      {notSent.length > 0 && (
-        <Card flush className="jobTableCard" title="Not sent to the hospital" subtitle="Rejected or withdrawn before the hospital saw them.">
-          <DataTable
-            caption="Candidates not sent"
-            columns={[reviewColumns[0], { key: "status", header: "Status", width: 150, render: (c) => <StatusPill value={c.status} kind="candidate" /> }, reviewColumns[2]]}
-            rows={notSent}
-            getRowKey={(c) => c.id}
-            rowLabel={(c) => c.doctor.fullName}
-            onRowClick={open}
-          />
-        </Card>
+      {/* Pipeline board: one column per stage, each card carries its own next action */}
+      {showBoard && (
+      <div className={`pbBoard pbCols-${shownColumns.length}`} aria-label={tr("Candidate pipeline")}>
+        {shownColumns.map((col) => {
+          const list = items.filter((c) => stageOf(c) === col.id);
+          return (
+            <section key={col.id} className={`pbCol pbCol-${col.id}`} aria-labelledby={`pb-${col.id}`}>
+              <header className="pbColHead">
+                <h3 id={`pb-${col.id}`} className="pbColTitle">{col.title}</h3>
+                <span className="pbColCount">{loading ? "–" : list.length}</span>
+              </header>
+              <p className="pbColHelp">{col.id === "with" ? tr("{hospital} chooses from these.", { hospital: hospitalName }) : col.help}</p>
+              <div className="pbCards">
+                {!loading && list.length === 0 && <p className="pbEmpty">{col.empty}</p>}
+                {list.map((c) => {
+                  const step = selectedStep(c);
+                  const checked = selected.includes(c.id);
+                  return (
+                    <article key={c.id} className={`pbCard ${checked ? "pbCardChecked" : ""}`}>
+                      <div className="pbCardTop">
+                        {col.id === "review" && isPublished && (
+                          <input
+                            type="checkbox"
+                            className="pbCheck"
+                            checked={checked}
+                            onChange={(e) => setSelected((cur) => (e.target.checked ? [...cur, c.id] : cur.filter((x) => x !== c.id)))}
+                            aria-label={`Select ${c.doctor.fullName}`}
+                          />
+                        )}
+                        <button type="button" className="pbName" title={c.doctor.fullName} onClick={() => open(c)}>{c.doctor.fullName}</button>
+                        <span className={`pbSource ${c.source === "RECOMMENDED" ? "pbSourceRec" : ""}`}>{c.source === "APPLIED" ? tr("Applied") : tr("Recommended")}</span>
+                      </div>
+                      <p className="pbMeta">{c.doctor.specialty}{c.doctor.yearsOfExperience != null ? ` · ${years(c.doctor.yearsOfExperience)}` : ""}</p>
+                      <p className="pbMeta pbMetaSoft">{c.candidateCode} · {col.id === "review" ? tr("applied {date}", { date: formatDate(c.createdAt) }) : c.forwardedAt ? tr("sent {date}", { date: formatDate(c.forwardedAt) }) : formatDate(c.createdAt)}</p>
+                      {step && <span className={`pbStep pbStep-${step.tone}`}>{step.label}</span>}
+                      <div className="pbActions">
+                        {col.id === "review" && isPublished && (
+                          <>
+                            <Button compact variant="primary" disabled={busy !== null} onClick={() => forwardOne(c.id)}>{tr("Send to hospital")}</Button>
+                            <Button compact disabled={busy !== null} onClick={() => { setSelected([c.id]); setActionError(null); setRejectOpen(true); }}>{tr("Reject")}</Button>
+                          </>
+                        )}
+                        {col.id === "selected" && c.hire && (
+                          <Button compact variant={step?.tone === "action" ? "primary" : "secondary"} onClick={() => navigate(`/hire-requests/${c.hire!.hireRequestId}`)}>
+                            {step?.cta ?? tr("Open hire request")}
+                          </Button>
+                        )}
+                        {col.id !== "review" && !(col.id === "selected" && c.hire) && (
+                          <button type="button" className="appsLinkButton pbOpen" onClick={() => open(c)}>{tr("View details")}</button>
+                        )}
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            </section>
+          );
+        })}
+      </div>
       )}
 
-      <RecommendCard jobId={jobId} isPublished={isPublished} hospitalName={hospitalName} existingDoctorIds={existingDoctorIds} onSent={afterChange} />
+      {(!ws || view === "progress") && closed.length > 0 && (
+        <details className="pbClosed">
+          <summary>{tr("Not selected or withdrawn (")}{closed.length})</summary>
+          <ul className="pbClosedList">
+            {closed.map((c) => (
+              <li key={c.id}>
+                <button type="button" className="appsLinkButton" onClick={() => open(c)}>{c.doctor.fullName}</button>
+                <span className="pbMetaSoft"> · {c.candidateCode} · {statusLabel(c.status, "candidate")}{c.decisionNote ? ` · "${c.decisionNote}"` : ""}</span>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+
+      {(!ws || view === "find") && <RecommendCard jobId={jobId} isPublished={isPublished} hospitalName={hospitalName} existingDoctorIds={existingDoctorIds} onSent={afterChange} />}
 
       {isPublished && (
         <ActionBar count={selected.length} onClear={() => setSelected([])}>
           <button type="button" className="appsBarSecondary" onClick={() => { setActionError(null); setRejectOpen(true); }} disabled={busy !== null}>
-            Reject selected
+            {tr("Reject selected")}
           </button>
           <button type="button" className="appsBarPrimary" onClick={forwardSelected} disabled={busy !== null} aria-busy={busy === "forward" || undefined}>
-            {busy === "forward" ? "Forwarding..." : `Forward selected (${selected.length})`}
+            {busy === "forward" ? tr("Forwarding...") : tr("Forward selected ({n})", { n: selected.length })}
           </button>
         </ActionBar>
       )}
@@ -255,12 +315,12 @@ export function JobCandidatesTab({
       {rejectOpen && (
         <ConfirmDialog
           title={`Reject ${selected.length === 1 ? "this candidate" : `${selected.length} candidates`}?`}
-          message={<>They will not be sent to {hospitalName}. Doctors who applied are told they were not selected. The note is internal.</>}
-          confirmLabel="Reject"
+          message={<>{tr("They will not be sent to")} {hospitalName}{tr(". Doctors who applied are told they were not selected. The note is internal.")}</>}
+          confirmLabel={tr("Reject")}
           danger
           busy={busy === "reject"}
           error={actionError}
-          reasonLabel="Internal note"
+          reasonLabel={tr("Internal note")}
           reason={rejectNote}
           onReason={setRejectNote}
           onConfirm={rejectSelected}
@@ -282,19 +342,19 @@ function CandidateDrawer({ candidate: c, onClose }: { candidate: AdminCandidate;
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
   const rows: Array<[string, ReactNode]> = [
-    ["Candidate code", c.candidateCode],
-    ["Specialty", c.doctor.specialty],
-    ["Experience", years(c.doctor.yearsOfExperience)],
-    ["How they came", c.source === "APPLIED" ? "Applied" : "Recommended by the platform"],
-    ["Status", <StatusPill value={c.status} kind="candidate" />],
-    ["Sent to the hospital", c.forwardedAt ? formatDate(c.forwardedAt) : "Not sent"],
+    [tr("Candidate code"), c.candidateCode],
+    [tr("Specialty"), c.doctor.specialty],
+    [tr("Experience"), years(c.doctor.yearsOfExperience)],
+    [tr("How they came"), c.source === "APPLIED" ? "Applied" : "Recommended by the platform"],
+    [tr("Status"), <StatusPill value={c.status} kind="candidate" />],
+    [tr("Sent to the hospital"), c.forwardedAt ? formatDate(c.forwardedAt) : "Not sent"],
   ];
   return (
     <div className="modalBackdrop jobDrawerBackdrop" role="presentation" onClick={onClose}>
       <aside className="jobDrawer" role="dialog" aria-modal="true" aria-labelledby="jobDrawerTitle" onClick={(e) => e.stopPropagation()}>
         <header className="jobDrawerHead">
           <h2 id="jobDrawerTitle" className="uiCardTitle">{c.doctor.fullName}</h2>
-          <button type="button" className="uiBtnGhost" onClick={onClose} autoFocus aria-label="Close">Close</button>
+          <button type="button" className="uiBtnGhost" onClick={onClose} autoFocus aria-label={tr("Close")}>{tr("Close")}</button>
         </header>
         <dl className="appFields jobDrawerFields">
           {rows.map(([k, v]) => (
@@ -303,12 +363,12 @@ function CandidateDrawer({ candidate: c, onClose }: { candidate: AdminCandidate;
         </dl>
         {c.decisionNote && (
           <div className="appBlock">
-            <h3 className="appSubheading">Internal note</h3>
+            <h3 className="appSubheading">{tr("Internal note")}</h3>
             <p className="appNote">{c.decisionNote}</p>
           </div>
         )}
-        <p className="appHint">The hospital sees only the code, specialty and experience until the doctor agrees to share their identity.</p>
-        <Button variant="primary" className="appBlockBtn" onClick={() => navigate(`/healthcare-database/${c.doctor.id}`)}>Open full profile</Button>
+        <p className="appHint">{tr("The hospital sees only the code, specialty and experience until the doctor agrees to share their identity.")}</p>
+        <Button variant="primary" className="appBlockBtn" onClick={() => navigate(`/healthcare-database/${c.doctor.id}`)}>{tr("Open full profile")}</Button>
       </aside>
     </div>
   );
@@ -360,7 +420,7 @@ function RecommendCard({
       const r = await getCandidateSuggestions(jobId, page);
       setSugg((prev) => (page === 1 || !prev ? r : { ...r, items: [...prev.items, ...r.items] }));
     } catch (e: any) {
-      setSuggError(e.message || "Could not load suggestions.");
+      setSuggError(e.message || tr("Could not load suggestions."));
     } finally {
       setSuggLoading(false);
     }
@@ -369,7 +429,7 @@ function RecommendCard({
   useEffect(() => {
     if (!isPublished) return;
     if (mode === "suggestions") void loadSuggestions(1);
-    if (mode === "list" && !lists) getHcLists().then(setLists).catch((e) => setListError(e.message || "Could not load lists."));
+    if (mode === "list" && !lists) getHcLists().then(setLists).catch((e) => setListError(e.message || tr("Could not load lists.")));
   }, [mode, isPublished, refreshKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
@@ -379,7 +439,7 @@ function RecommendCard({
     setListError(null);
     getListPreview(jobId, listId)
       .then((p) => live && setPreview(p))
-      .catch((e) => live && setListError(e.message || "Could not load the list."))
+      .catch((e) => live && setListError(e.message || tr("Could not load the list.")))
       .finally(() => live && setListLoading(false));
     return () => { live = false; };
   }, [jobId, listId, refreshKey]);
@@ -398,10 +458,10 @@ function RecommendCard({
         specialty: h.specialty,
         years: h.yearsOfExperience,
         eligibility: existingDoctorIds.has(h.id) ? "ALREADY_CANDIDATE" : h.yearsOfExperience == null ? "NO_EXPERIENCE" : "ELIGIBLE",
-        extra: h.residence ? `Lives in ${h.residence}` : undefined,
+        extra: h.residence ? tr("Lives in {place}", { place: h.residence }) : undefined,
       })));
     } catch (e: any) {
-      setSearchError(e.message || "Search failed.");
+      setSearchError(e.message || tr("Search failed."));
     } finally {
       setSearchLoading(false);
     }
@@ -464,18 +524,18 @@ function RecommendCard({
       await onSent("");
       setRefreshKey((k) => k + 1);
     } catch (e: any) {
-      setSendError(e.message || "Could not send the professionals.");
+      setSendError(e.message || tr("Could not send the professionals."));
     } finally {
       setSending(false);
     }
   };
 
   const columns: DataColumn<PickRow>[] = [
-    { key: "who", header: "Professional", width: "34%", render: (r) => <PersonCell name={r.name} sub={r.specialty ?? "Specialty not recorded"} /> },
-    { key: "years", header: "Experience", width: 150, render: (r) => <span className="appsCellText">{years(r.years)}</span> },
+    { key: "who", header: tr("Professional"), width: "34%", render: (r) => <PersonCell name={r.name} sub={r.specialty ?? "Specialty not recorded"} /> },
+    { key: "years", header: tr("Experience"), width: 150, render: (r) => <span className="appsCellText">{years(r.years)}</span> },
     {
       key: "fit",
-      header: mode === "suggestions" ? "Why suggested" : "Can be sent",
+      header: mode === "suggestions" ? tr("Why suggested") : tr("Can be sent"),
       render: (r) =>
         r.eligibility !== "ELIGIBLE" || mode !== "suggestions"
           ? <StatusPill label={ELIGIBILITY[r.eligibility].label} tone={ELIGIBILITY[r.eligibility].tone} />
@@ -485,7 +545,7 @@ function RecommendCard({
 
   const table = (loading: boolean, empty: ReactNode) => (
     <DataTable
-      caption="Professionals to recommend"
+      caption={tr("Professionals to recommend")}
       columns={columns}
       rows={rows}
       loading={loading}
@@ -503,22 +563,22 @@ function RecommendCard({
     <Card
       flush
       className="jobTableCard jobRecommendCard"
-      title="Recommend professionals"
-      subtitle={`Send approved professionals to ${hospitalName}. They go straight to the hospital and appear anonymously.`}
+      title={tr("Recommend professionals")}
+      subtitle={tr("Send approved professionals to {hospital}. They go straight to the hospital and appear anonymously.", { hospital: hospitalName })}
     >
       {!isPublished ? (
-        <div className="appsStateBox"><p className="uiMuted">Recommending opens when the job is live.</p></div>
+        <div className="appsStateBox"><p className="uiMuted">{tr("Recommending opens when the job is live.")}</p></div>
       ) : (
         <>
           <div className="jobRecommendTabs">
             <Tabs
-              ariaLabel="How to find professionals"
+              ariaLabel={tr("How to find professionals")}
               active={mode}
               onChange={(id) => setMode(id as Mode)}
               items={[
-                { id: "suggestions", label: "Suggestions" },
-                { id: "list", label: "From a list" },
-                { id: "search", label: "Search all" },
+                { id: "suggestions", label: tr("Suggestions") },
+                { id: "list", label: tr("From a list") },
+                { id: "search", label: tr("Search all") },
               ]}
             />
           </div>
@@ -527,11 +587,11 @@ function RecommendCard({
 
           {mode === "suggestions" && (
             <>
-              <p className="jobRecommendHint">Best matches first: approved, available professionals who are not on this job yet.</p>
+              <p className="jobRecommendHint">{tr("Best matches first: approved, available professionals who are not on this job yet.")}</p>
               {suggError ? <div className="appsStateBox"><ErrorState message={suggError} onRetry={() => loadSuggestions(1)} /></div>
-                : table(suggLoading && !sugg, <EmptyState title="No suggestions" text="No approved, available professional matches this job right now. Try a list or search." />)}
+                : table(suggLoading && !sugg, <EmptyState title={tr("No suggestions")} text={tr("No approved, available professional matches this job right now. Try a list or search.")} />)}
               {sugg?.hasMore && (
-                <div className="jobRecommendMore"><Button compact onClick={() => loadSuggestions(sugg.page + 1)} loading={suggLoading}>Show more</Button></div>
+                <div className="jobRecommendMore"><Button compact onClick={() => loadSuggestions(sugg.page + 1)} loading={suggLoading}>{tr("Show more")}</Button></div>
               )}
             </>
           )}
@@ -539,20 +599,20 @@ function RecommendCard({
           {mode === "list" && (
             <>
               <div className="jobRecommendControls">
-                <label className="appLabel" htmlFor="recommendList">Healthcare list</label>
+                <label className="appLabel" htmlFor="recommendList">{tr("Healthcare list")}</label>
                 <select id="recommendList" className="jobSelect" value={listId} onChange={(e) => setListId(e.target.value)}>
-                  <option value="">{lists ? (lists.length ? "Choose a list" : "No lists yet") : "Loading lists..."}</option>
+                  <option value="">{lists ? (lists.length ? tr("Choose a list") : tr("No lists yet")) : tr("Loading lists...")}</option>
                   {(lists ?? []).map((l) => <option key={l.id} value={l.id}>{l.name} ({l.memberCount})</option>)}
                 </select>
                 {preview && (
                   <span className="jobRecommendSummary">
-                    {preview.eligibleCount} of {preview.items.length} can be sent
+                    {preview.eligibleCount} of {preview.items.length} {tr("can be sent")}
                   </span>
                 )}
               </div>
               {listError ? <div className="appsStateBox"><ErrorState message={listError} /></div>
-                : listId ? table(listLoading && !preview, <EmptyState title="This list is empty" text="Add professionals to it from the Talent pool." />)
-                : <div className="appsStateBox"><p className="uiMuted">Pick a saved list to see who can be sent to this job.</p></div>}
+                : listId ? table(listLoading && !preview, <EmptyState title={tr("This list is empty")} text={tr("Add professionals to it from the Talent pool.")} />)
+                : <div className="appsStateBox"><p className="uiMuted">{tr("Pick a saved list to see who can be sent to this job.")}</p></div>}
             </>
           )}
 
@@ -563,24 +623,24 @@ function RecommendCard({
                   <svg className="appsSearchIcon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                     <circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" />
                   </svg>
-                  <input type="search" className="appsSearchInput" placeholder="Name, specialty or job title" aria-label="Search approved professionals" value={query} onChange={(e) => setQuery(e.target.value)} />
+                  <input type="search" className="appsSearchInput" placeholder={tr("Name, specialty or job title")} aria-label={tr("Search approved professionals")} value={query} onChange={(e) => setQuery(e.target.value)} />
                 </div>
-                <Button compact type="submit" loading={searchLoading}>Search</Button>
+                <Button compact type="submit" loading={searchLoading}>{tr("Search")}</Button>
               </form>
               {searchError ? <div className="appsStateBox"><ErrorState message={searchError} /></div>
-                : searchRows ? table(searchLoading, <EmptyState title="No one found" text="Only approved, available professionals are shown. Try another name or specialty." />)
-                : <div className="appsStateBox"><p className="uiMuted">Search approved, available professionals by name or specialty.</p></div>}
+                : searchRows ? table(searchLoading, <EmptyState title={tr("No one found")} text={tr("Only approved, available professionals are shown. Try another name or specialty.")} />)
+                : <div className="appsStateBox"><p className="uiMuted">{tr("Search approved, available professionals by name or specialty.")}</p></div>}
             </>
           )}
 
           <div className="jobRecommendFooter">
-            <span className="appHint">{selectedEligible.length ? `${selectedEligible.length} selected` : "Select professionals to send."}</span>
+            <span className="appHint">{selectedEligible.length ? tr("{n} selected", { n: selectedEligible.length }) : tr("Select professionals to send.")}</span>
             <div className="jobRecommendActions">
               {mode === "list" && preview && preview.eligibleCount > 0 && (
-                <Button onClick={() => askSend("all-eligible")}>Recommend all eligible ({preview.eligibleCount})</Button>
+                <Button onClick={() => askSend("all-eligible")}>{tr("Recommend all eligible (")}{preview.eligibleCount})</Button>
               )}
               <Button variant="primary" disabled={!selectedEligible.length} onClick={() => askSend(selectedEligible)}>
-                Recommend selected{selectedEligible.length ? ` (${selectedEligible.length})` : ""}
+                {tr("Recommend selected")}{selectedEligible.length ? ` (${selectedEligible.length})` : ""}
               </Button>
             </div>
           </div>
@@ -589,9 +649,9 @@ function RecommendCard({
 
       {pending && (
         <ConfirmDialog
-          title={`Send ${people(pending.count)} to ${hospitalName}?`}
-          message={<>They appear anonymously: the hospital sees a candidate code, job title, specialty and years of experience, never the name.{mode === "list" ? " Anyone who is not eligible is skipped." : ""}</>}
-          confirmLabel={`Send ${pending.count}`}
+          title={tr("Send {people} to {hospital}?", { people: people(pending.count), hospital: hospitalName })}
+          message={<>{tr("They appear anonymously: the hospital sees a candidate code, job title, specialty and years of experience, never the name.")}{mode === "list" ? tr(" Anyone who is not eligible is skipped.") : ""}</>}
+          confirmLabel={tr("Send {n}", { n: pending.count })}
           busy={sending}
           error={sendError}
           onConfirm={confirmSend}

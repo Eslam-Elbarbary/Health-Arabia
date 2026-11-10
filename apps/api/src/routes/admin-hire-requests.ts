@@ -7,6 +7,15 @@ import { completePlacementForItem, placementSuccessMessage } from "../lib/placem
 
 export const adminHireRequestsRouter = Router();
 
+// A hire-request item the platform must act on: the doctor agreed (approve the identity release),
+// or both sides agreed in the chat (record the hire).
+const ACTION_ITEM = {
+  OR: [
+    { identityRelease: { status: "PENDING" as const, doctorConsentStatus: "GRANTED" as const } },
+    { status: "AGREED" as const, identityRelease: { status: "APPROVED" as const, doctorConsentStatus: "GRANTED" as const, conversation: { isNot: null } } },
+  ],
+};
+
 // Middleware: Require PLATFORM_ADMIN role
 export async function requireAdmin(req: Request, res: Response, next: NextFunction) {
   try {
@@ -70,7 +79,9 @@ adminHireRequestsRouter.get("/", async (req: Request, res: Response) => {
 
     const where: any = {};
     if (status && status !== "ALL") {
-      where.status = String(status);
+      // One status, or several separated by commas (the "Done" tab: COMPLETED,CANCELLED)
+      const list = String(status).split(",").map((v) => v.trim()).filter(Boolean);
+      where.status = list.length > 1 ? { in: list } : list[0];
     }
     if (search) {
       const q = String(search).trim();
@@ -85,6 +96,12 @@ adminHireRequestsRouter.get("/", async (req: Request, res: Response) => {
     if (attention === "decision") where.items = { some: { identityRelease: { status: "PENDING", doctorConsentStatus: "GRANTED" } } };
     if (attention === "consent") where.items = { some: { identityRelease: { status: "PENDING", doctorConsentStatus: "PENDING" } } };
     if (attention === "complete") where.items = { some: { status: "AGREED", identityRelease: { status: "APPROVED", doctorConsentStatus: "GRANTED", conversation: { isNot: null } } } };
+    // Simple tabs: "action" = the platform must act (approve a release or record a hire); "waiting" = open, nothing for the platform yet
+    if (attention === "action") where.items = { some: ACTION_ITEM };
+    if (attention === "waiting") {
+      where.status = { in: ["SUBMITTED", "IN_COORDINATION"] };
+      where.NOT = { items: { some: ACTION_ITEM } };
+    }
 
     const [
       hireRequests,
@@ -96,6 +113,8 @@ adminHireRequestsRouter.get("/", async (req: Request, res: Response) => {
       pendingConsentCount,
       pendingReleaseCount,
       placementsReadyCount,
+      actionCount,
+      waitingCount,
     ] = await Promise.all([
         prisma.hireRequest.findMany({
           where,
@@ -154,6 +173,8 @@ adminHireRequestsRouter.get("/", async (req: Request, res: Response) => {
         prisma.identityRelease.count({ where: { status: "PENDING", doctorConsentStatus: "PENDING" } }),
         prisma.identityRelease.count({ where: { status: "PENDING", doctorConsentStatus: "GRANTED" } }),
         prisma.hireRequestItem.count({ where: { status: "AGREED", identityRelease: { status: "APPROVED", doctorConsentStatus: "GRANTED", conversation: { isNot: null } } } }),
+        prisma.hireRequest.count({ where: { items: { some: ACTION_ITEM } } }),
+        prisma.hireRequest.count({ where: { status: { in: ["SUBMITTED", "IN_COORDINATION"] }, NOT: { items: { some: ACTION_ITEM } } } }),
       ]);
 
     res.json({
@@ -209,6 +230,7 @@ adminHireRequestsRouter.get("/", async (req: Request, res: Response) => {
         pendingConsentCount,
         pendingReleaseCount,
         placementsReadyCount,
+        tabs: { action: actionCount, waiting: waitingCount, done: completedCount + cancelledCount },
         counts: {
           submitted: pendingCount,
           inCoordination: inCoordinationCount,

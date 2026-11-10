@@ -1,3 +1,4 @@
+import { tr } from "../i18n";
 import { useState } from "react";
 import { cancelSubscription, rejectSubscription } from "../api";
 import type { AccountDetail, AccountSubscription } from "../types";
@@ -27,40 +28,40 @@ export function HospitalPlanCard({ account, onChanged, onNotify }: { account: Ac
   };
 
   return (
-    <Card title="Plan" actions={<StatusPill label={active ? active.plan.name : "No active plan"} tone={active ? "success" : "neutral"} />}>
+    <Card title={tr("Plan")} actions={<StatusPill label={active ? active.plan.name : tr("No active plan")} tone={active ? "success" : "neutral"} />}>
       {active ? (
         <Fields rows={[
-          ["Current plan", active.plan.name],
-          ["Price", priceText(active.price.amount, active.price.currency, active.price.period)],
-          ["Open jobs allowed", active.plan.maxActiveJobs === null ? "Unlimited" : String(active.plan.maxActiveJobs)],
-          ["Active since", `${fmt(active.activatedAt)}${active.endsAt ? ` · ends ${fmt(active.endsAt)}` : ""}`],
+          [tr("Current plan"), active.plan.name],
+          [tr("Price"), priceText(active.price.amount, active.price.currency, active.price.period)],
+          [tr("Open jobs allowed"), active.plan.maxActiveJobs === null ? "Unlimited" : String(active.plan.maxActiveJobs)],
+          [tr("Active since"), `${fmt(active.activatedAt)}${active.endsAt ? ` · ends ${fmt(active.endsAt)}` : ""}`],
           active.paymentReference ? ["Payment reference", active.paymentReference] : null,
         ]} />
       ) : (
-        <p className="uiMuted">This hospital has no active plan, so it cannot post jobs until one is activated or assigned.</p>
+        <p className="uiMuted">{tr("This hospital has no active plan, so it cannot post jobs until one is activated or assigned.")}</p>
       )}
 
       {pending && (
         <div className="plPendingBox" role="status">
           <div>
-            <strong>Pending request: {pending.plan.name}</strong>
-            <div className="hcSub">{priceText(pending.price.amount, pending.price.currency, pending.price.period)} · requested {fmt(pending.requestedAt)}</div>
+            <strong>{tr("Pending request:")} {pending.plan.name}</strong>
+            <div className="hcSub">{priceText(pending.price.amount, pending.price.currency, pending.price.period)} {tr("· requested")} {fmt(pending.requestedAt)}</div>
           </div>
           <div className="plRowActions">
-            <Button variant="primary" compact onClick={() => setDialog("activate")}>Activate</Button>
-            <Button compact onClick={() => setDialog("decline")}>Decline</Button>
+            <Button variant="primary" compact onClick={() => setDialog("activate")}>{tr("Activate")}</Button>
+            <Button compact onClick={() => setDialog("decline")}>{tr("Decline")}</Button>
           </div>
         </div>
       )}
 
       <div className="plRowActions" style={{ marginTop: 16 }}>
-        <Button onClick={() => setDialog("assign")}>Change / assign plan</Button>
-        {active && <Button variant="danger" onClick={() => setDialog("cancel")}>Cancel plan</Button>}
+        <Button onClick={() => setDialog("assign")}>{tr("Change / assign plan")}</Button>
+        {active && <Button variant="danger" onClick={() => setDialog("cancel")}>{tr("Cancel plan")}</Button>}
       </div>
 
       {history.length > 0 && (
         <div className="appBlock">
-          <h3 className="appSubheading">Earlier plans and requests</h3>
+          <h3 className="appSubheading">{tr("Earlier plans and requests")}</h3>
           <Timeline
             items={history.map((s) => ({
               id: s.id,
@@ -78,10 +79,10 @@ export function HospitalPlanCard({ account, onChanged, onNotify }: { account: Ac
         <ActivateDialog subscriptionId={pending.id} hospital={hospital} planName={pending.plan.name} amount={pending.price.amount} currency={pending.price.currency} period={pending.price.period} onClose={() => setDialog(null)} onDone={done} />
       )}
       {dialog === "decline" && pending && (
-        <ReasonDialog title={`Decline ${pending.plan.name} for ${hospital}?`} label="Reason (shown in the history)" confirmLabel="Decline request" onClose={() => setDialog(null)} onSubmit={async (reason) => { await rejectSubscription(pending.id, reason); done("Request declined."); }} />
+        <ReasonDialog title={tr("Decline {plan} for {hospital}?", { plan: pending.plan.name, hospital })} label={tr("Reason (shown in the history)")} confirmLabel={tr("Decline request")} onClose={() => setDialog(null)} onSubmit={async (reason) => { await rejectSubscription(pending.id, reason); done("Request declined."); }} />
       )}
       {dialog === "cancel" && active && (
-        <ReasonDialog title={`Cancel the ${active.plan.name} plan?`} label="Reason (shown in the history)" confirmLabel="Cancel plan" onClose={() => setDialog(null)} onSubmit={async (reason) => { await cancelSubscription(active.id, reason); done("Plan cancelled. The hospital cannot post new jobs until it has an active plan."); }} />
+        <ReasonDialog title={tr("Cancel the {plan} plan?", { plan: active.plan.name })} label={tr("Reason (shown in the history)")} confirmLabel={tr("Cancel plan")} onClose={() => setDialog(null)} onSubmit={async (reason) => { await cancelSubscription(active.id, reason); done("Plan cancelled. The hospital cannot post new jobs until it has an active plan."); }} />
       )}
     </Card>
   );

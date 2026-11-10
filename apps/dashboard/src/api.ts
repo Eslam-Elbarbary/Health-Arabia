@@ -435,8 +435,11 @@ export async function getAdminOverview(days = 30): Promise<import("./types").Adm
   return data.overview;
 }
 
-export async function getFacilityListings(filter = "ALL"): Promise<import("./types").FacilityListingRow[]> {
-  const data = await request<{ facilities: import("./types").FacilityListingRow[] }>(`/admin/facility-listings?filter=${encodeURIComponent(filter)}`);
+export async function getFacilityListings(filter = "ALL", q = "", type = ""): Promise<import("./types").FacilityListingRow[]> {
+  const qs = new URLSearchParams({ filter });
+  if (q) qs.set("q", q);
+  if (type) qs.set("type", type);
+  const data = await request<{ facilities: import("./types").FacilityListingRow[] }>(`/admin/facility-listings?${qs.toString()}`);
   return data.facilities;
 }
 
@@ -444,6 +447,7 @@ export async function getFacilityListings(filter = "ALL"): Promise<import("./typ
 type Save = { changed?: boolean; message: string; id?: string };
 const send = (method: string, path: string, body: unknown): Promise<Save> => request(path, { method, body: JSON.stringify(body) });
 
+export const getHiringDesk = () => request<{ status: string } & import("./types").HiringDesk>("/admin/hiring/desk");
 export const getBadgeCounts = () => request<{ counts: import("./types").BadgeCounts }>("/admin/badge-counts").then((r) => r.counts);
 export const getContentBlocks = (q: { page?: string; locale?: string }) => request<{ blocks: import("./types").ContentBlockRow[] }>(`/admin/content/blocks?${new URLSearchParams(Object.entries(q).filter(([, v]) => v) as [string, string][])}`).then((r) => r.blocks);
 export const updateContentBlock = (id: string, body: Record<string, unknown>) => send("PATCH", `/admin/content/blocks/${id}`, body);
@@ -462,6 +466,15 @@ export const updateGuideSection = (id: string, body: Record<string, unknown>) =>
 export const uploadCountryImage = (countryId: string, body: { filename: string; mimeType: string; base64Data: string }) => send("POST", `/admin/content/countries/${countryId}/image`, body);
 export const removeCountryImage = (countryId: string) => send("POST", `/admin/content/countries/${countryId}/image/remove`, {});
 // Content image URLs are site-relative: uploads come from the API (/api/files/...), seeded images from the website.
+// Media library (website images)
+export const getMedia = (q: { q?: string; page?: number }) => {
+  const qs = new URLSearchParams();
+  if (q.q) qs.set("q", q.q);
+  if (q.page) qs.set("page", String(q.page));
+  return request<{ data: import("./types").MediaItem[]; meta: { page: number; total: number; totalPages: number } }>(`/admin/content/media?${qs.toString()}`);
+};
+export const uploadMedia = (body: { filename: string; mimeType: string; base64Data: string }) =>
+  request<{ image: import("./types").MediaItem; message: string }>("/admin/content/media", { method: "POST", body: JSON.stringify(body) });
 export const contentImageUrl = (url: string | null | undefined) =>
   !url ? null : url.startsWith("/api/") ? API_BASE.replace(/\/api$/, "") + url : (import.meta.env.VITE_WEB_URL || "http://localhost:3000") + url;
 export const getContentLists = () => request<{ lists: Record<string, import("./types").ListRow[]> }>("/admin/content/lists").then((r) => r.lists);
@@ -636,8 +649,10 @@ export const reorderGallery = (countryId: string, order: string[]) => request<{ 
 export const getPlans = () => request<{ status: string } & import("./types").PlansResponse>("/admin/plans");
 export const createPlan = (body: Record<string, unknown>) => request<{ plan: import("./types").PlanRow }>("/admin/plans", { method: "POST", body: JSON.stringify(body) });
 export const updatePlan = (id: string, body: Record<string, unknown>) => request<{ plan: import("./types").PlanRow; changed: boolean }>(`/admin/plans/${id}`, { method: "PATCH", body: JSON.stringify(body) });
-export const getSubscriptions = (params: { status?: string; q?: string; page?: number }) => {
+export const getSubscriptions = (params: { status?: string; q?: string; page?: number; planId?: string; limit?: number }) => {
   const qs = new URLSearchParams();
+  if (params.planId) qs.set("planId", params.planId);
+  if (params.limit) qs.set("limit", String(params.limit));
   if (params.status) qs.set("status", params.status);
   if (params.q) qs.set("q", params.q);
   if (params.page) qs.set("page", String(params.page));

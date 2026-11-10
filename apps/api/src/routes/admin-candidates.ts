@@ -104,6 +104,16 @@ adminJobCandidatesRouter.get("/candidates", async (req: Request, res: Response) 
       include: {
         anonymousSpecialty: { select: { nameEn: true } },
         doctor: { select: { id: true, fullName: true } },
+        // Latest hire-request item: where a selected candidate stands in coordination
+        hireRequestItems: {
+          orderBy: { createdAt: "desc" },
+          take: 1,
+          select: {
+            status: true,
+            hireRequestId: true,
+            identityRelease: { select: { status: true, doctorConsentStatus: true, conversation: { select: { id: true } } } },
+          },
+        },
       },
     });
 
@@ -132,6 +142,15 @@ adminJobCandidatesRouter.get("/candidates", async (req: Request, res: Response) 
         forwardedAt: c.forwardedAt,
         decisionNote: c.decisionNote,
         createdAt: c.createdAt,
+        hire: c.hireRequestItems[0]
+          ? {
+              hireRequestId: c.hireRequestItems[0].hireRequestId,
+              itemStatus: c.hireRequestItems[0].status,
+              consent: c.hireRequestItems[0].identityRelease?.doctorConsentStatus ?? null,
+              release: c.hireRequestItems[0].identityRelease?.status ?? null,
+              hasChat: !!c.hireRequestItems[0].identityRelease?.conversation,
+            }
+          : null,
       })),
     });
   } catch (error) {

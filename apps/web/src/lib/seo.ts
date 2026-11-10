@@ -29,7 +29,10 @@ export function buildMetadata(settings: SiteSettings | null, page: SeoPageKey | 
   const description = own.description ?? (fallback.description as string | undefined) ?? defaults.description;
   const ogTitle = own.ogTitle ?? defaults.ogTitle ?? title;
   const ogDescription = own.ogDescription ?? defaults.ogDescription ?? description;
-  const ogImage = own.ogImage ?? defaults.ogImage;
+  // Uploaded images are site paths (/api/files/...); sharing cards need a full address
+  const rawOgImage = own.ogImage ?? defaults.ogImage;
+  const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || own.canonicalUrl || defaults.canonicalUrl;
+  const ogImage = rawOgImage && rawOgImage.startsWith("/") && siteUrl ? new URL(rawOgImage, siteUrl).toString() : rawOgImage;
   const noindex = own.noindex ?? defaults.noindex ?? false;
   return {
     ...fallback,

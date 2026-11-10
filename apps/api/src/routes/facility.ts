@@ -272,6 +272,7 @@ facilityRouter.get("/profile", async (req: Request, res: Response) => {
 
     res.json({
       status: "success",
+      accountStatus: user.status,
       profile: {
         id: facility.id,
         name: facility.name,
@@ -330,6 +331,16 @@ facilityRouter.get("/profile", async (req: Request, res: Response) => {
 facilityRouter.post("/profile/change-request", async (req: Request, res: Response) => {
   try {
     const user = (req as any).facilityUser;
+
+    // Profile edits open only after the account is approved (one review at a time)
+    if (user.status !== "APPROVED") {
+      res.status(403).json({
+        status: "error",
+        code: "ACCOUNT_NOT_APPROVED",
+        message: "Your account is still under review. You can request profile changes once it is approved.",
+      });
+      return;
+    }
 
     const facility = await prisma.facility.findUnique({
       where: { userId: user.id },

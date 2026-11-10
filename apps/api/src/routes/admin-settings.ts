@@ -234,7 +234,7 @@ function readSeo(scope: string, values: Record<string, any>): SeoValues {
     if (v) (out as any)[k] = v;
   }
   if (values.ogImage !== undefined) {
-    const v = httpsUrl("ogImage", "Social sharing image", values.ogImage);
+    const v = imageRef("ogImage", "Social sharing image", values.ogImage);
     if (v) out.ogImage = v;
   }
   if (values.canonicalUrl !== undefined) {

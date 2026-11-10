@@ -1,3 +1,4 @@
+import { tr } from "../i18n";
 import { useEffect, useState } from "react";
 import type { AdminOverview, CandidateStatus, OverviewTrends } from "../types";
 import { CANDIDATE_STATUS_LABEL } from "../components/JobCandidatesTab";
@@ -33,7 +34,7 @@ function DailyBars({ days }: { days: OverviewTrends["applicationsPerDay"] }) {
           );
         })}
       </svg>
-      <div className="ovAxis"><span>{formatDate(days[0]?.date)}</span><span>Busiest day: {max}</span><span>{formatDate(days[days.length - 1]?.date)}</span></div>
+      <div className="ovAxis"><span>{formatDate(days[0]?.date)}</span><span>{tr("Busiest day:")} {max}</span><span>{formatDate(days[days.length - 1]?.date)}</span></div>
     </>
   );
 }
@@ -74,7 +75,7 @@ export function OverviewPage() {
     setError(null);
     getAdminOverview(range)
       .then((o) => setOverview(o))
-      .catch((e) => setError(e.message || "Failed to load the overview."))
+      .catch((e) => setError(e.message || tr("Failed to load the overview.")))
       .finally(() => setLoading(false));
   };
   useEffect(() => { load(days); }, [days]);
@@ -82,7 +83,7 @@ export function OverviewPage() {
   if (error && !overview) {
     return (
       <div className="appsPage p4bPage">
-        <PageHeader title="Platform overview" />
+        <PageHeader title={tr("Platform overview")} />
         <ErrorState message={error} onRetry={() => load(days)} />
       </div>
     );
@@ -90,7 +91,7 @@ export function OverviewPage() {
   if (!overview) {
     return (
       <div className="appsPage p4bPage">
-        <LoadingState text="Loading the platform overview..." />
+        <LoadingState text={tr("Loading the platform overview...")} />
       </div>
     );
   }
@@ -98,39 +99,39 @@ export function OverviewPage() {
   const o = overview;
   const t = o.trends;
   const needs: ActionTile[] = [
-    { label: "Healthcare registrations to review", value: o.accounts.pendingDoctors, hint: "Professional profiles and private documents", to: "/healthcare-registrations?status=PENDING_REVIEW" },
-    { label: "Hospital registrations to review", value: o.accounts.pendingFacilities, hint: "Hospitals and clinics", to: "/accounts?status=PENDING_REVIEW" },
-    { label: "Jobs to approve", value: o.jobs.pendingReview, hint: "Approve to publish, or ask for changes", to: "/jobs?status=PENDING_REVIEW" },
-    { label: "Identity releases to decide", value: o.hireRequests.releasesAwaitingDecision, hint: "The doctor agreed — approve or decline", to: "/hire-requests?attention=decision" },
-    { label: "Placements to complete", value: o.hireRequests.placementsReadyToComplete, hint: "Doctor and facility are connected", to: "/hire-requests?attention=complete" },
-    { label: "Doctor profile edits", value: o.profileChanges.doctorPending, hint: "Compare, then approve or decline", to: "/doctor-changes?status=PENDING" },
-    { label: "Facility profile changes", value: o.profileChanges.facilityPending, hint: "Compare, then approve or reject", to: "/facility-changes?status=PENDING" },
-    { label: "New contact messages", value: o.contact.new, hint: `${o.contact.inReview} already in review`, to: "/contact-submissions?status=NEW" },
+    { label: tr("Healthcare registrations to review"), value: o.accounts.pendingDoctors, hint: tr("Professional profiles and private documents"), to: "/healthcare-registrations?status=PENDING_REVIEW" },
+    { label: tr("Facility registrations to review"), value: o.accounts.pendingFacilities, hint: tr("Hospitals and clinics"), to: "/accounts?status=PENDING_REVIEW" },
+    { label: tr("Jobs to approve"), value: o.jobs.pendingReview, hint: tr("Approve to publish, or ask for changes"), to: "/jobs?status=PENDING_REVIEW" },
+    { label: tr("Identity releases to decide"), value: o.hireRequests.releasesAwaitingDecision, hint: tr("The doctor agreed — approve or decline"), to: "/hire-requests?attention=decision" },
+    { label: tr("Placements to complete"), value: o.hireRequests.placementsReadyToComplete, hint: tr("Doctor and facility are connected"), to: "/hire-requests?attention=complete" },
+    { label: tr("Doctor profile edits"), value: o.profileChanges.doctorPending, hint: tr("Compare, then approve or decline"), to: "/doctor-changes?status=PENDING" },
+    { label: tr("Facility profile changes"), value: o.profileChanges.facilityPending, hint: tr("Compare, then approve or reject"), to: "/facility-changes?status=PENDING" },
+    { label: tr("New contact messages"), value: o.contact.new, hint: `${o.contact.inReview} already in review`, to: "/contact-submissions?status=NEW" },
   ];
   const open = needs.filter((n) => n.value > 0).length;
   const funnel = t.funnel;
   const funnelRows = [
-    { key: "applied", label: "Applications received", value: funnel.applied },
-    { key: "hireRequested", label: "A facility asked to hire", value: funnel.hireRequested },
-    { key: "consentGranted", label: "Doctor agreed to share their identity", value: funnel.consentGranted },
-    { key: "identityReleased", label: "Identity released by you", value: funnel.identityReleased },
-    { key: "hired", label: "Hired", value: funnel.hired },
+    { key: "applied", label: tr("Applications received"), value: funnel.applied },
+    { key: "hireRequested", label: tr("A facility asked to hire"), value: funnel.hireRequested },
+    { key: "consentGranted", label: tr("Doctor agreed to share their identity"), value: funnel.consentGranted },
+    { key: "identityReleased", label: tr("Identity released by you"), value: funnel.identityReleased },
+    { key: "hired", label: tr("Hired"), value: funnel.hired },
   ];
   const appRows = Object.entries(o.applications.byStatus)
     .filter((e): e is [string, number] => (e[1] ?? 0) > 0)
     .map(([k, n]) => ({ key: k, label: CANDIDATE_STATUS_LABEL[k as CandidateStatus] ?? k, value: n }));
   const hireRows = Object.entries(o.hireRequests.byStatus).filter(([, n]) => n > 0).map(([k, n]) => ({ key: k, label: HIRE_LABELS[k] ?? k, value: n }));
   const totalApps = appRows.reduce((s, r) => s + r.value, 0);
-  const rangeLabel = `${formatDate(t.since)} to today`;
+  const rangeLabel = tr("{date} to today", { date: formatDate(t.since) });
 
   return (
     <div className="appsPage p4bPage p4bOverview">
       <PageHeader
-        title="Platform overview"
-        subtitle="What needs your attention now, and how hiring is going. Every figure is counted from the platform database."
+        title={tr("Platform overview")}
+        subtitle={tr("What needs your attention now, and how hiring is going. Every figure is counted from the platform database.")}
         actions={
-          <div className="ovRange" role="group" aria-label="Time range for the trends below">
-            {RANGES.map((r) => <button key={r} type="button" aria-pressed={days === r} onClick={() => setDays(r)}>Last {r} days</button>)}
+          <div className="ovRange" role="group" aria-label={tr("Time range for the trends below")}>
+            {RANGES.map((r) => <button key={r} type="button" aria-pressed={days === r} onClick={() => setDays(r)}>{tr("Last {n} days", { n: r })}</button>)}
           </div>
         }
       />
@@ -138,16 +139,16 @@ export function OverviewPage() {
 
       <section className="ovSection" aria-labelledby="ovAttention">
         <div className="ovSectionHead">
-          <h2 className="ovSectionTitle" id="ovAttention">Needs your attention</h2>
-          <p className="ovSectionHint">Each card opens the matching list, already filtered.</p>
+          <h2 className="ovSectionTitle" id="ovAttention">{tr("Needs your attention")}</h2>
+          <p className="ovSectionHint">{tr("Each card opens the matching list, already filtered.")}</p>
         </div>
-        {open === 0 && <div className="ovAllClear" role="status">All caught up: nothing is waiting for a decision.</div>}
+        {open === 0 && <div className="ovAllClear" role="status">{tr("All caught up: nothing is waiting for a decision.")}</div>}
         <div className="ovAttention">
           {needs.map((n) => (
             <button key={n.label} type="button" className={`ovAction ${n.value > 0 ? "ovActionNeeds" : ""}`} onClick={() => navigate(n.to)}>
               <span className="ovActionValue">{n.value}</span>
               <span className="ovActionLabel">{n.label}</span>
-              <span className="ovActionHint">{n.value > 0 ? n.hint : "Nothing waiting"}</span>
+              <span className="ovActionHint">{n.value > 0 ? n.hint : tr("Nothing waiting")}</span>
             </button>
           ))}
         </div>
@@ -155,70 +156,70 @@ export function OverviewPage() {
 
       <section className="ovSection" aria-labelledby="ovHiring">
         <div className="ovSectionHead">
-          <h2 className="ovSectionTitle" id="ovHiring">Hiring, {rangeLabel}</h2>
-          <p className="ovSectionHint">Based on applications submitted in this period.</p>
+          <h2 className="ovSectionTitle" id="ovHiring">{tr("Hiring,")} {rangeLabel}</h2>
+          <p className="ovSectionHint">{tr("Based on applications submitted in this period.")}</p>
         </div>
         <div className="ovPanels">
           <div className="ovPanel">
-            <h3 className="ovPanelTitle">Applications received per day</h3>
-            <p className="ovPanelNote">{funnel.applied} in total. Each bar is one day.</p>
-            {funnel.applied === 0 ? <p className="emptyStateSubtitle">No applications were received in this period.</p> : <DailyBars days={t.applicationsPerDay} />}
+            <h3 className="ovPanelTitle">{tr("Applications received per day")}</h3>
+            <p className="ovPanelNote">{funnel.applied} {tr("in total. Each bar is one day.")}</p>
+            {funnel.applied === 0 ? <p className="emptyStateSubtitle">{tr("No applications were received in this period.")}</p> : <DailyBars days={t.applicationsPerDay} />}
           </div>
           <div className="ovPanel">
-            <h3 className="ovPanelTitle">Hiring funnel</h3>
-            <p className="ovPanelNote">How far the applications received in this period have progressed so far. Percentages are of applications received.</p>
-            {funnel.applied === 0 ? <p className="emptyStateSubtitle">No applications to follow in this period.</p> : <BarList rows={funnelRows} total={funnel.applied} />}
+            <h3 className="ovPanelTitle">{tr("Hiring funnel")}</h3>
+            <p className="ovPanelNote">{tr("How far the applications received in this period have progressed so far. Percentages are of applications received.")}</p>
+            {funnel.applied === 0 ? <p className="emptyStateSubtitle">{tr("No applications to follow in this period.")}</p> : <BarList rows={funnelRows} total={funnel.applied} />}
           </div>
           <div className="ovPanel">
-            <h3 className="ovPanelTitle">Placements completed</h3>
-            <p className="ovPanelNote">Placements you marked as completed in this period.</p>
+            <h3 className="ovPanelTitle">{tr("Placements completed")}</h3>
+            <p className="ovPanelNote">{tr("Placements you marked as completed in this period.")}</p>
             <div className="ovBigNumber">{t.placementsCompleted}</div>
             {t.placementsPerWeek.length > 0 && (
               <ul className="ovList" style={{ marginTop: 12 }}>
                 {t.placementsPerWeek.map((w) => (
-                  <li key={w.weekStarting} className="ovListRow"><span className="ovListLabel">Week of {formatDate(w.weekStarting)}</span><span className="ovListValue">{w.count}</span></li>
+                  <li key={w.weekStarting} className="ovListRow"><span className="ovListLabel">{tr("Week of")} {formatDate(w.weekStarting)}</span><span className="ovListValue">{w.count}</span></li>
                 ))}
               </ul>
             )}
           </div>
           <div className="ovPanel">
-            <h3 className="ovPanelTitle">Applications by specialty</h3>
-            <p className="ovPanelNote">Top specialties among applications received in this period.</p>
-            {t.applicationsBySpecialty.length === 0 ? <p className="emptyStateSubtitle">No applications in this period.</p> : <BarList rows={t.applicationsBySpecialty.map((s) => ({ key: s.name, label: s.name, value: s.count }))} />}
+            <h3 className="ovPanelTitle">{tr("Applications by specialty")}</h3>
+            <p className="ovPanelNote">{tr("Top specialties among applications received in this period.")}</p>
+            {t.applicationsBySpecialty.length === 0 ? <p className="emptyStateSubtitle">{tr("No applications in this period.")}</p> : <BarList rows={t.applicationsBySpecialty.map((s) => ({ key: s.name, label: s.name, value: s.count }))} />}
           </div>
         </div>
       </section>
 
       <section className="ovSection" aria-labelledby="ovPipeline">
         <div className="ovSectionHead">
-          <h2 className="ovSectionTitle" id="ovPipeline">Where things stand today</h2>
-          <p className="ovSectionHint">Current totals, not limited to the period above.</p>
+          <h2 className="ovSectionTitle" id="ovPipeline">{tr("Where things stand today")}</h2>
+          <p className="ovSectionHint">{tr("Current totals, not limited to the period above.")}</p>
         </div>
         <div className="ovPanels">
           <div className="ovPanel">
-            <h3 className="ovPanelTitle">Applications by status</h3>
-            <p className="ovPanelNote">{totalApps} in total, {o.applications.withoutHireRequest} without a hire request yet.</p>
-            {appRows.length === 0 ? <p className="emptyStateSubtitle">No applications yet.</p> : <BarList rows={appRows} onRow={(k) => navigate(`/applications?status=${k}`)} />}
+            <h3 className="ovPanelTitle">{tr("Applications by status")}</h3>
+            <p className="ovPanelNote">{totalApps} {tr("in total,")} {o.applications.withoutHireRequest} {tr("without a hire request yet.")}</p>
+            {appRows.length === 0 ? <p className="emptyStateSubtitle">{tr("No applications yet.")}</p> : <BarList rows={appRows} onRow={(k) => navigate(`/applications?status=${k}`)} />}
           </div>
           <div className="ovPanel">
-            <h3 className="ovPanelTitle">Hire requests by status</h3>
-            <p className="ovPanelNote">{o.hireRequests.releasesAwaitingConsent} waiting for a doctor to respond.</p>
-            {hireRows.length === 0 ? <p className="emptyStateSubtitle">No hire requests yet.</p> : <BarList rows={hireRows} onRow={(k) => navigate(`/hire-requests?status=${k}`)} />}
+            <h3 className="ovPanelTitle">{tr("Hire requests by status")}</h3>
+            <p className="ovPanelNote">{o.hireRequests.releasesAwaitingConsent} {tr("waiting for a doctor to respond.")}</p>
+            {hireRows.length === 0 ? <p className="emptyStateSubtitle">{tr("No hire requests yet.")}</p> : <BarList rows={hireRows} onRow={(k) => navigate(`/hire-requests?status=${k}`)} />}
           </div>
           <div className="ovPanel">
-            <h3 className="ovPanelTitle">Published jobs by country</h3>
-            <p className="ovPanelNote">{o.jobs.published} published job{o.jobs.published === 1 ? "" : "s"} in total.</p>
-            {t.publishedJobsByCountry.length === 0 ? <p className="emptyStateSubtitle">No jobs are published.</p> : <BarList rows={t.publishedJobsByCountry.map((c) => ({ key: c.name, label: c.name, value: c.count }))} />}
+            <h3 className="ovPanelTitle">{tr("Published jobs by country")}</h3>
+            <p className="ovPanelNote">{o.jobs.published} {tr("published job")}{o.jobs.published === 1 ? "" : "s"} {tr("in total.")}</p>
+            {t.publishedJobsByCountry.length === 0 ? <p className="emptyStateSubtitle">{tr("No jobs are published.")}</p> : <BarList rows={t.publishedJobsByCountry.map((c) => ({ key: c.name, label: c.name, value: c.count }))} />}
           </div>
           <div className="ovPanel">
-            <h3 className="ovPanelTitle">Platform</h3>
-            <p className="ovPanelNote">Approved accounts and the public Hospitals directory.</p>
+            <h3 className="ovPanelTitle">{tr("Platform")}</h3>
+            <p className="ovPanelNote">{tr("Approved accounts and facilities shown on the website.")}</p>
             <BarList
               rows={[
-                { key: "doctors", label: "Approved doctors", value: o.accounts.approvedDoctors },
-                { key: "facilities", label: "Approved facilities", value: o.accounts.approvedFacilities },
-                { key: "listed", label: "Facilities in the Hospitals directory", value: o.directory.listed },
-                { key: "unlisted", label: "Approved facilities not listed", value: o.directory.approvedUnlisted },
+                { key: "doctors", label: tr("Approved doctors"), value: o.accounts.approvedDoctors },
+                { key: "facilities", label: tr("Approved facilities"), value: o.accounts.approvedFacilities },
+                { key: "listed", label: tr("Facilities shown on the website"), value: o.directory.listed },
+                { key: "unlisted", label: tr("Approved facilities not listed"), value: o.directory.approvedUnlisted },
               ]}
               onRow={(k) => navigate(k === "doctors" ? "/healthcare-registrations?status=APPROVED" : k === "facilities" ? "/accounts?role=FACILITY&status=APPROVED" : "/directory")}
             />
@@ -227,9 +228,9 @@ export function OverviewPage() {
       </section>
 
       <p className="ovFooterLink">
-        Looking for what changed? Every decision is recorded in the <button type="button" className="ovLink" onClick={() => navigate("/audit")}>activity history</button>.
+        {tr("Looking for what changed? Every decision is recorded in the")} <button type="button" className="ovLink" onClick={() => navigate("/audit")}>{tr("activity history")}</button>.
       </p>
-      {loading && <span className="sr-only" role="status">Updating</span>}
+      {loading && <span className="sr-only" role="status">{tr("Updating")}</span>}
     </div>
   );
 }

@@ -1,3 +1,4 @@
+import { t } from "../i18n";
 import { useId, useRef, type ButtonHTMLAttributes, type KeyboardEvent, type ReactNode } from "react";
 import type { Tone } from "../lib/format";
 import { useRouter } from "../router";
@@ -65,7 +66,7 @@ export function ErrorState({ message, onRetry }: { message: string; onRetry?: ()
   return (
     <div className="actionErrorBanner adminErrorState" role="alert">
       <span>{message}</span>
-      {onRetry && <button type="button" className="secondaryButton btnCompact" onClick={onRetry}>Try again</button>}
+      {onRetry && <button type="button" className="secondaryButton btnCompact" onClick={onRetry}>{t("Try again")}</button>}
     </div>
   );
 }
@@ -74,10 +75,10 @@ export function Pagination({ page, totalPages, total, onPage }: { page: number; 
   if (totalPages <= 1) return null;
   return (
     <div className="tablePaginationFooter">
-      <span>Page {page} of {totalPages} ({total} in total)</span>
+      <span>{t("Page {page} of {pages} ({total} in total)", { page, pages: totalPages, total })}</span>
       <div className="paginationBtnGroup">
-        <button type="button" className="paginationBtn" disabled={page <= 1} onClick={() => onPage(page - 1)}>Previous</button>
-        <button type="button" className="paginationBtn" disabled={page >= totalPages} onClick={() => onPage(page + 1)}>Next</button>
+        <button type="button" className="paginationBtn" disabled={page <= 1} onClick={() => onPage(page - 1)}>{t("Previous")}</button>
+        <button type="button" className="paginationBtn" disabled={page >= totalPages} onClick={() => onPage(page + 1)}>{t("Next")}</button>
       </div>
     </div>
   );
@@ -113,8 +114,8 @@ export function ConfirmDialog({
         )}
         {error && <div className="modalErrorMessage" role="alert">{error}</div>}
         <div className="modalActionRow">
-          <button type="button" className="secondaryButton" onClick={onCancel} disabled={busy} autoFocus>Cancel</button>
-          <button type="button" className={danger ? "confirmRejectBtn" : "btnApproveAction"} onClick={onConfirm} disabled={busy} aria-busy={busy || undefined}>{busy ? "Working..." : confirmLabel}</button>
+          <button type="button" className="secondaryButton" onClick={onCancel} disabled={busy} autoFocus>{t("Cancel")}</button>
+          <button type="button" className={danger ? "confirmRejectBtn" : "btnApproveAction"} onClick={onConfirm} disabled={busy} aria-busy={busy || undefined}>{busy ? t("Working...") : confirmLabel}</button>
         </div>
       </div>
     </div>
@@ -165,7 +166,8 @@ export function Tabs({ items, active, onChange, ariaLabel = "Sections" }: { item
   };
   return (
     <div className="uiTabs" role="tablist" aria-label={ariaLabel} ref={listRef} onKeyDown={onKey}>
-      {items.map((t) => {
+      {/* "All" always comes first on every page; the other tabs keep their order */}
+      {[...items.filter((i) => i.id.toLowerCase() === "all"), ...items.filter((i) => i.id.toLowerCase() !== "all")].map((t) => {
         const selected = t.id === active;
         return (
           <button key={t.id} type="button" role="tab" aria-selected={selected} tabIndex={selected ? 0 : -1} className={`uiTab ${selected ? "uiTabActive" : ""}`} onClick={() => onChange(t.id)}>
@@ -210,7 +212,7 @@ export function DataTable<T>({
           <tr>
             {selectable && (
               <th className="uiTableCheckCell" scope="col">
-                <input type="checkbox" aria-label="Select all rows" checked={allSelected} ref={(el) => { if (el) el.indeterminate = someSelected; }} onChange={toggleAll} disabled={!keys.length} />
+                <input type="checkbox" aria-label={t("Select all rows")} checked={allSelected} ref={(el) => { if (el) el.indeterminate = someSelected; }} onChange={toggleAll} disabled={!keys.length} />
               </th>
             )}
             {columns.map((c) => (
@@ -221,9 +223,9 @@ export function DataTable<T>({
         </thead>
         <tbody>
           {loading ? (
-            <tr><td colSpan={colSpan} className="uiTableState"><LoadingState text="Loading..." /></td></tr>
+            <tr><td colSpan={colSpan} className="uiTableState"><LoadingState text={t("Loading...")} /></td></tr>
           ) : rows.length === 0 ? (
-            <tr><td colSpan={colSpan} className="uiTableState">{empty ?? <EmptyState title="Nothing here yet" />}</td></tr>
+            <tr><td colSpan={colSpan} className="uiTableState">{empty ?? <EmptyState title={t("Nothing here yet")} />}</td></tr>
           ) : (
             rows.map((row) => {
               const k = getRowKey(row);
@@ -275,7 +277,7 @@ export function DetailLayout({ main, side, sideFirstOnMobile = true }: { main: R
 export interface TimelineItem { id?: string; title: ReactNode; time?: ReactNode; meta?: ReactNode; tone?: StatusTone }
 
 /** Vertical history list, rendered in the order given. */
-export function Timeline({ items, empty = "No history yet." }: { items: TimelineItem[]; empty?: ReactNode }) {
+export function Timeline({ items, empty = t("No history yet.") }: { items: TimelineItem[]; empty?: ReactNode }) {
   if (!items.length) return <p className="uiMuted">{empty}</p>;
   return (
     <ol className="uiTimeline">
@@ -322,7 +324,7 @@ export function Stepper({ steps, current, endState, complete }: { steps: StepIte
   );
 }
 
-/** Sticky bottom bar for bulk actions. Renders nothing when `count` is 0. `onClear` adds a "Clear selection" button. */
+/** Sticky bottom bar for bulk actions. Renders nothing when `count` is 0. `onClear` adds a t("Clear selection") button. */
 export function ActionBar({ count, label, children, onClear }: { count: number; label?: ReactNode; children: ReactNode; onClear?: () => void }) {
   const id = useId();
   if (count <= 0) return null;
@@ -330,7 +332,7 @@ export function ActionBar({ count, label, children, onClear }: { count: number; 
     <div className="uiActionBar" role="region" aria-labelledby={id}>
       <span id={id} className="uiActionBarLabel" aria-live="polite">{label ?? `${count} selected`}</span>
       <div className="uiActionBarActions">
-        {onClear && <button type="button" className="uiBtnGhost" onClick={onClear}>Clear selection</button>}
+        {onClear && <button type="button" className="uiBtnGhost" onClick={onClear}>{t(t("Clear selection"))}</button>}
         {children}
       </div>
     </div>

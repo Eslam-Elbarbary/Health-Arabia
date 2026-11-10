@@ -296,6 +296,55 @@ adminContentRouter.patch("/countries/:id", async (req: Request, res: Response) =
   }
 });
 
+// ---------------------------------------------------------------------------
+// Media library: every uploaded website image (CONTENT_IMAGE). Uploading here returns a site path
+// (/api/files/<id>/download) that any image field (content blocks, logo, favicon, sharing image) can use.
+// Files are never deleted (pages may still use them).
+// ---------------------------------------------------------------------------
+const mediaRow = (f: { id: string; storageKey: string; originalName: string; mimeType: string; sizeBytes: number; createdAt: Date }) => ({
+  id: f.id,
+  url: publicImageUrl(f),
+  name: f.originalName,
+  mimeType: f.mimeType,
+  sizeBytes: f.sizeBytes,
+  createdAt: f.createdAt,
+});
+
+adminContentRouter.get("/media", async (req: Request, res: Response) => {
+  try {
+    const q = typeof req.query.q === "string" ? req.query.q.trim().slice(0, 100) : "";
+    const page = Math.max(1, parseInt(String(req.query.page), 10) || 1);
+    const limit = Math.min(60, Math.max(1, parseInt(String(req.query.limit), 10) || 36));
+    const where = { kind: "CONTENT_IMAGE" as const, ...(q ? { originalName: { contains: q, mode: "insensitive" as const } } : {}) };
+    const [rows, total] = await Promise.all([
+      prisma.fileAsset.findMany({ where, orderBy: { createdAt: "desc" }, skip: (page - 1) * limit, take: limit }),
+      prisma.fileAsset.count({ where }),
+    ]);
+    res.json({ status: "success", data: rows.map(mediaRow), meta: { page, limit, total, totalPages: Math.max(1, Math.ceil(total / limit)) } });
+  } catch (e) {
+    handle(res, e, "load the media library");
+  }
+});
+
+adminContentRouter.post("/media", uploadRateLimiter, async (req: Request, res: Response) => {
+  try {
+    const { filename, mimeType, base64Data } = req.body ?? {};
+    if (typeof filename !== "string" || !filename.trim() || typeof mimeType !== "string" || typeof base64Data !== "string") {
+      throw new Invalid("Choose an image file to upload.", "image");
+    }
+    const buffer = Buffer.from(base64Data.replace(/^data:[^;]+;base64,/, ""), "base64");
+    if (buffer.length === 0) throw new Invalid("The image file is empty.", "image");
+    if (buffer.length > CONTENT_IMAGE_MAX_BYTES) throw new Invalid("The image is larger than 5MB. Choose a smaller file.", "image");
+    const mime = verifiedImageType(buffer, mimeType);
+    if (!mime) throw new Invalid("Use a JPEG, PNG or WebP image.", "image");
+    const file = await savePrivateFile({ buffer, originalName: filename.trim().slice(0, 200), mimeType: mime, kind: "CONTENT_IMAGE", ownerId: actor(req) });
+    await recordAdminContentChange(prisma, { actorId: actor(req), action: "MEDIA_UPLOADED", entityType: "FileAsset", entityId: file.id, changedFields: [], extra: { name: file.originalName } });
+    res.status(201).json({ status: "success", image: mediaRow(file as any), message: "Image uploaded." });
+  } catch (e) {
+    handle(res, e, "upload the image");
+  }
+});
+
 // Country image: stored with the existing private file storage as a CONTENT_IMAGE, which the file route
 // serves publicly. Only JPEG, PNG or WebP whose bytes match the declared type, up to 5MB.
 // Replacing or removing an image only changes the country's reference; earlier files are kept.

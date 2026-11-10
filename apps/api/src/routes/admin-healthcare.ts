@@ -299,6 +299,8 @@ adminHealthcareRouter.get("/options", async (_req, res) => {
 adminHealthcareRouter.get("/profiles", async (req, res) => {
   try {
     const filters = parseFilters(req.query as Record<string, unknown>);
+    // Talent pool view (?pool=1): approved professionals only
+    if (req.query.pool === "1") filters.status = ["APPROVED"];
     const sort = parseSort(req.query.sort);
     res.json({
       status: "success",
@@ -541,6 +543,7 @@ adminHealthcareRouter.get("/saved-searches/:id/run", async (req, res) => {
     const existing = await ownSearch(req);
     if (!existing) return notFound(res, "Saved search");
     const filters = parseFilters((existing.filters ?? {}) as Record<string, unknown>);
+    if (req.query.pool === "1") filters.status = ["APPROVED"];
     const sort = parseSort(req.query.sort ?? existing.sort);
     const result = await runSearch({ filters, sort, ...pageParams(req), adminId: admin.id, context: "GET /api/admin/healthcare/saved-searches/:id/run", listId: listScope(req) });
     if (!req.query.page || Number(req.query.page) === 1) {

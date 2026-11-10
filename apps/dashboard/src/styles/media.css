@@ -1,0 +1,79 @@
+/* Media: drop zones, image fields and the library grid */
+.mdDrop {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  padding: 26px 20px;
+  border: 2px dashed var(--gray-200);
+  border-radius: 14px;
+  background: var(--gray-50);
+  color: var(--gray-500);
+  text-align: center;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+.mdDropCompact { padding: 16px; }
+.mdDropOver { border-color: var(--brand-teal) !important; background: var(--brand-teal-soft) !important; color: var(--brand-teal); }
+.mdDropTitle { margin: 0; font-size: 15px; font-weight: var(--fw-semibold); color: var(--gray-900); }
+.mdDropHelp { margin: 0 0 6px; font-size: 13px; }
+
+.mdToolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 18px 0 14px; }
+.mdSearch { max-width: 320px; }
+.mdCount { font-size: 13px; color: var(--gray-500); white-space: nowrap; }
+.mdEmpty { padding: 28px 0; text-align: center; color: var(--gray-500); }
+
+.mdGrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 14px; margin: 0; padding: 0; list-style: none; }
+.mdTile { display: grid; gap: 6px; min-width: 0; padding: 8px; border: 1px solid var(--gray-200); border-radius: 12px; background: #fff; transition: border-color 0.15s ease, box-shadow 0.15s ease; }
+.mdTile:hover { border-color: var(--gray-300, #cfd6df); box-shadow: 0 6px 16px rgba(10, 38, 71, 0.08); }
+.mdTileSelected { border-color: var(--brand-teal); box-shadow: 0 0 0 2px var(--brand-teal-soft); }
+.mdThumb { position: relative; display: block; width: 100%; aspect-ratio: 4 / 3; padding: 0; border: 0; border-radius: 8px; overflow: hidden; cursor: pointer;
+  background: repeating-conic-gradient(#f1f4f7 0% 25%, #fff 0% 50%) 0 0 / 16px 16px; }
+.mdThumb img { width: 100%; height: 100%; object-fit: contain; }
+.mdThumb:focus-visible { outline: 3px solid var(--brand-teal); outline-offset: 2px; }
+.mdTileBadge { position: absolute; top: 6px; left: 6px; padding: 2px 8px; border-radius: 999px; background: var(--brand-teal); color: #fff; font-size: 11px; font-weight: 600; }
+.mdTileMeta { display: flex; justify-content: space-between; gap: 8px; min-width: 0; font-size: 12px; }
+.mdTileName { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--gray-800, #1f2937); font-weight: var(--fw-medium); }
+.mdTileSize { flex-shrink: 0; color: var(--gray-500); }
+.mdCopy { justify-self: start; font-size: 12px; }
+.mdMore { display: flex; justify-content: center; margin-top: 18px; }
+
+/* Image field (forms) */
+.mdField { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 16px; align-items: start; }
+.mdFieldBox { display: flex; align-items: center; justify-content: center; overflow: hidden; border: 1px solid var(--gray-200); border-radius: 12px;
+  background: repeating-conic-gradient(#f1f4f7 0% 25%, #fff 0% 50%) 0 0 / 16px 16px; transition: border-color 0.15s ease; }
+.mdFieldWide { aspect-ratio: 16 / 9; }
+.mdFieldSquare { aspect-ratio: 1 / 1; max-width: 140px; }
+.mdFieldBox img { width: 100%; height: 100%; object-fit: contain; }
+.mdFieldEmpty { padding: 12px; font-size: 13px; color: var(--gray-500); text-align: center; background: rgba(255, 255, 255, 0.85); border-radius: 8px; }
+.mdFieldSide { display: grid; gap: 8px; min-width: 0; }
+.mdFieldActions { display: flex; flex-wrap: wrap; gap: 8px; }
+.mdFieldHelp { margin: 0; font-size: 12px; color: var(--gray-500); }
+.mdFieldError { margin: 0; font-size: 13px; color: var(--status-danger, #c0362c); }
+.mdLinkToggle { justify-self: start; font-size: 12px; }
+
+@media (max-width: 560px) {
+  .mdField { grid-template-columns: minmax(0, 1fr); }
+  .mdGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .mdToolbar { flex-wrap: wrap; }
+}
+
+.mdField:has(.mdFieldSquare) { grid-template-columns: 140px minmax(0, 1fr); }
+
+/* In-page image preview (library) */
+.mdPreview { display: grid; gap: 16px; }
+.mdPreviewStage { position: relative; display: flex; align-items: center; justify-content: center; height: min(62vh, 560px); border-radius: 12px; overflow: hidden;
+  background: repeating-conic-gradient(#eef1f5 0% 25%, #fff 0% 50%) 0 0 / 18px 18px; }
+.mdPreviewStage img { max-width: 100%; max-height: 100%; object-fit: contain; }
+.mdNav { position: absolute; top: 50%; transform: translateY(-50%); display: inline-flex; align-items: center; justify-content: center; width: 42px; height: 42px;
+  border: 0; border-radius: 50%; background: rgba(10, 38, 71, 0.72); color: #fff; font-size: 26px; line-height: 1; cursor: pointer; }
+.mdNav:hover { background: rgba(10, 38, 71, 0.9); }
+.mdNav:focus-visible { outline: 3px solid var(--brand-teal); outline-offset: 2px; }
+.mdNavPrev { left: 12px; }
+.mdNavNext { right: 12px; }
+.mdPreviewInfo { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px; }
+.mdPreviewMeta { display: flex; flex-wrap: wrap; gap: 8px 24px; margin: 0; }
+.mdPreviewMeta > div { min-width: 0; }
+.mdPreviewMeta dt { font-size: 11px; letter-spacing: 0.03em; text-transform: uppercase; color: var(--gray-500); }
+.mdPreviewMeta dd { margin: 2px 0 0; max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; font-weight: var(--fw-medium); color: var(--gray-900); }
+.mdPreviewActions { display: flex; align-items: center; gap: 12px; }
+.mdPreviewPos { font-size: 13px; color: var(--gray-500); }
+.hcDialogWide:has(.mdPreview) { width: calc(100vw - 48px); max-width: 1000px; }

@@ -1,3 +1,4 @@
+import { tr } from "../i18n";
 import { useEffect, useState } from "react";
 import type { FacilityChangeQueueItem, ProfileChangeRequestStatus } from "../types";
 import { getFacilityChangeRequests } from "../api";
@@ -9,11 +10,11 @@ import { formatDate } from "../lib/format";
 type TabKey = "ALL" | ProfileChangeRequestStatus;
 const DEFAULT_STATUS: TabKey = "PENDING";
 const TABS: Array<{ id: TabKey; label: string }> = [
-  { id: "PENDING", label: "To review" },
-  { id: "APPROVED", label: "Approved" },
-  { id: "REJECTED", label: "Rejected" },
-  { id: "CANCELLED", label: "Cancelled" },
-  { id: "ALL", label: "All" },
+  { id: "PENDING", label: tr("To review") },
+  { id: "APPROVED", label: tr("Approved") },
+  { id: "REJECTED", label: tr("Rejected") },
+  { id: "CANCELLED", label: tr("Cancelled") },
+  { id: "ALL", label: tr("All") },
 ];
 
 export function FacilityChangeQueuePage() {
@@ -37,7 +38,7 @@ export function FacilityChangeQueuePage() {
     setError(null);
     getFacilityChangeRequests({ status, search: q, page, limit: 20 })
       .then((res) => { if (alive) { setItems(res.data); setCounts(res.meta.counts); setPg(res.meta); } })
-      .catch((err) => alive && setError(err.message || "Could not load change requests."))
+      .catch((err) => alive && setError(err.message || tr("Could not load change requests.")))
       .finally(() => alive && setLoading(false));
     return () => { alive = false; };
   }, [status, q, page, reloadKey]);
@@ -54,9 +55,9 @@ export function FacilityChangeQueuePage() {
   };
 
   const columns: DataColumn<FacilityChangeQueueItem>[] = [
-    { key: "hospital", header: "Hospital", width: "30%", render: (r) => <span className="uiCellPrimary">{r.facilityName}</span> },
+    { key: "hospital", header: tr("Hospital"), width: "30%", render: (r) => <span className="uiCellPrimary">{r.facilityName}</span> },
     {
-      key: "officer", header: "Recruitment officer",
+      key: "officer", header: tr("Recruitment officer"),
       render: (r) => (
         <div className="appsCell">
           <span className="appsCellText">{r.officerName || "—"}</span>
@@ -64,31 +65,31 @@ export function FacilityChangeQueuePage() {
         </div>
       ),
     },
-    { key: "changes", header: "Changes", width: 140, render: (r) => <span className="appsCellText">{r.changedFieldCount} {r.changedFieldCount === 1 ? "field" : "fields"}</span> },
-    { key: "submitted", header: "Submitted", width: 130, render: (r) => <span className="appsCellDate">{formatDate(r.createdAt)}</span> },
-    { key: "status", header: "Status", width: 170, render: (r) => <StatusPill value={r.status} kind="profileChange" /> },
+    { key: "changes", header: tr("Changes"), width: 140, render: (r) => <span className="appsCellText">{r.changedFieldCount} {r.changedFieldCount === 1 ? "field" : "fields"}</span> },
+    { key: "submitted", header: tr("Submitted"), width: 130, render: (r) => <span className="appsCellDate">{formatDate(r.createdAt)}</span> },
+    { key: "status", header: tr("Status"), width: 170, render: (r) => <StatusPill value={r.status} kind="profileChange" /> },
   ];
 
   return (
     <div className="appsPage">
-      <PageHeader title="Hospital profile changes" subtitle="Review changes hospitals made to their profile before they go live." />
+      <PageHeader title={tr("Hospital profile changes")} subtitle={tr("Review changes hospitals made to their profile before they go live.")} />
       <Card flush className="p4aCard">
         <div className="appsToolbar">
           <Tabs
-            ariaLabel="Request status"
+            ariaLabel={tr("Request status")}
             active={status}
             onChange={(id) => go({ status: id as TabKey, page: 1 })}
             items={TABS.map((t) => ({ id: t.id, label: t.label, count: (counts as Record<string, number>)[t.id] ?? (loading ? null : 0) }))}
           />
           <div className="appsFilterRow">
-            <ListSearch value={q} label="Search change requests" placeholder="Search hospital, officer or email" onSearch={(v) => go({ search: v, page: 1 })} />
+            <ListSearch value={q} label={tr("Search change requests")} placeholder={tr("Search hospital, officer or email")} onSearch={(v) => go({ search: v, page: 1 })} />
           </div>
         </div>
         {error ? (
           <div className="appsStateBox"><ErrorState message={error} onRetry={() => setReloadKey((k) => k + 1)} /></div>
         ) : (
           <DataTable
-            caption="Hospital profile change requests"
+            caption={tr("Hospital profile change requests")}
             columns={columns}
             rows={items}
             loading={loading}
@@ -97,8 +98,8 @@ export function FacilityChangeQueuePage() {
             onRowClick={(r) => navigate(`/facility-changes/${r.id}`)}
             empty={
               <div>
-                <EmptyState title={q ? "No matching requests" : "Nothing here"} text={q ? "Try a different search." : status === "PENDING" ? "No hospital profile changes are waiting for review." : "No requests with this status."} />
-                {q && <Button compact onClick={() => go({ search: "", page: 1 })}>Clear search</Button>}
+                <EmptyState title={q ? tr("No matching requests") : tr("Nothing here")} text={q ? tr("Try a different search.") : status === "PENDING" ? tr("No hospital profile changes are waiting for review.") : tr("No requests with this status.")} />
+                {q && <Button compact onClick={() => go({ search: "", page: 1 })}>{tr("Clear search")}</Button>}
               </div>
             }
           />

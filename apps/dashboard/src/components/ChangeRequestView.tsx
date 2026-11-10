@@ -1,3 +1,4 @@
+import { tr } from "../i18n";
 import { useState, type ReactNode } from "react";
 import type { FieldComparison, ProfileChangeRequestStatus } from "../types";
 import { resolveApiUrl } from "../api";
@@ -11,15 +12,15 @@ function Value({ c, side }: { c: Comparison; side: "current" | "proposed" }) {
   const url = side === "current" ? c.currentImageUrl : c.proposedImageUrl;
   const removed = side === "proposed" && !url && c.currentImageUrl ? "Removed" : "None on file";
   if (c.type === "image") {
-    return url ? <img src={resolveApiUrl(url) ?? undefined} alt={side === "current" ? "Current" : "Proposed"} className="p4aThumb" /> : <span className="uiMuted">{removed}</span>;
+    return url ? <img src={resolveApiUrl(url) ?? undefined} alt={side === "current" ? tr("Current") : tr("Proposed")} className="p4aThumb" /> : <span className="uiMuted">{removed}</span>;
   }
   if (c.type === "file") {
     const name = side === "current" ? c.currentFileName : c.proposedFileName;
-    return url ? <a className="appLink" href={resolveApiUrl(url) ?? undefined} target="_blank" rel="noreferrer">{name || "Open file"}</a> : <span className="uiMuted">{removed}</span>;
+    return url ? <a className="appLink" href={resolveApiUrl(url) ?? undefined} target="_blank" rel="noreferrer">{name || tr("Open file")}</a> : <span className="uiMuted">{removed}</span>;
   }
   if (c.type === "boolean") {
     const v = side === "current" ? c.currentValue : c.proposedValue;
-    return <span>{v ? "Yes" : "No"}</span>;
+    return <span>{v ? tr("Yes") : tr("No")}</span>;
   }
   const text = side === "current" ? c.currentDisplay : c.proposedDisplay;
   return <span className={side === "proposed" && c.hasChanged ? "p4aDiffNew" : undefined}>{text || "—"}</span>;
@@ -32,14 +33,14 @@ export function DiffTable({ comparisons }: { comparisons: Comparison[] }) {
   const rows = showAll ? comparisons : comparisons.filter((c) => c.hasChanged);
   return (
     <Card
-      title="Profile fields"
-      subtitle={`${changed} of ${comparisons.length} fields changed. Changed rows are highlighted.`}
-      actions={comparisons.length > changed ? <button type="button" className="appsLinkButton" onClick={() => setShowAll((v) => !v)}>{showAll ? "Show changed only" : "Show all fields"}</button> : undefined}
+      title={tr("Profile fields")}
+      subtitle={tr("{n} of {total} fields changed. Changed rows are highlighted.", { n: changed, total: comparisons.length })}
+      actions={comparisons.length > changed ? <button type="button" className="appsLinkButton" onClick={() => setShowAll((v) => !v)}>{showAll ? tr("Show changed only") : tr("Show all fields")}</button> : undefined}
       flush
     >
       <div className="p4aDiffWrap">
         <table className="p4aDiff">
-          <thead><tr><th>Field</th><th>Current (live)</th><th>Proposed</th></tr></thead>
+          <thead><tr><th>{tr("Field")}</th><th>{tr("Current (live)")}</th><th>{tr("Proposed")}</th></tr></thead>
           <tbody>
             {rows.map((c) => (
               <tr key={c.key} className={c.hasChanged ? "p4aChanged" : undefined}>
@@ -62,8 +63,8 @@ export function ListDiff<T>({ title, diff, render }: { title: string; diff: { ha
     <Card
       title={title}
       actions={<>
-        {!diff.hasChanged && <button type="button" className="appsLinkButton" onClick={() => setOpen((v) => !v)}>{open ? "Hide" : "Show values"}</button>}
-        <StatusPill label={diff.hasChanged ? "Changed" : "No change"} tone={diff.hasChanged ? "warning" : "neutral"} />
+        {!diff.hasChanged && <button type="button" className="appsLinkButton" onClick={() => setOpen((v) => !v)}>{open ? tr("Hide") : tr("Show values")}</button>}
+        <StatusPill label={diff.hasChanged ? tr("Changed") : tr("No change")} tone={diff.hasChanged ? "warning" : "neutral"} />
       </>}
       className={open ? undefined : "p4aCollapsed"}
     >
@@ -71,12 +72,12 @@ export function ListDiff<T>({ title, diff, render }: { title: string; diff: { ha
         <div className="p4aListDiff">
         {(["current", "proposed"] as const).map((side) => (
           <div key={side}>
-            <h3 className="appSubheading">{side === "current" ? "Current (live)" : "Proposed"} ({diff[side].length})</h3>
+            <h3 className="appSubheading">{side === "current" ? tr("Current (live)") : tr("Proposed")} ({diff[side].length})</h3>
             {diff[side].length ? (
               <ul className={`p4aListItems ${side === "proposed" && diff.hasChanged ? "p4aListNew" : ""}`}>
                 {diff[side].map((item, i) => <li key={i}>{render(item)}</li>)}
               </ul>
-            ) : <p className="uiMuted">None</p>}
+            ) : <p className="uiMuted">{tr("None")}</p>}
           </div>
         ))}
         </div>
@@ -106,47 +107,47 @@ export function ChangeRequestPage({
       if (dialog === "approve") await onApprove(); else await onReject(reason.trim());
       setDialog(null);
     } catch (e: any) {
-      setErr(e.message || "The action failed. Please try again.");
+      setErr(e.message || tr("The action failed. Please try again."));
     } finally {
       setBusy(false);
     }
   };
 
-  const timeline: TimelineItem[] = [{ id: "sent", title: "Changes sent for review", time: formatDateTime(createdAt), tone: "info" }];
+  const timeline: TimelineItem[] = [{ id: "sent", title: tr("Changes sent for review"), time: formatDateTime(createdAt), tone: "info" }];
   if (reviewedAt) {
     timeline.push({
       id: "reviewed",
-      title: status === "APPROVED" ? "Changes approved and made live" : status === "REJECTED" ? "Changes rejected" : "Request closed",
+      title: status === "APPROVED" ? tr("Changes approved and made live") : status === "REJECTED" ? tr("Changes rejected") : tr("Request closed"),
       time: formatDateTime(reviewedAt),
-      meta: [reviewerName ? `by ${reviewerName}` : null, rejectionReason ? `Reason: ${rejectionReason}` : null].filter(Boolean).join(" · "),
+      meta: [reviewerName ? tr("by {name}", { name: reviewerName }) : null, rejectionReason ? tr("Reason: {reason}", { reason: rejectionReason }) : null].filter(Boolean).join(" · "),
       tone: status === "APPROVED" ? "success" : status === "REJECTED" ? "danger" : "neutral",
     });
   }
 
   const side = (
     <>
-      <Card title="Actions">
+      <Card title={tr("Actions")}>
         <div className="p4aSideActions">
           {status === "PENDING" ? (
             <>
-              <p className="appActionText">The live profile does not change until you approve. Rejecting keeps the live profile as it is.</p>
-              <Button variant="primary" onClick={() => { setErr(null); setDialog("approve"); }}>Approve changes</Button>
-              <Button variant="danger" onClick={() => { setErr(null); setReason(""); setDialog("reject"); }}>Reject changes</Button>
+              <p className="appActionText">{tr("The live profile does not change until you approve. Rejecting keeps the live profile as it is.")}</p>
+              <Button variant="primary" onClick={() => { setErr(null); setDialog("approve"); }}>{tr("Approve changes")}</Button>
+              <Button variant="danger" onClick={() => { setErr(null); setReason(""); setDialog("reject"); }}>{tr("Reject changes")}</Button>
             </>
           ) : status === "APPROVED" ? (
-            <p className="appActionText">Approved{reviewerName ? ` by ${reviewerName}` : ""}{reviewedAt ? ` on ${formatDateTime(reviewedAt)}` : ""}. The changes are live.</p>
+            <p className="appActionText">{tr("Approved")}{reviewerName ? ` by ${reviewerName}` : ""}{reviewedAt ? ` on ${formatDateTime(reviewedAt)}` : ""}{tr(". The changes are live.")}</p>
           ) : status === "REJECTED" ? (
             <>
-              <p className="appActionText">Rejected{reviewerName ? ` by ${reviewerName}` : ""}{reviewedAt ? ` on ${formatDateTime(reviewedAt)}` : ""}. The live profile did not change.</p>
-              {rejectionReason && <div><h3 className="appSubheading">Reason</h3><p className="appNote">{rejectionReason}</p></div>}
+              <p className="appActionText">{tr("Rejected")}{reviewerName ? ` by ${reviewerName}` : ""}{reviewedAt ? ` on ${formatDateTime(reviewedAt)}` : ""}{tr(". The live profile did not change.")}</p>
+              {rejectionReason && <div><h3 className="appSubheading">{tr("Reason")}</h3><p className="appNote">{rejectionReason}</p></div>}
             </>
           ) : (
-            <p className="appActionText">This request was cancelled. Nothing to do.</p>
+            <p className="appActionText">{tr("This request was cancelled. Nothing to do.")}</p>
           )}
         </div>
       </Card>
-      <Card title="Request"><MetaList rows={details} /></Card>
-      <Card title="History"><Timeline items={timeline} /></Card>
+      <Card title={tr("Request")}><MetaList rows={details} /></Card>
+      <Card title={tr("History")}><Timeline items={timeline} /></Card>
     </>
   );
 
@@ -156,13 +157,13 @@ export function ChangeRequestPage({
       <DetailLayout main={children} side={side} />
       {dialog && (
         <ConfirmDialog
-          title={dialog === "approve" ? "Approve these changes?" : "Reject these changes?"}
-          message={dialog === "approve" ? approveText : "The live profile stays as it is. The reason is saved in the history."}
-          confirmLabel={dialog === "approve" ? "Approve and make live" : "Reject changes"}
+          title={dialog === "approve" ? tr("Approve these changes?") : tr("Reject these changes?")}
+          message={dialog === "approve" ? approveText : tr("The live profile stays as it is. The reason is saved in the history.")}
+          confirmLabel={dialog === "approve" ? tr("Approve and make live") : tr("Reject changes")}
           danger={dialog === "reject"}
           busy={busy}
           error={err}
-          reasonLabel={dialog === "reject" ? "Reason for rejection" : undefined}
+          reasonLabel={dialog === "reject" ? tr("Reason for rejection") : undefined}
           reasonRequired={dialog === "reject"}
           reason={reason}
           onReason={dialog === "reject" ? setReason : undefined}

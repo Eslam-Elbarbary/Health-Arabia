@@ -1,3 +1,4 @@
+import { tr } from "../i18n";
 import { useEffect, useMemo, useState } from "react";
 import type { ReviewQueueAccount, ReviewQueueMeta } from "../types";
 import { HEALTHCARE_TYPES } from "../types";
@@ -10,12 +11,12 @@ import { formatDate } from "../lib/format";
 type Status = "PENDING_REVIEW" | "APPROVED" | "REJECTED" | "SUSPENDED" | "DRAFT" | "ALL";
 const DEFAULT_STATUS: Status = "PENDING_REVIEW";
 const TABS: Array<{ id: Status; label: string }> = [
-  { id: "PENDING_REVIEW", label: "To review" },
-  { id: "APPROVED", label: "Approved" },
-  { id: "REJECTED", label: "Rejected" },
-  { id: "SUSPENDED", label: "Suspended" },
-  { id: "DRAFT", label: "Draft" },
-  { id: "ALL", label: "All" },
+  { id: "PENDING_REVIEW", label: tr("To review") },
+  { id: "APPROVED", label: tr("Approved") },
+  { id: "REJECTED", label: tr("Rejected") },
+  { id: "SUSPENDED", label: tr("Suspended") },
+  { id: "DRAFT", label: tr("Draft") },
+  { id: "ALL", label: tr("All") },
 ];
 const PAGE_SIZE = 20;
 
@@ -58,7 +59,7 @@ export function ReviewQueuePage({ scope = "hospitals" }: { scope?: "healthcare" 
     setError(null);
     getReviewAccounts({ ...filters, status, page, limit: PAGE_SIZE })
       .then((res) => { if (alive) { setAccounts(res.data); setMeta(res.meta); } })
-      .catch((err) => alive && setError(err.message || "Could not load registrations."))
+      .catch((err) => alive && setError(err.message || tr("Could not load registrations.")))
       .finally(() => alive && setLoading(false));
     return () => { alive = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -89,7 +90,7 @@ export function ReviewQueuePage({ scope = "hospitals" }: { scope?: "healthcare" 
   const columns = ([
     {
       key: "name",
-      header: healthcare ? "Professional" : "Hospital / clinic",
+      header: healthcare ? tr("Professional") : tr("Hospital / clinic"),
       width: "28%",
       render: (a) => (
         <div className="appsCell">
@@ -103,24 +104,25 @@ export function ReviewQueuePage({ scope = "hospitals" }: { scope?: "healthcare" 
       ),
     },
     healthcare
-      ? { key: "type", header: "Healthcare type", render: (a) => <span className="appsCellText">{a.summary.healthcareType ?? "Not set"}</span> }
+      ? { key: "type", header: tr("Healthcare type"), render: (a) => <span className="appsCellText">{a.summary.healthcareType ?? tr("Not set")}</span> }
       : null,
     {
       key: "contact",
-      header: "Contact",
+      header: tr("Contact"),
       render: (a) => (
         <div className="appsCell">
-          <span className="appsCellText">{a.email || "—"}</span>
+          <span className="appsCellText cellTrunc" title={a.email || undefined}>{a.email || "—"}</span>
           {a.mobileE164 && <span className="uiCellSecondary">{a.mobileE164}</span>}
         </div>
       ),
     },
-    { key: "location", header: "Location", render: (a) => <span className="appsCellText">{a.location || "—"}</span> },
-    { key: "submitted", header: "Submitted", width: 130, render: (a) => <span className="appsCellDate">{formatDate(a.submittedForReviewAt || a.createdAt)}</span> },
-    healthcare
-      ? { key: "dataflow", header: "DataFlow", width: 140, render: (a) => (a.summary.dataflowStatus ? <StatusPill value={a.summary.dataflowStatus} kind="dataflow" /> : <span className="uiMuted">—</span>) }
+    { key: "location", header: tr("Location"), render: (a) => <span className="appsCellText">{a.location || "—"}</span> },
+    { key: "submitted", header: tr("Submitted"), width: 130, render: (a) => <span className="appsCellDate">{formatDate(a.submittedForReviewAt || a.createdAt)}</span> },
+    // DataFlow helps while reviewing; the All view keeps the account status instead
+    healthcare && status !== "ALL"
+      ? { key: "dataflow", header: tr("DataFlow"), width: 140, render: (a) => (a.summary.dataflowStatus ? <StatusPill value={a.summary.dataflowStatus} kind="dataflow" /> : <span className="uiMuted">—</span>) }
       : null,
-    { key: "status", header: "Status", width: 170, render: (a) => <StatusPill value={a.status} kind="account" /> },
+    { key: "status", header: tr("Status"), width: 150, render: (a) => <StatusPill value={a.status} kind="account" /> },
   ] as Array<DataColumn<ReviewQueueAccount> | null>).filter(Boolean) as DataColumn<ReviewQueueAccount>[];
 
   const hasFilters = !!search || (healthcare && healthcareType !== "all");
@@ -128,16 +130,18 @@ export function ReviewQueuePage({ scope = "hospitals" }: { scope?: "healthcare" 
   return (
     <div className="appsPage">
       <PageHeader
-        title={healthcare ? "Healthcare registrations" : "Hospital registrations"}
+        title={healthcare ? (status === "ALL" ? tr("All healthcare professionals") : tr("Healthcare registrations")) : tr("Facility registrations")}
         subtitle={healthcare
-          ? "Review submitted professional profiles and their private documents, then approve or reject each registration."
-          : "Review submitted hospital and clinic registrations, then approve or reject each one."}
+          ? status === "ALL"
+            ? tr("Every registered professional and the status of their account. Approved professionals also appear in the Talent pool.")
+            : tr("Review submitted professional profiles and their private documents, then approve or reject each registration.")
+          : tr("Review submitted hospital and clinic registrations, then approve or reject each one.")}
       />
 
       <Card flush className="p4aCard">
         <div className="appsToolbar">
           <Tabs
-            ariaLabel="Registration status"
+            ariaLabel={tr("Registration status")}
             active={status}
             onChange={(id) => go({ status: id as Status, page: 1 })}
             items={TABS.map((t) => ({ id: t.id, label: t.label, count: counts[t.id] ?? null }))}
@@ -145,13 +149,13 @@ export function ReviewQueuePage({ scope = "hospitals" }: { scope?: "healthcare" 
           <div className="appsFilterRow">
             <ListSearch
               value={search}
-              label="Search registrations"
-              placeholder={healthcare ? "Search name, email or phone" : "Search hospital, officer, email or phone"}
+              label={tr("Search registrations")}
+              placeholder={healthcare ? tr("Search name, email or phone") : tr("Search hospital, officer, email or phone")}
               onSearch={(v) => go({ search: v, page: 1 })}
             />
             {healthcare && (
-              <select className="p4aSelect" aria-label="Healthcare type" value={healthcareType} onChange={(e) => go({ healthcareType: e.target.value, page: 1 })}>
-                <option value="all">All healthcare types</option>
+              <select className="p4aSelect" aria-label={tr("Healthcare type")} value={healthcareType} onChange={(e) => go({ healthcareType: e.target.value, page: 1 })}>
+                <option value="all">{tr("All healthcare types")}</option>
                 {HEALTHCARE_TYPES.map((t) => <option key={t.slug} value={t.slug}>{t.name}</option>)}
               </select>
             )}
@@ -162,7 +166,7 @@ export function ReviewQueuePage({ scope = "hospitals" }: { scope?: "healthcare" 
           <div className="appsStateBox"><ErrorState message={error} onRetry={() => setReloadKey((k) => k + 1)} /></div>
         ) : (
           <DataTable
-            caption={healthcare ? "Healthcare registrations" : "Hospital registrations"}
+            caption={healthcare ? tr("Healthcare registrations") : tr("Facility registrations")}
             columns={columns}
             rows={accounts}
             loading={loading}
@@ -172,10 +176,10 @@ export function ReviewQueuePage({ scope = "hospitals" }: { scope?: "healthcare" 
             empty={
               <div>
                 <EmptyState
-                  title={hasFilters ? "No matching registrations" : "Nothing here"}
-                  text={hasFilters ? "Try a different search or clear the filters." : status === "PENDING_REVIEW" ? "Nothing is waiting for review." : "No registrations with this status."}
+                  title={hasFilters ? tr("No matching registrations") : tr("Nothing here")}
+                  text={hasFilters ? tr("Try a different search or clear the filters.") : status === "PENDING_REVIEW" ? tr("Nothing is waiting for review.") : tr("No registrations with this status.")}
                 />
-                {hasFilters && <Button compact onClick={() => go({ search: "", healthcareType: "all", page: 1 })}>Clear filters</Button>}
+                {hasFilters && <Button compact onClick={() => go({ search: "", healthcareType: "all", page: 1 })}>{tr("Clear filters")}</Button>}
               </div>
             }
           />

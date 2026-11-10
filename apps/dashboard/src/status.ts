@@ -1,3 +1,4 @@
+import { t } from "./i18n";
 // One place that turns every status / enum code the dashboard shows into a human label and a colour tone.
 // Components should never render raw enum strings: use statusInfo(), statusLabel() or <StatusPill>.
 
@@ -93,14 +94,14 @@ const GENERIC: StatusMap = {
 export function humanize(code: string | null | undefined): string {
   if (!code) return "";
   const words = String(code).replace(/[_-]+/g, " ").replace(/([a-z])([A-Z])/g, "$1 $2").trim().toLowerCase();
-  return words.replace(/^\w/, (c) => c.toUpperCase());
+  return t(words.replace(/^\w/, (c) => c.toUpperCase()));
 }
 
 /** Label + tone for a status value. `kind` disambiguates shared codes; unknown codes are humanized with a neutral tone. */
 export function statusInfo(value: string | null | undefined, kind?: StatusKind): StatusInfo {
   if (!value) return s("—", "neutral");
   const hit = (kind && BY_KIND[kind][value]) || GENERIC[value];
-  return hit ?? s(humanize(value), "neutral");
+  return hit ? s(t(hit.label), hit.tone) : s(t(humanize(value)), "neutral");
 }
 
 /** Just the human label for a status value (see statusInfo). */

@@ -1,3 +1,4 @@
+import { dateLocale, getLang } from "../i18n";
 // Shared display helpers for the Admin dashboard: dates and human-readable status wording.
 import { statusLabel } from "../status";
 
@@ -12,13 +13,13 @@ const toDate = (value: string | number | Date | null | undefined): Date | null =
 /** "12 Oct 2026", or an em dash when the value is missing or not a valid date. */
 export function formatDate(value: string | number | Date | null | undefined, fallback = EMPTY): string {
   const d = toDate(value);
-  return d ? d.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }) : fallback;
+  return d ? d.toLocaleDateString(getLang() === "ar" ? dateLocale() : undefined, { day: "numeric", month: "short", year: "numeric" }) : fallback;
 }
 
 /** "12 Oct 2026, 14:05", or an em dash when the value is missing or not a valid date. */
 export function formatDateTime(value: string | number | Date | null | undefined, fallback = EMPTY): string {
   const d = toDate(value);
-  return d ? d.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : fallback;
+  return d ? d.toLocaleString(getLang() === "ar" ? dateLocale() : undefined, { dateStyle: "medium", timeStyle: "short" }) : fallback;
 }
 
 export const orDash = (value: string | number | null | undefined) => (value === null || value === undefined || value === "" ? EMPTY : String(value));

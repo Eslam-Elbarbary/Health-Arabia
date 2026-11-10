@@ -117,7 +117,7 @@ function matchRoute(currentPath: string): { path: string; params: Record<string,
   }
 
   // Platform areas
-  for (const area of ["/overview", "/countries", "/settings", "/directory", "/reference-data", "/home-banners", "/contact-submissions", "/audit"]) {
+  for (const area of ["/overview", "/hiring", "/countries", "/settings", "/directory", "/media", "/reference-data", "/home-banners", "/contact-submissions", "/audit"]) {
     if (currentPath === area || currentPath === area + "/") {
       return { path: area, params: {} };
     }

@@ -25,6 +25,7 @@ import { adminFacilityChangesRouter } from "./routes/admin-facility-changes";
 import { adminDoctorChangesRouter } from "./routes/admin-doctor-changes";
 import { adminJobsRouter } from "./routes/admin-jobs";
 import { adminHireRequestsRouter } from "./routes/admin-hire-requests";
+import { adminHiringRouter } from "./routes/admin-hiring";
 import { adminApplicationsRouter } from "./routes/admin-applications";
 import { adminJobCandidatesRouter, adminCandidatesRouter } from "./routes/admin-candidates";
 import { adminPlatformRouter } from "./routes/admin-platform";
@@ -78,6 +79,7 @@ export function createApp() {
   api.use("/admin/candidates", adminCandidatesRouter);
   api.use("/admin/jobs", adminJobsRouter);
   api.use("/admin/hire-requests", adminHireRequestsRouter);
+  api.use("/admin/hiring", adminHiringRouter);
   api.use("/admin/applications", adminApplicationsRouter);
   api.use("/admin/content/countries", adminCountryGalleryRouter);
   api.use("/admin/content/hero-slides", adminHeroSlidesRouter);

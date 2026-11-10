@@ -1,3 +1,4 @@
+import { tr } from "../i18n";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "../router";
 import {
@@ -20,24 +21,24 @@ import { Notice } from "../components/JobCandidatesTab";
 
 const EMPTY_META: HcMeta = { page: 1, limit: 20, total: 0, totalPages: 1, sort: "registered:desc" };
 const SORT_OPTIONS: { value: string; label: string }[] = [
-  { value: "registered:desc", label: "Newest registrations" },
-  { value: "registered:asc", label: "Oldest registrations" },
-  { value: "name:asc", label: "Name A to Z" },
-  { value: "name:desc", label: "Name Z to A" },
-  { value: "experience:desc", label: "Most experience" },
-  { value: "experience:asc", label: "Least experience" },
-  { value: "type:asc", label: "Healthcare type" },
-  { value: "updated:desc", label: "Recently updated" },
+  { value: "registered:desc", label: tr("Newest registrations") },
+  { value: "registered:asc", label: tr("Oldest registrations") },
+  { value: "name:asc", label: tr("Name A to Z") },
+  { value: "name:desc", label: tr("Name Z to A") },
+  { value: "experience:desc", label: tr("Most experience") },
+  { value: "experience:asc", label: tr("Least experience") },
+  { value: "type:asc", label: tr("Healthcare type") },
+  { value: "updated:desc", label: tr("Recently updated") },
 ];
-const AVAILABILITY = [{ value: "true", label: "Available" }, { value: "false", label: "Not available" }];
+const AVAILABILITY = [{ value: "true", label: tr("Available") }, { value: "false", label: tr("Not available") }];
 
 type Dialog =
   | { kind: "newList" } | { kind: "renameList"; list: HcList } | { kind: "deleteList"; list: HcList }
   | { kind: "saveSearch" } | { kind: "renameSearch"; search: HcSavedSearch } | { kind: "deleteSearch"; search: HcSavedSearch }
   | { kind: "add" } | { kind: "remove" } | { kind: "recommend" } | { kind: "more" };
 
-const years = (n: number | null) => (n == null ? "—" : `${n} ${n === 1 ? "year" : "years"}`);
-const people = (n: number) => `${n} ${n === 1 ? "professional" : "professionals"}`;
+const years = (n: number | null) => (n == null ? "—" : n === 1 ? tr("1 year") : tr("{n} years", { n }));
+const people = (n: number) => n === 1 ? tr("1 professional") : tr("{n} professionals", { n });
 
 export function HealthcareDatabasePage() {
   const { search, navigate } = useRouter();
@@ -81,10 +82,10 @@ export function HealthcareDatabasePage() {
   const refreshLists = useCallback(() => getHcLists().then(setLists).catch(() => setLists((l) => l ?? [])), []);
   const refreshSaved = useCallback(() => getHcSavedSearches().then(setSaved).catch(() => {}), []);
   useEffect(() => {
-    getHcOptions().then(setOptions).catch((e) => setError(e.message || "Could not load the filter options."));
+    getHcOptions().then(setOptions).catch((e) => setError(e.message || tr("Could not load the filter options.")));
     refreshLists();
     refreshSaved();
-    searchHealthcare(new URLSearchParams({ limit: "1" })).then((r) => setAllCount(r.meta.total)).catch(() => {});
+    searchHealthcare(new URLSearchParams({ limit: "1", pool: "1" })).then((r) => setAllCount(r.meta.total)).catch(() => {});
   }, [refreshLists, refreshSaved]);
 
   // Search box: debounced into the URL
@@ -103,14 +104,15 @@ export function HealthcareDatabasePage() {
     let cancelled = false;
     setLoading(true);
     setError(null);
-    const base = new URLSearchParams({ sort, page: String(page), limit: "20" });
+    // Talent pool = approved professionals only (pool=1 makes the API enforce it)
+    const base = new URLSearchParams({ sort, page: String(page), limit: "20", pool: "1" });
     if (listId) base.set("listId", listId);
     const runId = runRef.current;
     runRef.current = null;
     const req = runId ? runHcSavedSearch(runId, base) : searchHealthcare(filtersToParams(filters, base));
     req
       .then((res) => { if (!cancelled) { setRows(res.data); setMeta(res.meta); if (runId) refreshSaved(); } })
-      .catch((e) => !cancelled && setError(e.message || "Could not search the talent pool."))
+      .catch((e) => !cancelled && setError(e.message || tr("Could not search the talent pool.")))
       .finally(() => !cancelled && setLoading(false));
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -123,7 +125,7 @@ export function HealthcareDatabasePage() {
   const activeList = lists?.find((l) => l.id === listId) ?? null;
   const activeSaved = saved.find((s) => s.id === savedId) ?? null;
   const dirty = !!activeSaved && (!sameFilters(filters, filtersFromJson(activeSaved.filters)) || normalizeSort(activeSaved.sort) !== sort);
-  const chips = activeChips(filters, options).map((c) => (c.key === "status" && c.value ? { ...c, label: `Registration: ${statusLabel(c.value, "account")}` } : c));
+  const chips = activeChips(filters, options).map((c) => (c.key === "status" && c.value ? { ...c, label: tr("Registration: {status}", { status: statusLabel(c.value, "account") }) } : c));
   const anyFilter = hasAnyFilter(filters);
   const moreCount = drawerCount(filters);
 
@@ -132,7 +134,6 @@ export function HealthcareDatabasePage() {
     if (!filters.healthcareType.length) return all;
     return all.filter((o) => filters.specialty.includes(o.value) || (o.healthcareTypes ?? []).some((t) => filters.healthcareType.includes(t)));
   }, [options, filters.healthcareType, filters.specialty]);
-  const statusOptions = (options?.registrationStatuses ?? []).map((o) => ({ value: o.value, label: statusLabel(o.value, "account") }));
 
   const setArr = (key: keyof HcFilterState) => (v: string[]) => go({ ...filters, [key]: v });
   const clearAll = () => { lastQ.current = ""; setQ(""); go(EMPTY_FILTERS, { saved: null }); };
@@ -152,32 +153,32 @@ export function HealthcareDatabasePage() {
 
   const columns: DataColumn<HcRow>[] = [
     {
-      key: "who", header: "Professional",
+      key: "who", header: tr("Professional"),
       render: (r) => (
         <div className="appsCell">
           <span className="uiCellPrimary">{r.name}</span>
-          <span className="uiCellSecondary">{r.jobTitle || "No job title"}</span>
+          <span className="uiCellSecondary">{r.jobTitle || tr("No job title")}</span>
         </div>
       ),
     },
     {
-      key: "type", header: "Type · specialty", width: "20%",
+      key: "type", header: tr("Type · specialty"), width: "20%",
       render: (r) => (
         <div className="appsCell">
-          <span className="appsCellText">{r.healthcareType?.name ?? "Type not set"}</span>
-          <span className="uiCellSecondary">{r.specialty ?? "No specialty"}</span>
+          <span className="appsCellText">{r.healthcareType?.name ?? tr("Type not set")}</span>
+          <span className="uiCellSecondary">{r.specialty ?? tr("No specialty")}</span>
         </div>
       ),
     },
-    { key: "exp", header: "Experience", width: 100, render: (r) => <span className="appsCellText talentNowrap">{years(r.yearsOfExperience)}</span> },
-    { key: "res", header: "Residence", width: "12%", render: (r) => <span className="appsCellText">{r.residence ?? "—"}</span> },
+    { key: "exp", header: tr("Experience"), width: 100, render: (r) => <span className="appsCellText talentNowrap">{years(r.yearsOfExperience)}</span> },
+    { key: "res", header: tr("Residence"), width: "12%", render: (r) => <span className="appsCellText">{r.residence ?? "—"}</span> },
     {
-      key: "avail", header: "Availability", width: 116,
-      render: (r) => <StatusPill label={r.isAvailable ? "Available" : "Not available"} tone={r.isAvailable ? "success" : "neutral"} />,
+      key: "avail", header: tr("Availability"), width: 116,
+      render: (r) => <StatusPill label={r.isAvailable ? tr("Available") : tr("Not available")} tone={r.isAvailable ? "success" : "neutral"} />,
     },
-    { key: "reg", header: "Registration", width: 132, render: (r) => <StatusPill value={r.registrationStatus} kind="account" /> },
+    { key: "reg", header: tr("Registration"), width: 132, render: (r) => <StatusPill value={r.registrationStatus} kind="account" /> },
     {
-      key: "lists", header: "Lists", width: 128,
+      key: "lists", header: tr("Lists"), width: 128,
       render: (r) =>
         r.lists.length === 0 ? <span className="uiCellSecondary">—</span> : (
           <div className="talentTags">
@@ -189,22 +190,22 @@ export function HealthcareDatabasePage() {
   ];
 
   const listsPanel = (
-    <nav className="talentLists" aria-label="Lists">
+    <nav className="talentLists" aria-label={tr("Lists")}>
       <div className="talentListsHead">
-        <h2 className="talentListsTitle">Lists</h2>
-        <button type="button" className="talentNewList" onClick={() => setDialog({ kind: "newList" })}>+ New list</button>
+        <h2 className="talentListsTitle">{tr("Lists")}</h2>
+        <button type="button" className="talentNewList" onClick={() => setDialog({ kind: "newList" })}>{tr("+ New list")}</button>
       </div>
       <ul className="talentListItems">
         <li>
           <button type="button" className={`talentListBtn ${!listId ? "talentListBtnOn" : ""}`} aria-current={!listId ? "page" : undefined} onClick={() => openList(null)}>
-            <span className="talentListName">All professionals</span>
+            <span className="talentListName">{tr("Whole pool")}</span>
             <span className="talentListCount">{allCount ?? ""}</span>
           </button>
         </li>
         {lists === null ? (
-          <li className="talentListsEmpty uiMuted">Loading lists...</li>
+          <li className="talentListsEmpty uiMuted">{tr("Loading lists...")}</li>
         ) : lists.length === 0 ? (
-          <li className="talentListsEmpty">No lists yet. Create one, or select professionals and choose "Add to list".</li>
+          <li className="talentListsEmpty">{tr("No lists yet. Create one, or select professionals and choose \"Add to list\".")}</li>
         ) : (
           lists.map((l) => (
             <li key={l.id} className={`talentListRow ${l.id === listId ? "talentListRowOn" : ""}`}>
@@ -216,8 +217,8 @@ export function HealthcareDatabasePage() {
                 label={`Actions for ${l.name}`}
                 className="talentListMore"
                 items={[
-                  { label: "Rename", onClick: () => setDialog({ kind: "renameList", list: l }) },
-                  { label: "Delete list", danger: true, onClick: () => setDialog({ kind: "deleteList", list: l }) },
+                  { label: tr("Rename"), onClick: () => setDialog({ kind: "renameList", list: l }) },
+                  { label: tr("Delete list"), danger: true, onClick: () => setDialog({ kind: "deleteList", list: l }) },
                 ]}
               >
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.8" /><circle cx="12" cy="12" r="1.8" /><circle cx="19" cy="12" r="1.8" /></svg>
@@ -232,34 +233,34 @@ export function HealthcareDatabasePage() {
   // Under 1024px the panel becomes this picker above the results
   const listPicker = (
     <div className="talentListPicker">
-      <label className="uiVisuallyHidden" htmlFor="talent-list-picker">List</label>
+      <label className="uiVisuallyHidden" htmlFor="talent-list-picker">{tr("List")}</label>
       <select id="talent-list-picker" className="jobSelect" value={listId ?? ""} onChange={(e) => openList(e.target.value || null)}>
-        <option value="">All professionals{allCount != null ? ` (${allCount})` : ""}</option>
+        <option value="">{tr("Whole pool")}{allCount != null ? ` (${allCount})` : ""}</option>
         {(lists ?? []).map((l) => <option key={l.id} value={l.id}>{l.name} ({l.memberCount})</option>)}
       </select>
-      <button type="button" className="secondaryButton" onClick={() => setDialog({ kind: "newList" })}>New list</button>
+      <button type="button" className="secondaryButton" onClick={() => setDialog({ kind: "newList" })}>{tr("New list")}</button>
       {activeList && (
         <MenuButton
           label={`Actions for ${activeList.name}`}
           className="secondaryButton"
           items={[
-            { label: "Rename", onClick: () => setDialog({ kind: "renameList", list: activeList }) },
-            { label: "Delete list", danger: true, onClick: () => setDialog({ kind: "deleteList", list: activeList }) },
+            { label: tr("Rename"), onClick: () => setDialog({ kind: "renameList", list: activeList }) },
+            { label: tr("Delete list"), danger: true, onClick: () => setDialog({ kind: "deleteList", list: activeList }) },
           ]}
         >
-          List actions
+          {tr("List actions")}
         </MenuButton>
       )}
     </div>
   );
 
-  const resultsTitle = listId ? activeList?.name ?? (lists ? "List not found" : "List") : "All professionals";
+  const resultsTitle = listId ? activeList?.name ?? (lists ? tr("List not found") : tr("List")) : tr("Whole pool");
 
   return (
     <div className="appsPage talentPage">
       <PageHeader
-        title="Talent pool"
-        subtitle="Find professionals, keep them in lists and send them to live jobs."
+        title={tr("Talent pool")}
+        subtitle={tr("Approved professionals ready to work. Find them, keep them in lists and send them to live jobs.")}
         actions={
           <div className="talentHeaderActions">
             <SavedSearchMenu
@@ -273,15 +274,15 @@ export function HealthcareDatabasePage() {
               <Button
                 variant="primary"
                 onClick={async () => {
-                  try { await updateHcSavedSearch(activeSaved.id, { filters: filtersToJson(filters), sort }); await refreshSaved(); say(`Saved changes to "${activeSaved.name}".`); }
-                  catch (e: any) { say(e.message || "Could not update the saved search.", "danger"); }
+                  try { await updateHcSavedSearch(activeSaved.id, { filters: filtersToJson(filters), sort }); await refreshSaved(); say(tr("Saved changes to “{name}”.", { name: activeSaved.name })); }
+                  catch (e: any) { say(e.message || tr("Could not update the saved search."), "danger"); }
                 }}
               >
-                Save changes
+                {tr("Save changes")}
               </Button>
             ) : (
-              <Button variant="primary" onClick={() => setDialog({ kind: "saveSearch" })} disabled={!anyFilter && sort === "registered:desc"} title={!anyFilter ? "Choose a filter first" : undefined}>
-                Save this search
+              <Button variant="primary" onClick={() => setDialog({ kind: "saveSearch" })} disabled={!anyFilter && sort === "registered:desc"} title={!anyFilter ? tr("Choose a filter first") : undefined}>
+                {tr("Save this search")}
               </Button>
             )}
           </div>
@@ -299,43 +300,42 @@ export function HealthcareDatabasePage() {
               <div className="talentResultsHead">
                 <div className="talentResultsTitle">
                   <h2 className="uiCardTitle">{resultsTitle}</h2>
-                  <span className="talentResultsCount" role="status">{loading ? "Searching..." : people(meta.total)}</span>
+                  <span className="talentResultsCount" role="status">{loading ? tr("Searching...") : people(meta.total)}</span>
                 </div>
                 {activeList?.description && <p className="uiCardSubtitle">{activeList.description}</p>}
-                {activeSaved && <p className="uiCardSubtitle">Saved search: <strong>{activeSaved.name}</strong>{dirty ? " (changed)" : ""}</p>}
+                {activeSaved && <p className="uiCardSubtitle">{tr("Saved search:")} <strong>{activeSaved.name}</strong>{dirty ? tr(" (changed)") : ""}</p>}
               </div>
               <div className="talentFilterRow">
                 <form className="appsSearch talentSearch" role="search" onSubmit={(e) => { e.preventDefault(); lastQ.current = q; go({ ...filters, q }); }}>
                   <svg className="appsSearchIcon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" /></svg>
-                  <input type="search" className="appsSearchInput" placeholder="Name, job title, email or phone" aria-label="Search professionals" maxLength={100} value={q} onChange={(e) => setQ(e.target.value)} />
+                  <input type="search" className="appsSearchInput" placeholder={tr("Name, job title, email or phone")} aria-label={tr("Search professionals")} maxLength={100} value={q} onChange={(e) => setQ(e.target.value)} />
                 </form>
                 <div className="talentSortWrap">
-                  <label className="uiVisuallyHidden" htmlFor="talent-sort">Sort by</label>
+                  <label className="uiVisuallyHidden" htmlFor="talent-sort">{tr("Sort by")}</label>
                   <select id="talent-sort" className="jobSelect talentSort" value={sort} onChange={(e) => go(filters, { sort: e.target.value })}>
                     {SORT_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
                   </select>
                 </div>
               </div>
-              <div className="talentChipRow" aria-label="Filters" role="group">
-                <ChipSelect label="Healthcare type" options={options?.healthcareTypes ?? []} value={filters.healthcareType} onChange={setArr("healthcareType")} />
-                <ChipSelect label="Specialty" options={specialtyOptions} value={filters.specialty} onChange={setArr("specialty")} searchable />
-                <ChipSelect label="Destination" options={options?.destinations ?? []} value={filters.destination} onChange={setArr("destination")} />
-                <ChipSelect label="Availability" options={AVAILABILITY} value={filters.available ? [filters.available] : []} onChange={(v) => go({ ...filters, available: (v[0] ?? "") as HcFilterState["available"] })} single />
-                <ChipSelect label="Registration" options={statusOptions} value={filters.status} onChange={setArr("status")} />
+              <div className="talentChipRow" aria-label={tr("Filters")} role="group">
+                <ChipSelect label={tr("Healthcare type")} options={options?.healthcareTypes ?? []} value={filters.healthcareType} onChange={setArr("healthcareType")} />
+                <ChipSelect label={tr("Specialty")} options={specialtyOptions} value={filters.specialty} onChange={setArr("specialty")} searchable />
+                <ChipSelect label={tr("Destination")} options={options?.destinations ?? []} value={filters.destination} onChange={setArr("destination")} />
+                <ChipSelect label={tr("Availability")} options={AVAILABILITY} value={filters.available ? [filters.available] : []} onChange={(v) => go({ ...filters, available: (v[0] ?? "") as HcFilterState["available"] })} single />
                 <button type="button" className={`talentChipBtn talentMoreBtn ${moreCount ? "talentChipBtnOn" : ""}`} onClick={() => setDialog({ kind: "more" })} aria-haspopup="dialog">
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M4 6h16M7 12h10M10 18h4" /></svg>
-                  More filters{moreCount ? <span className="talentChipValue">{moreCount}</span> : null}
+                  {tr("More filters")}{moreCount ? <span className="talentChipValue">{moreCount}</span> : null}
                 </button>
               </div>
               {chips.length > 0 && (
-                <ul className="talentActiveChips" aria-label="Active filters">
+                <ul className="talentActiveChips" aria-label={tr("Active filters")}>
                   {chips.map((c, i) => (
                     <li key={`${c.key}-${c.value ?? i}`} className="appsFilterChip">
                       <span className="talentChipText">{c.label}</span>
                       <button type="button" aria-label={`Remove filter ${c.label}`} onClick={() => dropChip(c)}>×</button>
                     </li>
                   ))}
-                  <li><button type="button" className="talentClearAll" onClick={clearAll}>Clear all</button></li>
+                  <li><button type="button" className="talentClearAll" onClick={clearAll}>{tr("Clear all")}</button></li>
                 </ul>
               )}
             </div>
@@ -344,7 +344,7 @@ export function HealthcareDatabasePage() {
               <div className="appsStateBox"><ErrorState message={error} onRetry={reload} /></div>
             ) : (
               <DataTable
-                caption="Professionals"
+                caption={tr("Professionals")}
                 columns={columns}
                 rows={rows}
                 loading={loading}
@@ -358,26 +358,26 @@ export function HealthcareDatabasePage() {
                 empty={
                   <div>
                     {listId && !anyFilter ? (
-                      <EmptyState title={activeList ? "This list is empty" : "List not found"} text={activeList ? "Open All professionals, select people and choose \"Add to list\"." : "It may have been deleted."} />
+                      <EmptyState title={activeList ? tr("This list is empty") : tr("List not found")} text={activeList ? tr("Open Whole pool, select people and choose \"Add to list\".") : tr("It may have been deleted.")} />
                     ) : (
-                      <EmptyState title="No professionals match" text="Try removing a filter or widening the experience range." />
+                      <EmptyState title={tr("No professionals match")} text={tr("Try removing a filter or widening the experience range.")} />
                     )}
-                    {anyFilter && <Button compact onClick={clearAll}>Clear all filters</Button>}
-                    {listId && !anyFilter && <Button compact onClick={() => openList(null)}>Show all professionals</Button>}
+                    {anyFilter && <Button compact onClick={clearAll}>{tr("Clear all filters")}</Button>}
+                    {listId && !anyFilter && <Button compact onClick={() => openList(null)}>{tr("Show all professionals")}</Button>}
                   </div>
                 }
               />
             )}
             <Pagination page={meta.page} totalPages={meta.totalPages} total={meta.total} onPage={(p) => go(filters, { page: p })} />
           </Card>
-          <p className="talentHint">Only approved professionals can be selected.</p>
+          <p className="talentHint">{tr("Only approved professionals can be selected.")}</p>
         </div>
       </div>
 
-      <ActionBar count={selected.length} label={`${people(selected.length)} selected`} onClear={() => setSelected([])}>
-        {activeList && <button type="button" className="appsBarSecondary" onClick={() => setDialog({ kind: "remove" })}>Remove from list</button>}
-        <button type="button" className="appsBarSecondary" onClick={() => setDialog({ kind: "add" })}>Add to list</button>
-        <button type="button" className="appsBarPrimary" onClick={() => setDialog({ kind: "recommend" })}>Recommend to a job</button>
+      <ActionBar count={selected.length} label={tr("{people} selected", { people: people(selected.length) })} onClear={() => setSelected([])}>
+        {activeList && <button type="button" className="appsBarSecondary" onClick={() => setDialog({ kind: "remove" })}>{tr("Remove from list")}</button>}
+        <button type="button" className="appsBarSecondary" onClick={() => setDialog({ kind: "add" })}>{tr("Add to list")}</button>
+        <button type="button" className="appsBarPrimary" onClick={() => setDialog({ kind: "recommend" })}>{tr("Recommend to a job")}</button>
       </ActionBar>
 
       {dialog?.kind === "more" && (
@@ -390,59 +390,59 @@ export function HealthcareDatabasePage() {
       )}
       {dialog?.kind === "newList" && (
         <NameDialog
-          title="New list" submitLabel="Create list" description={{ initial: "" }}
+          title={tr("New list")} submitLabel="Create list" description={{ initial: "" }}
           onClose={() => setDialog(null)}
           onSubmit={async (name, description) => {
             const l = await createHcList({ name, description: description || undefined });
             await refreshLists();
-            say(`Created "${l.name}".`);
+            say(tr("Created “{name}”.", { name: l.name }));
             openList(l.id);
           }}
         />
       )}
       {dialog?.kind === "renameList" && (
         <NameDialog
-          title="Rename list" submitLabel="Save" initial={dialog.list.name} description={{ initial: dialog.list.description ?? "" }}
+          title={tr("Rename list")} submitLabel="Save" initial={dialog.list.name} description={{ initial: dialog.list.description ?? "" }}
           onClose={() => setDialog(null)}
           onSubmit={async (name, description) => { await updateHcList(dialog.list.id, { name, description: description ?? "" }); await refreshLists(); reload(); }}
         />
       )}
       {dialog?.kind === "deleteList" && (
         <ConfirmAction
-          title={`Delete "${dialog.list.name}"?`} confirmLabel="Delete list" danger
-          message={<>The list is removed ({people(dialog.list.memberCount)}). Professionals are not deleted.</>}
+          title={tr("Delete “{name}”?", { name: dialog.list.name })} confirmLabel={tr("Delete list")} danger
+          message={<>{tr("The list is removed (")}{people(dialog.list.memberCount)}{tr("). Professionals are not deleted.")}</>}
           onClose={() => setDialog(null)}
           onConfirm={async () => {
             await deleteHcList(dialog.list.id);
             await refreshLists();
-            say(`Deleted "${dialog.list.name}". Professionals are not deleted.`);
+            say(tr("Deleted “{name}”. Professionals are not deleted.", { name: dialog.list.name }));
             if (dialog.list.id === listId) openList(null); else reload();
           }}
         />
       )}
       {dialog?.kind === "saveSearch" && (
         <NameDialog
-          title="Save this search" submitLabel="Save search"
+          title={tr("Save this search")} submitLabel="Save search"
           onClose={() => setDialog(null)}
           onSubmit={async (name) => {
             const s = await createHcSavedSearch({ name, filters: filtersToJson(filters), sort });
             await refreshSaved();
             go(filters, { saved: s.id });
-            say(`Saved search "${s.name}".`);
+            say(tr("Saved search “{name}”.", { name: s.name }));
           }}
         />
       )}
       {dialog?.kind === "renameSearch" && (
         <NameDialog
-          title="Rename saved search" submitLabel="Save" initial={dialog.search.name}
+          title={tr("Rename saved search")} submitLabel="Save" initial={dialog.search.name}
           onClose={() => setDialog(null)}
           onSubmit={async (name) => { await updateHcSavedSearch(dialog.search.id, { name }); await refreshSaved(); }}
         />
       )}
       {dialog?.kind === "deleteSearch" && (
         <ConfirmAction
-          title="Delete saved search?" confirmLabel="Delete search" danger
-          message={<>"{dialog.search.name}" will be deleted. The professionals it finds are not affected.</>}
+          title={tr("Delete saved search?")} confirmLabel={tr("Delete search")} danger
+          message={<>"{dialog.search.name}{tr("\" will be deleted. The professionals it finds are not affected.")}</>}
           onClose={() => setDialog(null)}
           onConfirm={async () => { await deleteHcSavedSearch(dialog.search.id); await refreshSaved(); if (dialog.search.id === savedId) go(filters, { saved: null }); }}
         />
@@ -457,14 +457,14 @@ export function HealthcareDatabasePage() {
       )}
       {dialog?.kind === "remove" && activeList && (
         <ConfirmAction
-          title={`Remove ${people(selected.length)} from "${activeList.name}"?`} confirmLabel="Remove from list" danger
-          message="They stay in the talent pool and in any other list. Only this list changes."
+          title={tr("Remove {people} from “{name}”?", { people: people(selected.length), name: activeList.name })} confirmLabel={tr("Remove from list")} danger
+          message={tr("They stay in the talent pool and in any other list. Only this list changes.")}
           onClose={() => setDialog(null)}
           onConfirm={async () => {
             const ids = [...selected];
             await Promise.all(ids.map((id) => removeFromHcList(activeList.id, id)));
             setSelected([]);
-            say(`Removed ${people(ids.length)} from "${activeList.name}".`);
+            say(tr("Removed {people} from “{name}”.", { people: people(ids.length), name: activeList.name }));
             refreshLists();
             reload();
           }}
@@ -474,7 +474,7 @@ export function HealthcareDatabasePage() {
         <RecommendToJobDialog
           doctorIds={selected}
           onClose={() => setDialog(null)}
-          onDone={(text) => { setSelected([]); say(`Recommended to ${text}`); }}
+          onDone={(text) => { setSelected([]); say(tr("Recommended to {what}", { what: text })); }}
         />
       )}
     </div>

@@ -1,3 +1,4 @@
+import { tr } from "../i18n";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import type { JobHistoryEntry, JobSubmissionDetail } from "../types";
 import { approveJobSubmission, closeJob, getJobSubmissionDetail, rejectJobSubmission, requestJobChanges } from "../api";
@@ -32,7 +33,7 @@ function TextLink({ to, children }: { to: string; children: ReactNode }) {
 
 function Fields({ rows }: { rows: Array<[string, ReactNode]> }) {
   const shown = rows.filter(([, v]) => v !== null && v !== undefined && v !== "");
-  if (!shown.length) return <p className="uiMuted">Nothing recorded.</p>;
+  if (!shown.length) return <p className="uiMuted">{tr("Nothing recorded.")}</p>;
   return (
     <dl className="appFields">
       {shown.map(([k, v]) => (
@@ -70,14 +71,14 @@ function buildTimeline(job: JobSubmissionDetail): TimelineItem[] {
       title: h ? h.title(e) : humanize(e.action),
       tone: h?.tone ?? "neutral",
       time: formatDateTime(e.at),
-      meta: [e.actorName ? `by ${e.actorName}` : null, e.note ? `“${e.note}”` : null].filter(Boolean).join(" · ") || undefined,
+      meta: [e.actorName ? tr("by {name}", { name: e.actorName }) : null, e.note ? `“${e.note}”` : null].filter(Boolean).join(" · ") || undefined,
     };
   });
   if (job.moreCandidatesRequestedAt) {
-    items.push({ id: "more", at: new Date(job.moreCandidatesRequestedAt).getTime(), title: "Hospital asked for more candidates", tone: "warning", time: formatDateTime(job.moreCandidatesRequestedAt) });
+    items.push({ id: "more", at: new Date(job.moreCandidatesRequestedAt).getTime(), title: tr("Hospital asked for more candidates"), tone: "warning", time: formatDateTime(job.moreCandidatesRequestedAt) });
   }
   if (job.submittedAt) {
-    items.push({ id: "submitted", at: new Date(job.submittedAt).getTime() - 1, title: "Submitted by the hospital", tone: "neutral", time: formatDateTime(job.submittedAt) });
+    items.push({ id: "submitted", at: new Date(job.submittedAt).getTime() - 1, title: tr("Submitted by the hospital"), tone: "neutral", time: formatDateTime(job.submittedAt) });
   }
   return items.sort((a, b) => b.at - a.at);
 }
@@ -104,7 +105,7 @@ export function JobDetailPage({ jobId, onActionComplete }: JobDetailPageProps) {
     try {
       setJob(await getJobSubmissionDetail(jobId));
     } catch (e: any) {
-      setLoadError(e.message || "Could not load this job.");
+      setLoadError(e.message || tr("Could not load this job."));
     }
   }, [jobId]);
   useEffect(() => { setJob(null); setDone(null); void load(); }, [load]);
@@ -113,12 +114,12 @@ export function JobDetailPage({ jobId, onActionComplete }: JobDetailPageProps) {
   if (loadError && !job) {
     return (
       <div className="appsPage">
-        <PageHeader title="Job" back={{ label: "Jobs", to: back }} />
+        <PageHeader title={tr("Job")} back={{ label: tr("Jobs"), to: back }} />
         <ErrorState message={loadError} onRetry={load} />
       </div>
     );
   }
-  if (!job) return <div className="appsPage"><LoadingState text="Loading job..." /></div>;
+  if (!job) return <div className="appsPage"><LoadingState text={tr("Loading job...")} /></div>;
 
   const status = job.status;
   const isLive = status === "PUBLISHED";
@@ -138,7 +139,7 @@ export function JobDetailPage({ jobId, onActionComplete }: JobDetailPageProps) {
     setActionError(null);
     try {
       let message = "";
-      if (decision === "approve") { await approveJobSubmission(job.id); message = `“${job.title}” is live. Doctors can now see and apply to it.`; }
+      if (decision === "approve") { await approveJobSubmission(job.id); message = tr("“{title}” is live. Doctors can now see and apply to it.", { title: job.title }); }
       if (decision === "changes") { await requestJobChanges(job.id, text); message = "Changes requested. The hospital has been told what to fix."; }
       if (decision === "reject") { await rejectJobSubmission(job.id, text); message = "Job rejected. The hospital has been told why."; }
       if (decision === "close") { await closeJob(job.id); message = "Job closed. Candidates still waiting were marked not selected."; }
@@ -149,7 +150,7 @@ export function JobDetailPage({ jobId, onActionComplete }: JobDetailPageProps) {
       if (decision === "approve" || decision === "close") navigate(`/jobs/${job.id}`);
       await load();
     } catch (e: any) {
-      setActionError(e.message || "Something went wrong. Try again.");
+      setActionError(e.message || tr("Something went wrong. Try again."));
     } finally {
       setBusy(false);
     }
@@ -165,45 +166,45 @@ export function JobDetailPage({ jobId, onActionComplete }: JobDetailPageProps) {
   const headerActions =
     status === "PENDING_REVIEW" ? (
       <div className="jobHeaderActions">
-        <Button onClick={() => openDecision("reject")}>Reject</Button>
-        <Button onClick={() => openDecision("changes")}>Request changes</Button>
-        <Button variant="primary" onClick={() => openDecision("approve")}>Approve and publish</Button>
+        <Button onClick={() => openDecision("reject")}>{tr("Reject")}</Button>
+        <Button onClick={() => openDecision("changes")}>{tr("Request changes")}</Button>
+        <Button variant="primary" onClick={() => openDecision("approve")}>{tr("Approve and publish")}</Button>
       </div>
     ) : isLive ? (
       <div className="jobHeaderActions">
-        <a className="secondaryButton" href={`${WEB_URL}/jobs/${job.id}`} target="_blank" rel="noopener noreferrer">View on website</a>
-        <Button onClick={() => openDecision("close")}>Close job</Button>
+        <a className="secondaryButton" href={`${WEB_URL}/jobs/${job.id}`} target="_blank" rel="noopener noreferrer">{tr("View on website")}</a>
+        <Button onClick={() => openDecision("close")}>{tr("Close job")}</Button>
       </div>
     ) : status === "CHANGES_REQUESTED" ? (
-      <div className="jobHeaderActions"><Button onClick={() => openDecision("reject")}>Reject</Button></div>
+      <div className="jobHeaderActions"><Button onClick={() => openDecision("reject")}>{tr("Reject")}</Button></div>
     ) : undefined;
 
   const detailsSide = (
     <>
-      <Card title="Hospital" actions={<TextLink to={`/accounts/${job.facility.userId}`}>Account</TextLink>}>
+      <Card title={tr("Hospital")} actions={<TextLink to={`/accounts/${job.facility.userId}`}>{tr("Account")}</TextLink>}>
         <Fields
           rows={[
-            ["Name", job.facility.name],
-            ["Location", [job.facility.cityName, job.facility.countryName].filter(Boolean).join(", ") || null],
-            ["Account", <StatusPill value={job.facility.accountStatus} kind="account" />],
-            ["Recruitment contact", officer.name],
-            ["Contact email", officer.hospitalEmail || officer.loginEmail],
-            ["Contact phone", officer.fullPhone || null],
+            [tr("Name"), job.facility.name],
+            [tr("Location"), [job.facility.cityName, job.facility.countryName].filter(Boolean).join(", ") || null],
+            [tr("Account"), <StatusPill value={job.facility.accountStatus} kind="account" />],
+            [tr("Recruitment contact"), officer.name],
+            [tr("Contact email"), officer.hospitalEmail || officer.loginEmail],
+            [tr("Contact phone"), officer.fullPhone || null],
           ]}
         />
       </Card>
-      <Card title="Review">
+      <Card title={tr("Review")}>
         <Fields
           rows={[
-            ["Submitted", job.submittedAt ? formatDateTime(job.submittedAt) : "Not submitted"],
-            ["Reviewed", job.reviewedAt ? `${formatDateTime(job.reviewedAt)}${job.reviewer ? ` by ${job.reviewer.name}` : ""}` : null],
-            ["Published", job.publishedAt ? formatDateTime(job.publishedAt) : null],
-            ["Closed", job.closedAt ? formatDateTime(job.closedAt) : null],
+            [tr("Submitted"), job.submittedAt ? formatDateTime(job.submittedAt) : "Not submitted"],
+            [tr("Reviewed"), job.reviewedAt ? `${formatDateTime(job.reviewedAt)}${job.reviewer ? ` by ${job.reviewer.name}` : ""}` : null],
+            [tr("Published"), job.publishedAt ? formatDateTime(job.publishedAt) : null],
+            [tr("Closed"), job.closedAt ? formatDateTime(job.closedAt) : null],
           ]}
         />
         {job.reviewNote && (
           <div className="appBlock">
-            <h3 className="appSubheading">{status === "REJECTED" ? "Reason given" : "Note to the hospital"}</h3>
+            <h3 className="appSubheading">{status === "REJECTED" ? tr("Reason given") : tr("Note to the hospital")}</h3>
             <p className="appNote">{job.reviewNote}</p>
           </div>
         )}
@@ -213,38 +214,38 @@ export function JobDetailPage({ jobId, onActionComplete }: JobDetailPageProps) {
 
   const detailsMain = (
     <>
-      <Card title="Role and location">
+      <Card title={tr("Role and location")}>
         <Fields
           rows={[
-            ["Job title", job.title],
-            ["Specialty", job.specialty.nameEn],
-            ["Positions", String(job.positions)],
-            ["Minimum experience", job.minYearsExperience != null ? plural(job.minYearsExperience, "year", "years") : "Not set"],
-            ["Urgent", job.isUrgent ? "Yes, marked urgent" : "No"],
-            ["City", job.location.cityName],
-            ["Country", job.location.countryName],
+            [tr("Job title"), job.title],
+            [tr("Specialty"), job.specialty.nameEn],
+            [tr("Positions"), String(job.positions)],
+            [tr("Minimum experience"), job.minYearsExperience != null ? plural(job.minYearsExperience, "year", "years") : "Not set"],
+            [tr("Urgent"), job.isUrgent ? "Yes, marked urgent" : "No"],
+            [tr("City"), job.location.cityName],
+            [tr("Country"), job.location.countryName],
           ]}
         />
       </Card>
-      <Card title="Contract and salary">
-        <Fields rows={[["Employment type", job.employmentType.nameEn], ["Salary", salary ?? "Not shared"]]} />
+      <Card title={tr("Contract and salary")}>
+        <Fields rows={[[tr("Employment type"), job.employmentType.nameEn], [tr("Salary"), salary ?? "Not shared"]]} />
         <div className="appBlock">
-          <h3 className="appSubheading">Benefits</h3>
-          <BulletList items={job.benefits ?? []} empty="No benefits listed." />
+          <h3 className="appSubheading">{tr("Benefits")}</h3>
+          <BulletList items={job.benefits ?? []} empty={tr("No benefits listed.")} />
         </div>
       </Card>
-      <Card title="Requirements">
-        <BulletList items={job.requirements ?? []} empty="No requirements listed." />
+      <Card title={tr("Requirements")}>
+        <BulletList items={job.requirements ?? []} empty={tr("No requirements listed.")} />
         <div className="appBlock">
-          <h3 className="appSubheading">Responsibilities</h3>
-          <BulletList items={job.responsibilities ?? []} empty="No responsibilities listed." />
+          <h3 className="appSubheading">{tr("Responsibilities")}</h3>
+          <BulletList items={job.responsibilities ?? []} empty={tr("No responsibilities listed.")} />
         </div>
       </Card>
-      <Card title="Description">
-        <p className="appNote">{job.description || "No description."}</p>
+      <Card title={tr("Description")}>
+        <p className="appNote">{job.description || tr("No description.")}</p>
         {job.aboutHospital && (
           <div className="appBlock">
-            <h3 className="appSubheading">About the hospital</h3>
+            <h3 className="appSubheading">{tr("About the hospital")}</h3>
             <p className="appNote">{job.aboutHospital}</p>
           </div>
         )}
@@ -253,10 +254,10 @@ export function JobDetailPage({ jobId, onActionComplete }: JobDetailPageProps) {
   );
 
   const confirm: Record<Decision, { title: string; message: ReactNode; label: string; danger?: boolean; reasonLabel?: string; required?: boolean }> = {
-    approve: { title: "Approve and publish this job?", message: <>“{job.title}” goes live on the website and doctors can apply. {job.facility.name} is notified.</>, label: "Approve and publish" },
-    changes: { title: "Request changes?", message: <>The job stays private. {job.facility.name} sees your note, edits the job and resubmits it.</>, label: "Request changes", reasonLabel: "What should the hospital change?", required: true },
-    reject: { title: "Reject this job?", message: <>The job will not be published. {job.facility.name} sees your reason.</>, label: "Reject job", danger: true, reasonLabel: "Reason for the hospital", required: true },
-    close: { title: "Close this job?", message: <>It disappears from the website. Candidates still waiting are marked not selected and doctors who applied are told.</>, label: "Close job", danger: true },
+    approve: { title: tr("Approve and publish this job?"), message: <>“{job.title}{tr("” goes live on the website and doctors can apply.")} {job.facility.name} {tr("is notified.")}</>, label: tr("Approve and publish") },
+    changes: { title: tr("Request changes?"), message: <>{tr("The job stays private.")} {job.facility.name} {tr("sees your note, edits the job and resubmits it.")}</>, label: tr("Request changes"), reasonLabel: tr("What should the hospital change?"), required: true },
+    reject: { title: tr("Reject this job?"), message: <>{tr("The job will not be published.")} {job.facility.name} {tr("sees your reason.")}</>, label: tr("Reject job"), danger: true, reasonLabel: tr("Reason for the hospital"), required: true },
+    close: { title: tr("Close this job?"), message: <>{tr("It disappears from the website. Candidates still waiting are marked not selected and doctors who applied are told.")}</>, label: tr("Close job"), danger: true },
   };
   const c = decision ? confirm[decision] : null;
   const candidateTotal = job.stats.candidatesCount ?? job.stats.applicationsCount;
@@ -264,7 +265,7 @@ export function JobDetailPage({ jobId, onActionComplete }: JobDetailPageProps) {
   return (
     <div className="appsPage jobDetailPage">
       <PageHeader
-        back={{ label: "Jobs", to: back }}
+        back={{ label: tr("Jobs"), to: back }}
         title={job.title}
         meta={<StatusPill value={status} kind="job" />}
         subtitle={
@@ -278,7 +279,7 @@ export function JobDetailPage({ jobId, onActionComplete }: JobDetailPageProps) {
       {done && (
         <div className="appsNotice" role="status">
           <span>{done}</span>
-          <button type="button" className="appsLinkButton" onClick={() => setDone(null)}>Dismiss</button>
+          <button type="button" className="appsLinkButton" onClick={() => setDone(null)}>{tr("Dismiss")}</button>
         </div>
       )}
       {STATUS_NOTE[status] && (
@@ -289,35 +290,35 @@ export function JobDetailPage({ jobId, onActionComplete }: JobDetailPageProps) {
       )}
       {isLive && askedForMoreRecently(job.moreCandidatesRequestedAt) && (
         <div className="jobBanner" role="status">
-          <strong>{job.facility.name} asked for more candidates</strong>
-          <span>on {formatDate(job.moreCandidatesRequestedAt)}. Forward applicants or recommend professionals below.</span>
+          <strong>{job.facility.name} {tr("asked for more candidates")}</strong>
+          <span>on {formatDate(job.moreCandidatesRequestedAt)}{tr(". Forward applicants or recommend professionals below.")}</span>
         </div>
       )}
 
       <div className="jobTabs">
         <Tabs
-          ariaLabel="Job sections"
+          ariaLabel={tr("Job sections")}
           active={tab}
           onChange={setTab}
           items={[
-            { id: "candidates", label: "Candidates", count: candidateTotal || null },
-            { id: "details", label: "Job details" },
-            { id: "history", label: "History" },
+            { id: "candidates", label: tr("Candidates"), count: candidateTotal || null },
+            { id: "details", label: tr("Job details") },
+            { id: "history", label: tr("History") },
           ]}
         />
       </div>
 
       {tab === "candidates" && (
         status === "PENDING_REVIEW" || status === "DRAFT" || status === "CHANGES_REQUESTED" || status === "REJECTED" ? (
-          <Card><p className="uiMuted">Candidates appear once the job is approved and live. Status now: {statusLabel(status, "job")}.</p></Card>
+          <Card><p className="uiMuted">{tr("Candidates appear once the job is approved and live. Status now:")} {statusLabel(status, "job")}.</p></Card>
         ) : (
           <JobCandidatesTab jobId={job.id} isPublished={isLive} hospitalName={job.facility.name} onChanged={load} />
         )
       )}
       {tab === "details" && <DetailLayout main={detailsMain} side={detailsSide} sideFirstOnMobile={false} />}
       {tab === "history" && (
-        <Card title="History" subtitle="Reviews, status changes and candidate activity on this job.">
-          <Timeline items={buildTimeline(job)} empty="Nothing has happened on this job yet." />
+        <Card title={tr("History")} subtitle={tr("Reviews, status changes and candidate activity on this job.")}>
+          <Timeline items={buildTimeline(job)} empty={tr("Nothing has happened on this job yet.")} />
         </Card>
       )}
 

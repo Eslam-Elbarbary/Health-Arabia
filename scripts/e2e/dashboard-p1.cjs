@@ -97,7 +97,7 @@ async function settle(page) {
     await page.waitForSelector(".uiTabs");
     await settle(page);
     const groups = await page.locator(".navGroupTitle").allInnerTexts();
-    for (const g of ["Hiring", "Professionals", "Hospitals", "Website", "System"]) check(groups.some((t) => t.trim().toLowerCase() === g.toLowerCase()), `sidebar group "${g}"`);
+    for (const g of ["Hiring", "Healthcare professionals", "Healthcare facilities", "Website", "System"]) check(groups.some((t) => t.trim().toLowerCase() === g.toLowerCase()), `sidebar group "${g}"`);
     check((await page.locator(".navCounterBadge").count()) > 0, "sidebar shows at least one badge (fixtures wait for review)");
 
     // ---- List: tabs, counts, clean rows ----
@@ -111,7 +111,7 @@ async function settle(page) {
     check((await page.locator(".uiTable tbody button").count()) === 0, "no per-row action buttons");
     check((await page.locator(".uiTable thead input[type=checkbox]").count()) === 1, "checkbox column on To review");
     const headers = (await page.locator(".uiTable thead th").allInnerTexts()).map((t) => t.trim()).filter(Boolean);
-    check(headers.join(",") === "Doctor,Job,Hospital,Status,Submitted", `columns: ${headers.join(", ")}`);
+    check(headers.map((h) => h.toLowerCase()).join(",") === "doctor,job,hospital,status,submitted", `columns: ${headers.join(", ")}`);
     await noRawEnums(page, "list");
     await page.screenshot({ path: `${SHOTS}/p1-apps-list-1440.png`, fullPage: true });
 

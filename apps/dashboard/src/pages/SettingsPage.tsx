@@ -1,4 +1,6 @@
+import { tr } from "../i18n";
 import { useEffect, useState } from "react";
+import { ImageField } from "../components/MediaPicker";
 import type { SeoSettings, SeoValues, SiteGeneral } from "../types";
 import { getSeoSettings, getSiteGeneral, saveSeoSettings, saveSiteGeneral } from "../api";
 import { useRouter } from "../router";
@@ -28,7 +30,7 @@ function GeneralForm({ initial }: { initial: SiteGeneral }) {
     id: "settings-general",
     initial: toDraft(initial),
     successMessage: "Site settings saved. The website shows them now.",
-    validate: (d) => (d.brandName.trim() ? null : { field: "brandName", message: "Brand name is required." }),
+    validate: (d) => (d.brandName.trim() ? null : { field: "brandName", message: tr("Brand name is required.") }),
     save: (d) =>
       saveSiteGeneral({
         brandName: d.brandName, logoUrl: d.logoUrl, faviconUrl: d.faviconUrl, tagline: d.tagline, copyrightCompany: d.copyrightCompany,
@@ -45,51 +47,47 @@ function GeneralForm({ initial }: { initial: SiteGeneral }) {
     <div className="p4bForm">
       <div className="p4bFormGrid">
         <section className="cmsGroup">
-          <h4 className="cmsGroupTitle">Brand</h4>
-          <Field label="Brand name *" help="Used in the website’s logo description and browser tab." error={err("brandName")}>{input("brandName")}</Field>
-          <div className="cmsFields cmsRow">
-            <Field label="Logo" help="Address of the logo picture: a full https:// address, or a path on the website such as /brand/health-arabia-logo.png. Uploading pictures here is not available yet: it needs the file storage service that has not been chosen." error={err("logoUrl")}>{input("logoUrl")}</Field>
-            <Field label="Favicon (browser tab icon)" help="Optional. Same kind of address as the logo. Leave empty to keep the browser’s default icon." error={err("faviconUrl")}>{input("faviconUrl")}</Field>
-          </div>
-          {d.logoUrl && (
-            <div className="p4bLogoPreview">
-              <span className="cmsFieldHelp">Logo preview</span>
-              <img src={previewSrc(d.logoUrl)} alt="" onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = "none"; }} />
-            </div>
-          )}
+          <h4 className="cmsGroupTitle">{tr("Brand")}</h4>
+          <Field label={tr("Brand name *")} help={tr("Used in the website’s logo description and browser tab.")} error={err("brandName")}>{input("brandName")}</Field>
+          <Field label={tr("Logo")} help={tr("Shown in the website header and footer. A wide PNG or WebP with a transparent background works best.")} error={err("logoUrl")}>
+            <ImageField value={d.logoUrl} onChange={(v) => ed.setDraft({ ...d, logoUrl: v })} />
+          </Field>
+          <Field label={tr("Favicon (browser tab icon)")} help={tr("Optional. A small square PNG (for example 64 × 64). Leave empty to keep the browser’s default icon.")} error={err("faviconUrl")}>
+            <ImageField value={d.faviconUrl} onChange={(v) => ed.setDraft({ ...d, faviconUrl: v })} wide={false} hint={tr("Square PNG or WebP, up to 5MB.")} />
+          </Field>
         </section>
 
         <section className="cmsGroup">
-          <h4 className="cmsGroupTitle">Contact details shown in the website footer</h4>
-          <Field label="Address" error={err("address")}>{input("address")}</Field>
+          <h4 className="cmsGroupTitle">{tr("Contact details shown in the website footer")}</h4>
+          <Field label={tr("Address")} error={err("address")}>{input("address")}</Field>
           <div className="cmsFields cmsRow">
-            <Field label="Email address" error={err("email")}>{input("email", { type: "email" })}</Field>
-            <Field label="Phone number" help="Digits, spaces, + ( ) - and . only." error={err("phone")}>{input("phone")}</Field>
+            <Field label={tr("Email address")} error={err("email")}>{input("email", { type: "email" })}</Field>
+            <Field label={tr("Phone number")} help={tr("Digits, spaces, + ( ) - and . only.")} error={err("phone")}>{input("phone")}</Field>
           </div>
-          <Field label="Opening hours" error={err("hours")}>{input("hours")}</Field>
-          <p className="cmsFieldHelp">Leave a field empty to hide it from the footer.</p>
+          <Field label={tr("Opening hours")} error={err("hours")}>{input("hours")}</Field>
+          <p className="cmsFieldHelp">{tr("Leave a field empty to hide it from the footer.")}</p>
         </section>
 
         <section className="cmsGroup">
-          <h4 className="cmsGroupTitle">Social media links</h4>
-          <p className="cmsFieldHelp">Full https:// addresses. Only the links you fill in appear in the footer.</p>
+          <h4 className="cmsGroupTitle">{tr("Social media links")}</h4>
+          <p className="cmsFieldHelp">{tr("Full https:// addresses. Only the links you fill in appear in the footer.")}</p>
           <div className="cmsFields cmsRow">
-            <Field label="Facebook" error={err("facebook")}>{input("facebook", { placeholder: "https://" })}</Field>
-            <Field label="LinkedIn" error={err("linkedin")}>{input("linkedin", { placeholder: "https://" })}</Field>
-            <Field label="X (Twitter)" error={err("x")}>{input("x", { placeholder: "https://" })}</Field>
+            <Field label={tr("Facebook")} error={err("facebook")}>{input("facebook", { placeholder: "https://" })}</Field>
+            <Field label={tr("LinkedIn")} error={err("linkedin")}>{input("linkedin", { placeholder: "https://" })}</Field>
+            <Field label={tr("X (Twitter)")} error={err("x")}>{input("x", { placeholder: "https://" })}</Field>
           </div>
         </section>
 
         <section className="cmsGroup">
-          <h4 className="cmsGroupTitle">Footer text</h4>
-          <Field label="Footer description" help="The short paragraph under the logo in the footer." error={err("tagline")}>
+          <h4 className="cmsGroupTitle">{tr("Footer text")}</h4>
+          <Field label={tr("Footer description")} help={tr("The short paragraph under the logo in the footer.")} error={err("tagline")}>
             <textarea className="cmsInput cmsTextarea" rows={3} value={d.tagline} onChange={set("tagline")} />
           </Field>
-          <Field label="Copyright holder" help="Shown after “Copyright © 2026”." error={err("copyrightCompany")}>{input("copyrightCompany")}</Field>
+          <Field label={tr("Copyright holder")} help={tr("Shown after “Copyright © 2026”.")} error={err("copyrightCompany")}>{input("copyrightCompany")}</Field>
         </section>
       </div>
 
-        <SaveBar dirty={ed.dirty} saving={ed.saving} error={ed.error} onSave={ed.submit} onDiscard={ed.discard} saveLabel="Save settings"
+        <SaveBar dirty={ed.dirty} saving={ed.saving} error={ed.error} onSave={ed.submit} onDiscard={ed.discard} saveLabel={tr("Save settings")}
           fieldNames={["brandName", "logoUrl", "faviconUrl", "tagline", "copyrightCompany", ...Object.values(SERVER_FIELD)]} />
     </div>
   );
@@ -98,7 +96,7 @@ function GeneralForm({ initial }: { initial: SiteGeneral }) {
 // ---------------------------------------------------------------------------
 // SEO
 // ---------------------------------------------------------------------------
-const SEO_SCOPES: Array<[string, string]> = [["DEFAULT", "Site defaults"], ["HOME", "Home"], ["ABOUT", "About us"], ["COUNTRIES", "Countries"], ["HOSPITALS", "Hospitals"], ["FAQ", "FAQs"], ["CONTACT", "Contact us"], ["JOBS", "Jobs"]];
+const SEO_SCOPES: Array<[string, string]> = [["DEFAULT", tr("Site defaults")], ["HOME", tr("Home")], ["ABOUT", tr("About us")], ["COUNTRIES", tr("Countries")], ["HOSPITALS", tr("Hospitals")], ["FAQ", tr("FAQs")], ["CONTACT", tr("Contact us")], ["JOBS", tr("Jobs")]];
 
 type SeoDraft = { title: string; description: string; ogTitle: string; ogDescription: string; ogImage: string; canonicalUrl: string; noindex: boolean };
 const toSeoDraft = (v: SeoValues | undefined): SeoDraft => ({
@@ -116,49 +114,51 @@ function SeoForm({ scope, label, saved, builtIn, onSaved }: { scope: string; lab
     onSaved,
     confirmBeforeSave: (d, s) =>
       d.noindex && !s.noindex
-        ? { title: `Hide ${isDefault ? "the whole website" : label} from search engines?`, message: "Google and other search engines will be asked not to list it. You can turn this off again at any time.", confirmLabel: "Hide from search engines", danger: true }
+        ? { title: (isDefault ? tr("Hide the whole website from search engines?") : tr("Hide {name} from search engines?", { name: label })), message: tr("Google and other search engines will be asked not to list it. You can turn this off again at any time."), confirmLabel: tr("Hide from search engines"), danger: true }
         : null,
   });
   const d = ed.draft;
   const err = (n: string) => (ed.error?.field === n ? ed.error.message : null);
   const set = (k: keyof SeoDraft) => (e: { target: { value: string } }) => ed.setDraft({ ...d, [k]: e.target.value });
   const count = (value: string, recommended: number) => (
-    <span className={`cmsFieldHelp p4bCount ${value.length > recommended ? "p4bCountOver" : ""}`}>{value.length} characters · about {recommended} or fewer works best in search results</span>
+    <span className={`cmsFieldHelp p4bCount ${value.length > recommended ? "p4bCountOver" : ""}`}>{value.length} {tr("characters · about")} {recommended} {tr("or fewer works best in search results")}</span>
   );
 
   return (
     <div className="p4bForm">
       <p className="p4bHint">
         {isDefault
-          ? "Used by every page that has no value of its own. Leave a field empty to use the website’s built-in wording."
-          : "Anything you leave empty keeps what the page uses today, then the site defaults."}
+          ? tr("Used by every page that has no value of its own. Leave a field empty to use the website’s built-in wording.")
+          : tr("Anything you leave empty keeps what the page uses today, then the site defaults.")}
       </p>
       <div className="p4bFormGrid">
         <section className="cmsGroup">
-          <h4 className="cmsGroupTitle">Search results</h4>
-          <Field label="Page title" help={builtIn ? `Currently: ${builtIn.title}` : "Shown as the title in search results and the browser tab."} error={err("title")}>
+          <h4 className="cmsGroupTitle">{tr("Search results")}</h4>
+          <Field label={tr("Page title")} help={builtIn ? `Currently: ${builtIn.title}` : tr("Shown as the title in search results and the browser tab.")} error={err("title")}>
             <input className="cmsInput" value={d.title} onChange={set("title")} />
           </Field>
           {count(d.title, 60)}
-          <Field label="Search description" help={builtIn ? `Currently: ${builtIn.description}` : "The summary shown under the title in search results."} error={err("description")}>
+          <Field label={tr("Search description")} help={builtIn ? `Currently: ${builtIn.description}` : tr("The summary shown under the title in search results.")} error={err("description")}>
             <textarea className="cmsInput cmsTextarea" rows={3} value={d.description} onChange={set("description")} />
           </Field>
           {count(d.description, 160)}
           {!isDefault && (
-            <Field label="Canonical address" help="Only if this page’s main address differs from where it is shown. A full https:// address." error={err("canonicalUrl")}>
+            <Field label={tr("Canonical address")} help={tr("Only if this page’s main address differs from where it is shown. A full https:// address.")} error={err("canonicalUrl")}>
               <input className="cmsInput" value={d.canonicalUrl} onChange={set("canonicalUrl")} placeholder="https://" />
             </Field>
           )}
-          <Toggle checked={d.noindex} onChange={(v) => ed.setDraft({ ...d, noindex: v })} label="Hide from search engines" help="Asks Google and others not to list this page." />
+          <Toggle checked={d.noindex} onChange={(v) => ed.setDraft({ ...d, noindex: v })} label={tr("Hide from search engines")} help={tr("Asks Google and others not to list this page.")} />
         </section>
         <section className="cmsGroup">
-          <h4 className="cmsGroupTitle">When the page is shared on social media</h4>
-          <Field label="Sharing title" help="Leave empty to use the page title." error={err("ogTitle")}><input className="cmsInput" value={d.ogTitle} onChange={set("ogTitle")} /></Field>
-          <Field label="Sharing description" help="Leave empty to use the search description." error={err("ogDescription")}><textarea className="cmsInput cmsTextarea" rows={2} value={d.ogDescription} onChange={set("ogDescription")} /></Field>
-          <Field label="Sharing image" help="A full https:// address of the picture shown in the shared link." error={err("ogImage")}><input className="cmsInput" value={d.ogImage} onChange={set("ogImage")} placeholder="https://" /></Field>
+          <h4 className="cmsGroupTitle">{tr("When the page is shared on social media")}</h4>
+          <Field label={tr("Sharing title")} help={tr("Leave empty to use the page title.")} error={err("ogTitle")}><input className="cmsInput" value={d.ogTitle} onChange={set("ogTitle")} /></Field>
+          <Field label={tr("Sharing description")} help={tr("Leave empty to use the search description.")} error={err("ogDescription")}><textarea className="cmsInput cmsTextarea" rows={2} value={d.ogDescription} onChange={set("ogDescription")} /></Field>
+          <Field label={tr("Sharing image")} help={tr("The picture shown when a link to this page is shared. 1200 × 630 works best.")} error={err("ogImage")}>
+            <ImageField value={d.ogImage} onChange={(v) => ed.setDraft({ ...d, ogImage: v })} />
+          </Field>
         </section>
       </div>
-      <SaveBar dirty={ed.dirty} saving={ed.saving} error={ed.error} onSave={ed.submit} onDiscard={ed.discard} saveLabel="Save search settings"
+      <SaveBar dirty={ed.dirty} saving={ed.saving} error={ed.error} onSave={ed.submit} onDiscard={ed.discard} saveLabel={tr("Save search settings")}
         fieldNames={["title", "description", "ogTitle", "ogDescription", "ogImage", "canonicalUrl", "noindex"]} />
     </div>
   );
@@ -174,22 +174,22 @@ function SeoTab() {
 
   const choose = async (k: string) => {
     if (k === scope) return;
-    if (hasUnsaved() && !(await confirm({ title: "Leave without saving?", message: "You have unsaved changes. They will be lost if you switch now.", confirmLabel: "Leave without saving", danger: true }))) return;
+    if (hasUnsaved() && !(await confirm({ title: tr("Leave without saving?"), message: tr("You have unsaved changes. They will be lost if you switch now."), confirmLabel: tr("Leave without saving"), danger: true }))) return;
     setScope(k);
   };
   if (error) return <Card><ErrorState message={error} onRetry={() => { setError(null); load(); }} /></Card>;
-  if (!data) return <Loading text="Loading search settings..." />;
+  if (!data) return <Loading text={tr("Loading search settings...")} />;
   const label = SEO_SCOPES.find(([k]) => k === scope)?.[1] ?? scope;
 
   return (
     <>
       <div className="p4bSubTabs">
-        <span className="p4bFilterLabel">Page</span>
+        <span className="p4bFilterLabel">{tr("Page")}</span>
         <Tabs
-          ariaLabel="Page"
+          ariaLabel={tr("Page")}
           active={scope}
           onChange={choose}
-          items={SEO_SCOPES.map(([k, l]) => ({ id: k, label: Object.keys(data.seo[k] ?? {}).length > 0 ? <>{l}<span className="p4bSavedDot" title="Has saved settings" aria-label="has saved settings" /></> : l }))}
+          items={SEO_SCOPES.map(([k, l]) => ({ id: k, label: Object.keys(data.seo[k] ?? {}).length > 0 ? <>{l}<span className="p4bSavedDot" title={tr("Has saved settings")} aria-label={tr("has saved settings")} /></> : l }))}
         />
       </div>
       <SeoForm key={scope} scope={scope} label={label} saved={data.seo[scope]} builtIn={data.builtIn[scope]} onSaved={load} />
@@ -208,17 +208,17 @@ function SettingsInner() {
 
   const go = async (k: string) => {
     if (k === tab) return;
-    if (hasUnsaved() && !(await confirm({ title: "Leave without saving?", message: "You have unsaved changes. They will be lost if you switch now.", confirmLabel: "Leave without saving", danger: true }))) return;
+    if (hasUnsaved() && !(await confirm({ title: tr("Leave without saving?"), message: tr("You have unsaved changes. They will be lost if you switch now."), confirmLabel: tr("Leave without saving"), danger: true }))) return;
     navigate(k === "general" ? "/settings" : `/settings?tab=${k}`);
   };
 
   return (
     <div className="appsPage p4bPage">
-      <PageHeader title="Site settings & SEO" subtitle="Brand, contact details and social links shown across the website, and how each page appears in search results and shared links. The website keeps its current values until you save a change." />
+      <PageHeader title={tr("Site settings & SEO")} subtitle={tr("Brand, contact details and social links shown across the website, and how each page appears in search results and shared links. The website keeps its current values until you save a change.")} />
       <div className="p4bTabsBar">
-        <Tabs ariaLabel="Settings section" active={tab} onChange={go} items={[{ id: "general", label: "General" }, { id: "seo", label: "Search & sharing (SEO)" }]} />
+        <Tabs ariaLabel={tr("Settings section")} active={tab} onChange={go} items={[{ id: "general", label: tr("General") }, { id: "seo", label: tr("Search & sharing (SEO)") }]} />
       </div>
-      {tab === "general" && (error ? <Card><ErrorState message={error} /></Card> : !general ? <Loading text="Loading settings..." /> : <GeneralForm initial={general} />)}
+      {tab === "general" && (error ? <Card><ErrorState message={error} /></Card> : !general ? <Loading text={tr("Loading settings...")} /> : <GeneralForm initial={general} />)}
       {tab === "seo" && <SeoTab />}
     </div>
   );

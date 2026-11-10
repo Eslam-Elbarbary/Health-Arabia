@@ -1,3 +1,4 @@
+import { tr } from "../i18n";
 import { useEffect, useState } from "react";
 import type { AdminApplicationItem, CandidateStatus } from "../types";
 import { forwardCandidates, getAdminApplications } from "../api";
@@ -9,13 +10,13 @@ type TabKey = "ALL" | CandidateStatus;
 const DEFAULT_STATUS: TabKey = "PLATFORM_REVIEW";
 
 const TABS: Array<{ id: TabKey; label: string }> = [
-  { id: "PLATFORM_REVIEW", label: "To review" },
-  { id: "FORWARDED", label: "With hospital" },
-  { id: "SELECTED", label: "Selected" },
-  { id: "HIRED", label: "Hired" },
-  { id: "NOT_SELECTED", label: "Not selected" },
-  { id: "WITHDRAWN", label: "Withdrawn" },
-  { id: "ALL", label: "All" },
+  { id: "PLATFORM_REVIEW", label: tr("To review") },
+  { id: "FORWARDED", label: tr("With hospital") },
+  { id: "SELECTED", label: tr("Selected") },
+  { id: "HIRED", label: tr("Hired") },
+  { id: "NOT_SELECTED", label: tr("Not selected") },
+  { id: "WITHDRAWN", label: tr("Withdrawn") },
+  { id: "ALL", label: tr("All") },
 ];
 
 const EMPTY_TEXT: Record<TabKey, string> = {
@@ -72,7 +73,7 @@ export function ApplicationsQueuePage() {
         setCounts(res.meta.counts);
         setMeta(res.meta);
       })
-      .catch((err) => mounted && setError(err.message || "Could not load applications."))
+      .catch((err) => mounted && setError(err.message || tr("Could not load applications.")))
       .finally(() => mounted && setLoading(false));
     return () => { mounted = false; };
   }, [currentStatus, currentSearch, currentJobId, currentPage, reloadKey]);
@@ -99,11 +100,11 @@ export function ApplicationsQueuePage() {
     setNotice(null);
     try {
       const res = await forwardCandidates(selected);
-      setNotice(`${res.forwarded} ${res.forwarded === 1 ? "application was" : "applications were"} sent to the hospital.`);
+      setNotice(tr("{n} sent to the hospital.", { n: res.forwarded }));
       setSelected([]);
       setReloadKey((k) => k + 1);
     } catch (e: any) {
-      setActionError(e.message || "Could not forward the selected applications.");
+      setActionError(e.message || tr("Could not forward the selected applications."));
     } finally {
       setForwarding(false);
     }
@@ -112,7 +113,7 @@ export function ApplicationsQueuePage() {
   const columns: DataColumn<AdminApplicationItem>[] = [
     {
       key: "doctor",
-      header: "Doctor",
+      header: tr("Doctor"),
       width: "26%",
       render: (a) => (
         <div className="appsCell">
@@ -123,7 +124,7 @@ export function ApplicationsQueuePage() {
     },
     {
       key: "job",
-      header: "Job",
+      header: tr("Job"),
       width: "28%",
       render: (a) => (
         <div className="appsCell">
@@ -133,9 +134,9 @@ export function ApplicationsQueuePage() {
         </div>
       ),
     },
-    { key: "hospital", header: "Hospital", render: (a) => <span className="appsCellText">{a.facility.name}</span> },
-    { key: "status", header: "Status", width: 140, render: (a) => <StatusPill value={a.status} kind="candidate" /> },
-    { key: "submitted", header: "Submitted", width: 120, render: (a) => <span className="appsCellDate">{formatDate(a.submittedAt)}</span> },
+    { key: "hospital", header: tr("Hospital"), render: (a) => <span className="appsCellText">{a.facility.name}</span> },
+    { key: "status", header: tr("Status"), width: 140, render: (a) => <StatusPill value={a.status} kind="candidate" /> },
+    { key: "submitted", header: tr("Submitted"), width: 120, render: (a) => <span className="appsCellDate">{formatDate(a.submittedAt)}</span> },
   ];
 
   const hasFilters = !!currentSearch || !!currentJobId;
@@ -144,14 +145,14 @@ export function ApplicationsQueuePage() {
   return (
     <div className="appsPage">
       <PageHeader
-        title="Applications"
-        subtitle="Review new applications, then follow each doctor through the hospital's decision and hiring."
+        title={tr("Applications")}
+        subtitle={tr("Review new applications, then follow each doctor through the hospital's decision and hiring.")}
       />
 
       {notice && (
         <div className="appsNotice" role="status">
           <span>{notice}</span>
-          <button type="button" className="appsLinkButton" onClick={() => setNotice(null)}>Dismiss</button>
+          <button type="button" className="appsLinkButton" onClick={() => setNotice(null)}>{tr("Dismiss")}</button>
         </div>
       )}
       {actionError && <ErrorState message={actionError} />}
@@ -159,7 +160,7 @@ export function ApplicationsQueuePage() {
       <Card flush className="appsCard">
         <div className="appsToolbar">
           <Tabs
-            ariaLabel="Application status"
+            ariaLabel={tr("Application status")}
             active={currentStatus}
             onChange={(id) => go({ status: id as TabKey, page: 1 })}
             items={TABS.map((t) => ({ id: t.id, label: t.label, count: counts[t.id] ?? (loading ? null : 0) }))}
@@ -180,16 +181,16 @@ export function ApplicationsQueuePage() {
               <input
                 type="search"
                 className="appsSearchInput"
-                placeholder="Search doctor, candidate code, job or hospital"
-                aria-label="Search applications"
+                placeholder={tr("Search doctor, candidate code, job or hospital")}
+                aria-label={tr("Search applications")}
                 value={searchInput}
                 onChange={(e) => setSearchInput(e.target.value)}
               />
             </form>
             {currentJobId && (
               <span className="appsFilterChip">
-                Job: {filteredJobTitle ?? "selected job"}
-                <button type="button" aria-label="Show all jobs" onClick={() => go({ jobId: "", page: 1 })}>×</button>
+                {tr("Job:")} {filteredJobTitle ?? tr("selected job")}
+                <button type="button" aria-label={tr("Show all jobs")} onClick={() => go({ jobId: "", page: 1 })}>×</button>
               </span>
             )}
           </div>
@@ -199,7 +200,7 @@ export function ApplicationsQueuePage() {
           <div className="appsStateBox"><ErrorState message={error} onRetry={() => setReloadKey((k) => k + 1)} /></div>
         ) : (
           <DataTable
-            caption="Applications"
+            caption={tr("Applications")}
             columns={columns}
             rows={items}
             loading={loading}
@@ -213,11 +214,11 @@ export function ApplicationsQueuePage() {
             empty={
               <div>
                 <EmptyState
-                  title={hasFilters ? "No matching applications" : "Nothing here"}
-                  text={hasFilters ? "Try a different search or clear the filters." : EMPTY_TEXT[currentStatus]}
+                  title={hasFilters ? tr("No matching applications") : tr("Nothing here")}
+                  text={hasFilters ? tr("Try a different search or clear the filters.") : EMPTY_TEXT[currentStatus]}
                 />
                 {hasFilters && (
-                  <Button compact onClick={() => { setSearchInput(""); go({ search: "", jobId: "", page: 1 }); }}>Clear filters</Button>
+                  <Button compact onClick={() => { setSearchInput(""); go({ search: "", jobId: "", page: 1 }); }}>{tr("Clear filters")}</Button>
                 )}
               </div>
             }
@@ -234,7 +235,7 @@ export function ApplicationsQueuePage() {
           onClear={() => setSelected([])}
         >
           <button type="button" className="appsBarPrimary" onClick={forwardSelected} disabled={forwarding || unpublished.length > 0} aria-busy={forwarding || undefined}>
-            {forwarding ? "Forwarding..." : `Forward selected (${selected.length})`}
+            {forwarding ? tr("Forwarding...") : tr("Forward selected ({n})", { n: selected.length })}
           </button>
         </ActionBar>
       )}

@@ -1,3 +1,5 @@
+import { tr } from "../i18n";
+import { Fields as SharedFields } from "../components/ListSearch";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { useRouter } from "../router";
 import { getFileDownloadUrl, getHcProfile, removeFromHcList } from "../api";
@@ -12,32 +14,23 @@ import { Notice } from "../components/JobCandidatesTab";
 // Professional profile (/healthcare-database/:id), opened from the Talent pool, applications and job pages.
 
 const ACTIVITY: Record<string, { label: string; tone: StatusTone }> = {
-  ACCOUNT_APPROVED: { label: "Registration approved", tone: "success" },
-  ACCOUNT_REJECTED: { label: "Registration rejected", tone: "danger" },
-  ACCOUNT_SUSPENDED: { label: "Account suspended", tone: "danger" },
-  ACCOUNT_REACTIVATED: { label: "Account reactivated", tone: "success" },
-  CANDIDATE_RECOMMENDED: { label: "Recommended to a job", tone: "info" },
-  CANDIDATE_FORWARDED: { label: "Forwarded to the hospital", tone: "info" },
-  CANDIDATE_REJECTED: { label: "Rejected by the platform", tone: "danger" },
-  HEALTHCARE_LIST_MEMBERS_ADDED: { label: "Added to a list", tone: "neutral" },
-  HEALTHCARE_LIST_MEMBER_REMOVED: { label: "Removed from a list", tone: "neutral" },
-  PLACEMENT_COMPLETED: { label: "Placement completed", tone: "success" },
+  ACCOUNT_APPROVED: { label: tr("Registration approved"), tone: "success" },
+  ACCOUNT_REJECTED: { label: tr("Registration rejected"), tone: "danger" },
+  ACCOUNT_SUSPENDED: { label: tr("Account suspended"), tone: "danger" },
+  ACCOUNT_REACTIVATED: { label: tr("Account reactivated"), tone: "success" },
+  CANDIDATE_RECOMMENDED: { label: tr("Recommended to a job"), tone: "info" },
+  CANDIDATE_FORWARDED: { label: tr("Forwarded to the hospital"), tone: "info" },
+  CANDIDATE_REJECTED: { label: tr("Rejected by the platform"), tone: "danger" },
+  HEALTHCARE_LIST_MEMBERS_ADDED: { label: tr("Added to a list"), tone: "neutral" },
+  HEALTHCARE_LIST_MEMBER_REMOVED: { label: tr("Removed from a list"), tone: "neutral" },
+  PLACEMENT_COMPLETED: { label: tr("Placement completed"), tone: "success" },
 };
 
-const years = (n: number | null) => (n == null ? null : `${n} ${n === 1 ? "year" : "years"}`);
+const years = (n: number | null) => (n == null ? null : n === 1 ? tr("1 year") : tr("{n} years", { n }));
 
 /** Label/value grid; empty values show a dash so every data point stays visible. */
 function Fields({ rows }: { rows: Array<[string, ReactNode]> }) {
-  return (
-    <dl className="appFields">
-      {rows.map(([k, v]) => (
-        <div key={k} className="appField">
-          <dt>{k}</dt>
-          <dd>{v === null || v === undefined || v === "" ? <span className="talentDash">—</span> : v}</dd>
-        </div>
-      ))}
-    </dl>
-  );
+  return <SharedFields rows={rows} />;
 }
 
 function FileRow({ file, title, sub }: { file: HcFileRef; title: string; sub?: string }) {
@@ -96,14 +89,14 @@ export function HealthcareProfilePage({ profileId }: { profileId: string }) {
     setError(null);
     getHcProfile(profileId)
       .then(setProfile)
-      .catch((e) => setError(e.message || "Could not load the profile."))
+      .catch((e) => setError(e.message || tr("Could not load the profile.")))
       .finally(() => setLoading(false));
   }, [profileId]);
   useEffect(load, [load]);
 
-  const backLink = { label: "Talent pool", to: back };
-  if (loading && !profile) return <div className="appsPage"><PageHeader title="Professional" back={backLink} /><Card><LoadingState text="Loading profile..." /></Card></div>;
-  if (error || !profile) return <div className="appsPage"><PageHeader title="Professional" back={backLink} /><ErrorState message={error || "Profile not found."} onRetry={load} /></div>;
+  const backLink = { label: tr("Talent pool"), to: back };
+  if (loading && !profile) return <div className="appsPage"><PageHeader title={tr("Professional")} back={backLink} /><Card><LoadingState text={tr("Loading profile...")} /></Card></div>;
+  if (error || !profile) return <div className="appsPage"><PageHeader title={tr("Professional")} back={backLink} /><ErrorState message={error || tr("Profile not found.")} onRetry={load} /></div>;
 
   const p = profile;
   const approved = p.registrationStatus === "APPROVED";
@@ -117,41 +110,41 @@ export function HealthcareProfilePage({ profileId }: { profileId: string }) {
     const known = ACTIVITY[a.action];
     const job = jobByCandidate.get(a.entityId);
     const what = a.listName ? `: ${a.listName}` : job ? `: ${job}` : "";
-    return { id: a.id, title: `${known?.label ?? humanize(a.action)}${what}`, time: formatDateTime(a.createdAt), meta: a.actor ? `by ${a.actor}` : undefined, tone: known?.tone ?? "neutral" };
+    return { id: a.id, title: `${known?.label ?? humanize(a.action)}${what}`, time: formatDateTime(a.createdAt), meta: a.actor ? tr("by {name}", { name: a.actor }) : undefined, tone: known?.tone ?? "neutral" };
   });
-  if (p.submittedAt) timeline.push({ id: "submitted", title: "Registration submitted for review", time: formatDateTime(p.submittedAt), tone: "info" });
+  if (p.submittedAt) timeline.push({ id: "submitted", title: tr("Registration submitted for review"), time: formatDateTime(p.submittedAt), tone: "info" });
 
   const side = (
     <>
-      <Card title="Actions">
+      <Card title={tr("Actions")}>
         <div className="appActions">
           {pending && (
             <>
-              <p className="appActionText">This registration is waiting for review.</p>
-              <TextLink to={`/healthcare-registrations/${p.userId}`}>Open registration review</TextLink>
+              <p className="appActionText">{tr("This registration is waiting for review.")}</p>
+              <TextLink to={`/healthcare-registrations/${p.userId}`}>{tr("Open registration review")}</TextLink>
             </>
           )}
-          <Button variant="primary" className="appBlockBtn" onClick={() => setDialog("recommend")} disabled={!approved}>Recommend to a job</Button>
-          <Button className="appBlockBtn" onClick={() => setDialog("add")} disabled={!approved}>Add to list</Button>
-          {!approved && <p className="appHint">Only approved professionals can be added to lists or recommended. Registration: {statusLabel(p.registrationStatus, "account").toLowerCase()}.</p>}
-          {!pending && <TextLink to={`/healthcare-registrations/${p.userId}`}>Registration record</TextLink>}
+          <Button variant="primary" className="appBlockBtn" onClick={() => setDialog("recommend")} disabled={!approved}>{tr("Recommend to a job")}</Button>
+          <Button className="appBlockBtn" onClick={() => setDialog("add")} disabled={!approved}>{tr("Add to list")}</Button>
+          {!approved && <p className="appHint">{tr("Only approved professionals can be added to lists or recommended. Registration:")} {statusLabel(p.registrationStatus, "account").toLowerCase()}.</p>}
+          {!pending && <TextLink to={`/healthcare-registrations/${p.userId}`}>{tr("Registration record")}</TextLink>}
         </div>
       </Card>
-      <Card title="Lists" subtitle={p.lists.length ? undefined : "Not in any list."}>
+      <Card title={tr("Lists")} subtitle={p.lists.length ? undefined : tr("Not in any list.")}>
         {p.lists.length > 0 ? (
           <ul className="talentProfileLists">
             {p.lists.map((l) => (
               <li key={l.id}>
                 <div className="appsCell">
                   <TextLink to={`/healthcare-database?list=${l.id}`}>{l.name}</TextLink>
-                  <span className="uiCellSecondary">Added {formatDate(l.addedAt)}</span>
+                  <span className="uiCellSecondary">{tr("Added")} {formatDate(l.addedAt)}</span>
                 </div>
-                <button type="button" className="talentIconBtn talentIconBtnDanger" onClick={() => setDialog({ remove: { id: l.id, name: l.name } })} aria-label={`Remove from ${l.name}`}>Remove</button>
+                <button type="button" className="talentIconBtn talentIconBtnDanger" onClick={() => setDialog({ remove: { id: l.id, name: l.name } })} aria-label={tr("Remove from {name}", { name: l.name })}>{tr("Remove")}</button>
               </li>
             ))}
           </ul>
         ) : (
-          <p className="uiMuted">Use "Add to list" to group this professional with others.</p>
+          <p className="uiMuted">{tr("Use \"Add to list\" to group this professional with others.")}</p>
         )}
       </Card>
     </>
@@ -159,42 +152,42 @@ export function HealthcareProfilePage({ profileId }: { profileId: string }) {
 
   const main = (
     <>
-      <Card title="Professional details">
+      <Card title={tr("Professional details")}>
         <Fields
           rows={[
-            ["Healthcare type", p.healthcareType?.name],
-            ["Specialty", p.specialty],
-            ["Additional specialties", p.additionalSpecialties.join(", ")],
-            ["Job title", p.jobTitle],
-            ["Current position", p.currentPosition],
-            ["Years of experience", years(p.yearsOfExperience) ?? "Not recorded"],
-            ["Country of residence", p.residence],
-            ["Nationality", p.nationality],
-            ["Wants to work in", p.destinations.join(", ")],
-            ["Availability", p.isAvailable ? "Available" : "Not available"],
-            ["DataFlow", <StatusPill value={p.dataflowStatus} kind="dataflow" />],
-            ["Gender", p.gender ? humanize(p.gender) : null],
-            ["Date of birth", p.dateOfBirth ? formatDate(p.dateOfBirth) : null],
-            ["Email", p.email],
-            ["Mobile", p.mobile],
-            ["Submitted for review", p.submittedAt ? formatDate(p.submittedAt) : null],
-            ["Reviewed", p.reviewedAt ? `${formatDate(p.reviewedAt)}${p.reviewedBy ? ` by ${p.reviewedBy}` : ""}` : null],
+            [tr("Healthcare type"), p.healthcareType?.name],
+            [tr("Specialty"), p.specialty],
+            [tr("Additional specialties"), p.additionalSpecialties.join(", ")],
+            [tr("Job title"), p.jobTitle],
+            [tr("Current position"), p.currentPosition],
+            [tr("Years of experience"), years(p.yearsOfExperience) ?? "Not recorded"],
+            [tr("Country of residence"), p.residence],
+            [tr("Nationality"), p.nationality],
+            [tr("Wants to work in"), p.destinations.join(", ")],
+            [tr("Availability"), p.isAvailable ? "Available" : "Not available"],
+            [tr("DataFlow"), <StatusPill value={p.dataflowStatus} kind="dataflow" />],
+            [tr("Gender"), p.gender ? humanize(p.gender) : null],
+            [tr("Date of birth"), p.dateOfBirth ? formatDate(p.dateOfBirth) : null],
+            [tr("Email"), p.email],
+            [tr("Mobile"), p.mobile],
+            [tr("Submitted for review"), p.submittedAt ? formatDate(p.submittedAt) : null],
+            [tr("Reviewed"), p.reviewedAt ? `${formatDate(p.reviewedAt)}${p.reviewedBy ? ` by ${p.reviewedBy}` : ""}` : null],
           ]}
         />
-        {p.reviewNote && <div className="appBlock"><h3 className="appSubheading">Review note</h3><p className="appNote">{p.reviewNote}</p></div>}
-        {p.about && <div className="appBlock"><h3 className="appSubheading">About</h3><p className="appNote">{p.about}</p></div>}
+        {p.reviewNote && <div className="appBlock"><h3 className="appSubheading">{tr("Review note")}</h3><p className="appNote">{p.reviewNote}</p></div>}
+        {p.about && <div className="appBlock"><h3 className="appSubheading">{tr("About")}</h3><p className="appNote">{p.about}</p></div>}
       </Card>
 
-      <Card title="Applications and candidacies" subtitle={candidacies.length ? `${candidacies.length} ${candidacies.length === 1 ? "job" : "jobs"}` : undefined}>
+      <Card title={tr("Applications and candidacies")} subtitle={candidacies.length ? tr("{n} jobs", { n: candidacies.length }) : undefined}>
         {candidacies.length === 0 ? (
-          <p className="uiMuted">Not a candidate on any job yet.</p>
+          <p className="uiMuted">{tr("Not a candidate on any job yet.")}</p>
         ) : (
           <ul className="talentCandidacies">
             {candidacies.map((c) => (
               <li key={c.id}>
                 <div className="appsCell">
                   <TextLink to={c.applicationId ? `/applications/${c.applicationId}` : `/jobs/${c.job.id}`}>{c.job.title}</TextLink>
-                  <span className="uiCellSecondary">{c.job.hospital} · {c.source === "APPLIED" ? "Applied" : "Recommended"} {formatDate(c.createdAt)}{c.job.status !== "PUBLISHED" ? ` · Job ${statusLabel(c.job.status, "job").toLowerCase()}` : ""}</span>
+                  <span className="uiCellSecondary">{c.job.hospital} · {c.source === "APPLIED" ? tr("Applied") : tr("Recommended")} {formatDate(c.createdAt)}{c.job.status !== "PUBLISHED" ? ` · Job ${statusLabel(c.job.status, "job").toLowerCase()}` : ""}</span>
                 </div>
                 <StatusPill value={c.status} kind="candidate" />
               </li>
@@ -203,56 +196,56 @@ export function HealthcareProfilePage({ profileId }: { profileId: string }) {
         )}
       </Card>
 
-      <Card title="Experience and education">
-        <Section title={`Work experience (${p.experiences.length})`}>
-          <Items empty="None listed." items={p.experiences.map((x) => ({ id: x.id, title: x.position, sub: `${x.organization} · ${formatDate(x.startDate)} to ${x.endDate ? formatDate(x.endDate) : "now"}` }))} />
+      <Card title={tr("Experience and education")}>
+        <Section title={tr("Work experience ({n})", { n: p.experiences.length })}>
+          <Items empty={tr("None listed.")} items={p.experiences.map((x) => ({ id: x.id, title: x.position, sub: `${x.organization} · ${formatDate(x.startDate)} to ${x.endDate ? formatDate(x.endDate) : tr("now")}` }))} />
         </Section>
-        <Section title={`Qualifications (${p.educations.length})`}>
-          <Items empty="None listed." items={p.educations.map((e) => ({ id: e.id, title: e.degree, sub: `${e.institution}${e.graduationYear ? ` · ${e.graduationYear}` : ""}` }))} />
+        <Section title={tr("Qualifications ({n})", { n: p.educations.length })}>
+          <Items empty={tr("None listed.")} items={p.educations.map((e) => ({ id: e.id, title: e.degree, sub: `${e.institution}${e.graduationYear ? ` · ${e.graduationYear}` : ""}` }))} />
         </Section>
       </Card>
 
-      <Card title="Licences and languages">
-        <Section title={`Licences (${p.licenses.length})`}>
+      <Card title={tr("Licences and languages")}>
+        <Section title={tr("Licences ({n})", { n: p.licenses.length })}>
           <Items
-            empty="None listed."
+            empty={tr("None listed.")}
             items={p.licenses.map((l) => ({ id: l.id, title: l.licenseType, sub: `${l.registrationNumber} · ${l.issuingAuthority}${l.expiryDate ? ` · Expires ${formatDate(l.expiryDate)}` : ""}` }))}
           />
         </Section>
-        <Section title={`Languages (${p.languages.length})`}>
-          <Items empty="None listed." items={p.languages.map((l) => ({ id: l.language, title: l.language, sub: humanize(l.proficiency) }))} />
+        <Section title={tr("Languages ({n})", { n: p.languages.length })}>
+          <Items empty={tr("None listed.")} items={p.languages.map((l) => ({ id: l.language, title: l.language, sub: humanize(l.proficiency) }))} />
         </Section>
       </Card>
 
-      <Card title="Documents" subtitle="Opening a document is recorded in the activity history.">
-        <Section title="CV and photo">
+      <Card title={tr("Documents")} subtitle={tr("Opening a document is recorded in the activity history.")}>
+        <Section title={tr("CV and photo")}>
           <div className="appFiles">
-            {p.cv ? <FileRow file={p.cv} title="CV" sub={p.cv.name} /> : <p className="uiMuted">No CV on file.</p>}
-            {p.photo ? <FileRow file={p.photo} title="Profile photo" sub={p.photo.name} /> : <p className="uiMuted">No photo on file.</p>}
+            {p.cv ? <FileRow file={p.cv} title="CV" sub={p.cv.name} /> : <p className="uiMuted">{tr("No CV on file.")}</p>}
+            {p.photo ? <FileRow file={p.photo} title={tr("Profile photo")} sub={p.photo.name} /> : <p className="uiMuted">{tr("No photo on file.")}</p>}
           </div>
         </Section>
-        <Section title={`Certificates (${certificates.length})`}>
-          {certificates.length === 0 ? <p className="uiMuted">No certificates.</p> : (
+        <Section title={tr("Certificates ({n})", { n: certificates.length })}>
+          {certificates.length === 0 ? <p className="uiMuted">{tr("No certificates.")}</p> : (
             <div className="appFiles">
               {certificates.map((d) => (
-                <FileRow key={d.id} file={d.file} title={d.title} sub={[d.issuer, d.issueDate ? `Issued ${formatDate(d.issueDate)}` : null, d.expiryDate ? `Expires ${formatDate(d.expiryDate)}` : null].filter(Boolean).join(" · ") || undefined} />
+                <FileRow key={d.id} file={d.file} title={d.title} sub={[d.issuer, d.issueDate ? tr("Issued {date}", { date: formatDate(d.issueDate) }) : null, d.expiryDate ? tr("Expires {date}", { date: formatDate(d.expiryDate) }) : null].filter(Boolean).join(" · ") || undefined} />
               ))}
             </div>
           )}
         </Section>
-        <Section title={`DataFlow documents (${dataflowDocs.length})`}>
-          {dataflowDocs.length === 0 ? <p className="uiMuted">No DataFlow documents.</p> : (
+        <Section title={tr("DataFlow documents ({n})", { n: dataflowDocs.length })}>
+          {dataflowDocs.length === 0 ? <p className="uiMuted">{tr("No DataFlow documents.")}</p> : (
             <div className="appFiles">
               {dataflowDocs.map((d) => (
-                <FileRow key={d.id} file={d.file} title={d.title} sub={[d.issuer, d.issueDate ? `Issued ${formatDate(d.issueDate)}` : null].filter(Boolean).join(" · ") || undefined} />
+                <FileRow key={d.id} file={d.file} title={d.title} sub={[d.issuer, d.issueDate ? tr("Issued {date}", { date: formatDate(d.issueDate) }) : null].filter(Boolean).join(" · ") || undefined} />
               ))}
             </div>
           )}
         </Section>
       </Card>
 
-      <Card title="Activity">
-        {timeline.length ? <Timeline items={timeline} /> : <EmptyState title="No activity yet" />}
+      <Card title={tr("Activity")}>
+        {timeline.length ? <Timeline items={timeline} /> : <EmptyState title={tr("No activity yet")} />}
       </Card>
     </>
   );
@@ -265,7 +258,7 @@ export function HealthcareProfilePage({ profileId }: { profileId: string }) {
         meta={
           <span className="talentHeaderPills">
             <StatusPill value={p.registrationStatus} kind="account" />
-            <StatusPill label={p.isAvailable ? "Available" : "Not available"} tone={p.isAvailable ? "success" : "neutral"} />
+            <StatusPill label={p.isAvailable ? tr("Available") : tr("Not available")} tone={p.isAvailable ? "success" : "neutral"} />
           </span>
         }
         subtitle={[p.jobTitle, p.healthcareType?.name, p.specialty, years(p.yearsOfExperience)].filter(Boolean).join(" · ") || "No job title"}
@@ -281,14 +274,14 @@ export function HealthcareProfilePage({ profileId }: { profileId: string }) {
         />
       )}
       {dialog === "recommend" && (
-        <RecommendToJobDialog doctorIds={[p.id]} onClose={() => setDialog(null)} onDone={(text) => { setNotice({ tone: "success", text: `Recommended to ${text}` }); load(); }} />
+        <RecommendToJobDialog doctorIds={[p.id]} onClose={() => setDialog(null)} onDone={(text) => { setNotice({ tone: "success", text: tr("Recommended to {what}", { what: text }) }); load(); }} />
       )}
       {dialog && typeof dialog === "object" && (
         <ConfirmAction
-          title={`Remove from "${dialog.remove.name}"?`} confirmLabel="Remove" danger
-          message={`${p.name} is removed from this list only. The profile is not changed.`}
+          title={tr("Remove from “{name}”?", { name: dialog.remove.name })} confirmLabel={tr("Remove")} danger
+          message={tr("{name} is removed from this list only. The profile is not changed.", { name: p.name })}
           onClose={() => setDialog(null)}
-          onConfirm={async () => { await removeFromHcList(dialog.remove.id, p.id); setNotice({ tone: "success", text: `Removed from "${dialog.remove.name}".` }); load(); }}
+          onConfirm={async () => { await removeFromHcList(dialog.remove.id, p.id); setNotice({ tone: "success", text: tr("Removed from “{name}”.", { name: dialog.remove.name }) }); load(); }}
         />
       )}
     </div>

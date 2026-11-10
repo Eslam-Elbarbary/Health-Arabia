@@ -1,3 +1,4 @@
+import { tr } from "../i18n";
 import { useEffect, useState } from "react";
 import type { DoctorChangeQueueItem, ProfileChangeRequestStatus } from "../types";
 import { getDoctorChangeRequests } from "../api";
@@ -9,11 +10,11 @@ import { formatDate } from "../lib/format";
 type TabKey = "ALL" | ProfileChangeRequestStatus;
 const DEFAULT_STATUS: TabKey = "PENDING";
 const TABS: Array<{ id: TabKey; label: string }> = [
-  { id: "PENDING", label: "To review" },
-  { id: "APPROVED", label: "Approved" },
-  { id: "REJECTED", label: "Rejected" },
-  { id: "CANCELLED", label: "Cancelled" },
-  { id: "ALL", label: "All" },
+  { id: "PENDING", label: tr("To review") },
+  { id: "APPROVED", label: tr("Approved") },
+  { id: "REJECTED", label: tr("Rejected") },
+  { id: "CANCELLED", label: tr("Cancelled") },
+  { id: "ALL", label: tr("All") },
 ];
 
 export function DoctorChangeQueuePage() {
@@ -37,7 +38,7 @@ export function DoctorChangeQueuePage() {
     setError(null);
     getDoctorChangeRequests({ status, search: q, page, limit: 20 })
       .then((res) => { if (alive) { setItems(res.requests); setCounts(res.counts); setPg(res.pagination); } })
-      .catch((err) => alive && setError(err.message || "Could not load change requests."))
+      .catch((err) => alive && setError(err.message || tr("Could not load change requests.")))
       .finally(() => alive && setLoading(false));
     return () => { alive = false; };
   }, [status, q, page, reloadKey]);
@@ -55,7 +56,7 @@ export function DoctorChangeQueuePage() {
 
   const columns: DataColumn<DoctorChangeQueueItem>[] = [
     {
-      key: "doctor", header: "Doctor", width: "28%",
+      key: "doctor", header: tr("Doctor"), width: "28%",
       render: (r) => (
         <div className="appsCell">
           <span className="uiCellPrimary">{r.doctorName}</span>
@@ -64,7 +65,7 @@ export function DoctorChangeQueuePage() {
       ),
     },
     {
-      key: "contact", header: "Contact",
+      key: "contact", header: tr("Contact"),
       render: (r) => (
         <div className="appsCell">
           <span className="appsCellText">{r.email || "—"}</span>
@@ -72,31 +73,31 @@ export function DoctorChangeQueuePage() {
         </div>
       ),
     },
-    { key: "changes", header: "Changes", width: 140, render: (r) => <span className="appsCellText">{r.changedFieldCount} {r.changedFieldCount === 1 ? "field" : "fields"}</span> },
-    { key: "submitted", header: "Submitted", width: 130, render: (r) => <span className="appsCellDate">{formatDate(r.createdAt)}</span> },
-    { key: "status", header: "Status", width: 170, render: (r) => <StatusPill value={r.status} kind="profileChange" /> },
+    { key: "changes", header: tr("Changes"), width: 140, render: (r) => <span className="appsCellText">{r.changedFieldCount} {r.changedFieldCount === 1 ? "field" : "fields"}</span> },
+    { key: "submitted", header: tr("Submitted"), width: 130, render: (r) => <span className="appsCellDate">{formatDate(r.createdAt)}</span> },
+    { key: "status", header: tr("Status"), width: 170, render: (r) => <StatusPill value={r.status} kind="profileChange" /> },
   ];
 
   return (
     <div className="appsPage">
-      <PageHeader title="Doctor profile changes" subtitle="Review profile updates, qualifications, licenses, experience and documents sent by registered doctors." />
+      <PageHeader title={tr("Doctor profile changes")} subtitle={tr("Review profile updates, qualifications, licenses, experience and documents sent by registered doctors.")} />
       <Card flush className="p4aCard">
         <div className="appsToolbar">
           <Tabs
-            ariaLabel="Request status"
+            ariaLabel={tr("Request status")}
             active={status}
             onChange={(id) => go({ status: id as TabKey, page: 1 })}
             items={TABS.map((t) => ({ id: t.id, label: t.label, count: counts[t.id] ?? (loading ? null : 0) }))}
           />
           <div className="appsFilterRow">
-            <ListSearch value={q} label="Search change requests" placeholder="Search doctor name, email or phone" onSearch={(v) => go({ search: v, page: 1 })} />
+            <ListSearch value={q} label={tr("Search change requests")} placeholder={tr("Search doctor name, email or phone")} onSearch={(v) => go({ search: v, page: 1 })} />
           </div>
         </div>
         {error ? (
           <div className="appsStateBox"><ErrorState message={error} onRetry={() => setReloadKey((k) => k + 1)} /></div>
         ) : (
           <DataTable
-            caption="Doctor profile change requests"
+            caption={tr("Doctor profile change requests")}
             columns={columns}
             rows={items}
             loading={loading}
@@ -105,8 +106,8 @@ export function DoctorChangeQueuePage() {
             onRowClick={(r) => navigate(`/doctor-changes/${r.id}`)}
             empty={
               <div>
-                <EmptyState title={q ? "No matching requests" : "Nothing here"} text={q ? "Try a different search." : status === "PENDING" ? "No doctor profile changes are waiting for review." : "No requests with this status."} />
-                {q && <Button compact onClick={() => go({ search: "", page: 1 })}>Clear search</Button>}
+                <EmptyState title={q ? tr("No matching requests") : tr("Nothing here")} text={q ? tr("Try a different search.") : status === "PENDING" ? tr("No doctor profile changes are waiting for review.") : tr("No requests with this status.")} />
+                {q && <Button compact onClick={() => go({ search: "", page: 1 })}>{tr("Clear search")}</Button>}
               </div>
             }
           />

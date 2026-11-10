@@ -1,3 +1,4 @@
+import { tr } from "../i18n";
 import { useEffect, useState } from "react";
 import type { AdminHireRequestsResponse } from "../types";
 import { getAdminHireRequests } from "../api";
@@ -9,17 +10,15 @@ import { formatDate, nextAction, type NextAction } from "../lib/format";
 type Row = AdminHireRequestsResponse["hireRequests"][number];
 type Meta = AdminHireRequestsResponse["meta"];
 
-// Tabs combine the two existing URL filters: `attention` (what needs doing) and `status` (request status).
+// Three simple tabs: what needs the platform now, what is waiting on someone else, and what is finished.
 const TABS: Array<{ id: string; label: string; attention?: string; status?: string; count: (m: Meta) => number }> = [
-  { id: "decision", label: "Needs your decision", attention: "decision", count: (m) => m.pendingReleaseCount },
-  { id: "complete", label: "Ready to complete", attention: "complete", count: (m) => m.placementsReadyCount },
-  { id: "consent", label: "Waiting for doctor", attention: "consent", count: (m) => m.pendingConsentCount },
-  { id: "SUBMITTED", label: "Submitted", status: "SUBMITTED", count: (m) => m.counts.submitted },
-  { id: "IN_COORDINATION", label: "In coordination", status: "IN_COORDINATION", count: (m) => m.counts.inCoordination },
-  { id: "COMPLETED", label: "Completed", status: "COMPLETED", count: (m) => m.counts.completed },
-  { id: "CANCELLED", label: "Cancelled", status: "CANCELLED", count: (m) => m.counts.cancelled },
-  { id: "ALL", label: "All", count: (m) => m.counts.submitted + m.counts.inCoordination + m.counts.completed + m.counts.cancelled },
+  { id: "action", label: tr("Needs your action"), attention: "action", count: (m) => m.tabs?.action ?? 0 },
+  { id: "waiting", label: tr("In progress"), attention: "waiting", count: (m) => m.tabs?.waiting ?? 0 },
+  { id: "done", label: tr("Done"), status: "COMPLETED,CANCELLED", count: (m) => m.tabs?.done ?? 0 },
+  { id: "ALL", label: tr("All"), count: (m) => m.counts.submitted + m.counts.inCoordination + m.counts.completed + m.counts.cancelled },
 ];
+// Older links (Overview, notifications) still work: their filter is kept and the closest tab is shown as active
+const LEGACY_TAB: Record<string, string> = { decision: "action", complete: "action", consent: "waiting", SUBMITTED: "waiting", IN_COORDINATION: "waiting", COMPLETED: "done", CANCELLED: "done" };
 
 const RANK: Record<NextAction["kind"], number> = { decide: 0, complete: 1, wait: 2, none: 3, done: 4 };
 
@@ -32,11 +31,13 @@ function topAction(hr: Row): NextAction | null {
 export function HireRequestsQueuePage() {
   const { navigate, search } = useRouter();
   const params = new URLSearchParams(search);
+  // No filter in the URL opens "Needs your action"
+  const noFilter = !params.get("status") && !params.get("attention");
   const status = params.get("status") || "ALL";
-  const attention = params.get("attention") || "";
+  const attention = params.get("attention") || (noFilter ? "action" : "");
   const term = params.get("search") || "";
   const page = Math.max(1, parseInt(params.get("page") || "1", 10) || 1);
-  const active = attention || (TABS.some((t) => t.id === status) ? status : "ALL");
+  const active = TABS.find((t) => (t.attention && t.attention === attention) || (t.status && t.status === status))?.id ?? LEGACY_TAB[attention] ?? LEGACY_TAB[status] ?? "ALL";
 
   const [data, setData] = useState<AdminHireRequestsResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -49,7 +50,7 @@ export function HireRequestsQueuePage() {
     setError(null);
     getAdminHireRequests({ status, attention, search: term, page, limit: 20 })
       .then((d) => alive && setData(d))
-      .catch((e) => alive && setError(e.message || "Could not load hire requests."))
+      .catch((e) => alive && setError(e.message || tr("Could not load hire requests.")))
       .finally(() => alive && setLoading(false));
     return () => { alive = false; };
   }, [status, attention, term, page, reloadKey]);
@@ -60,6 +61,7 @@ export function HireRequestsQueuePage() {
     const t = next.search ?? term;
     if (tab?.status) n.set("status", tab.status);
     if (tab?.attention) n.set("attention", tab.attention);
+    if (tab?.id === "ALL") n.set("status", "ALL");
     if (t) n.set("search", t);
     if (next.page && next.page > 1) n.set("page", String(next.page));
     const str = n.toString();
@@ -68,7 +70,7 @@ export function HireRequestsQueuePage() {
 
   const columns: DataColumn<Row>[] = [
     {
-      key: "job", header: "Job", width: "26%",
+      key: "job", header: tr("Job"), width: "26%",
       render: (hr) => (
         <div className="appsCell">
           <span className="uiCellPrimary">{hr.job.title}</span>
@@ -77,7 +79,7 @@ export function HireRequestsQueuePage() {
       ),
     },
     {
-      key: "hospital", header: "Hospital",
+      key: "hospital", header: tr("Hospital"),
       render: (hr) => (
         <div className="appsCell">
           <span className="appsCellText">{hr.facility.name}</span>
@@ -86,7 +88,7 @@ export function HireRequestsQueuePage() {
       ),
     },
     {
-      key: "applicants", header: "Doctors", width: 160,
+      key: "applicants", header: tr("Doctors"), width: 160,
       render: (hr) => (
         <div className="appsCell">
           <span className="appsCellText">{hr.items.length} {hr.items.length === 1 ? "doctor" : "doctors"}</span>
@@ -95,37 +97,37 @@ export function HireRequestsQueuePage() {
       ),
     },
     {
-      key: "next", header: "Next step", width: "24%",
+      key: "next", header: tr("Next step"), width: "24%",
       render: (hr) => {
         const a = topAction(hr);
         if (!a) return <span className="uiMuted">—</span>;
         return <span className={a.kind === "decide" || a.kind === "complete" ? "p4aNextNeeds" : "appsCellText"}>{a.text}</span>;
       },
     },
-    { key: "status", header: "Status", width: 150, render: (hr) => <StatusPill value={hr.status} kind="hireRequest" /> },
-    { key: "submitted", header: "Submitted", width: 120, render: (hr) => <span className="appsCellDate">{formatDate(hr.submittedAt)}</span> },
+    { key: "status", header: tr("Status"), width: 150, render: (hr) => <StatusPill value={hr.status} kind="hireRequest" /> },
+    { key: "submitted", header: tr("Submitted"), width: 120, render: (hr) => <span className="appsCellDate">{formatDate(hr.submittedAt)}</span> },
   ];
 
   return (
     <div className="appsPage">
-      <PageHeader title="Hire requests" subtitle="Requests from hospitals to hire doctors who applied through the platform. Open a request to see its doctors, who needs to act next, and the history." />
+      <PageHeader title={tr("Hire requests")} subtitle={tr("Requests from hospitals to hire doctors who applied through the platform. Open a request to see its doctors, who needs to act next, and the history.")} />
       <Card flush className="p4aCard">
         <div className="appsToolbar">
           <Tabs
-            ariaLabel="Hire request filter"
+            ariaLabel={tr("Hire request filter")}
             active={active}
             onChange={(id) => go({ tab: id, page: 1 })}
             items={TABS.map((t) => ({ id: t.id, label: t.label, count: data ? t.count(data.meta) : null }))}
           />
           <div className="appsFilterRow">
-            <ListSearch value={term} label="Search hire requests" placeholder="Search hospital, job or candidate code" onSearch={(v) => go({ search: v, page: 1 })} />
+            <ListSearch value={term} label={tr("Search hire requests")} placeholder={tr("Search hospital, job or candidate code")} onSearch={(v) => go({ search: v, page: 1 })} />
           </div>
         </div>
         {error ? (
           <div className="appsStateBox"><ErrorState message={error} onRetry={() => setReloadKey((k) => k + 1)} /></div>
         ) : (
           <DataTable
-            caption="Hire requests"
+            caption={tr("Hire requests")}
             columns={columns}
             rows={data?.hireRequests ?? []}
             loading={loading}
@@ -134,8 +136,8 @@ export function HireRequestsQueuePage() {
             onRowClick={(hr) => navigate(`/hire-requests/${hr.id}`)}
             empty={
               <div>
-                <EmptyState title={term ? "No matching hire requests" : "Nothing here"} text={term ? "Try a different search." : "No hire requests match this filter."} />
-                {term && <Button compact onClick={() => go({ search: "", page: 1 })}>Clear search</Button>}
+                <EmptyState title={term ? tr("No matching hire requests") : tr("Nothing here")} text={term ? tr("Try a different search.") : tr("No hire requests match this filter.")} />
+                {term && <Button compact onClick={() => go({ search: "", page: 1 })}>{tr("Clear search")}</Button>}
               </div>
             }
           />

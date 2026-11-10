@@ -1,3 +1,4 @@
+import { tr } from "../i18n";
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import type { HcFilterState, HcOption, HcOptions, HcSavedSearch } from "../types";
 import { HcMultiSelect } from "./HcMultiSelect";
@@ -48,10 +49,10 @@ export function ChipSelect({ label, options, value, onChange, single, searchable
       {open && (
         <div className="talentPopover" id={`${id}-panel`} role="group" aria-label={label}>
           {searchable && (
-            <input type="search" className="talentInput talentPopoverSearch" placeholder="Search" aria-label={`Search ${label}`} value={term} onChange={(e) => setTerm(e.target.value)} autoFocus />
+            <input type="search" className="talentInput talentPopoverSearch" placeholder={tr("Search")} aria-label={tr("Search {what}", { what: label })} value={term} onChange={(e) => setTerm(e.target.value)} autoFocus />
           )}
           <div className="talentPopoverList">
-            {shown.length === 0 && <div className="uiMuted talentPopoverEmpty">No matches</div>}
+            {shown.length === 0 && <div className="uiMuted talentPopoverEmpty">{tr("No matches")}</div>}
             {shown.map((o) => {
               const checked = value.includes(o.value);
               return (
@@ -69,7 +70,7 @@ export function ChipSelect({ label, options, value, onChange, single, searchable
             })}
           </div>
           {value.length > 0 && (
-            <button type="button" className="talentPopoverClear" onClick={() => { onChange([]); setOpen(false); btnRef.current?.focus(); }}>Clear</button>
+            <button type="button" className="talentPopoverClear" onClick={() => { onChange([]); setOpen(false); btnRef.current?.focus(); }}>{tr("Clear")}</button>
           )}
         </div>
       )}
@@ -111,23 +112,23 @@ export function SavedSearchMenu({ saved, activeId, onRun, onRename, onDelete }: 
   return (
     <div className="talentMenu" ref={rootRef}>
       <button type="button" ref={btnRef} className="secondaryButton talentSavedBtn" aria-haspopup="true" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
-        Saved searches{saved.length ? ` (${saved.length})` : ""}
+        {tr("Saved searches")}{saved.length ? ` (${saved.length})` : ""}
         <Caret />
       </button>
       {open && (
-        <div className="talentPopover talentSavedPanel talentMenu-right" role="group" aria-label="Saved searches">
+        <div className="talentPopover talentSavedPanel talentMenu-right" role="group" aria-label={tr("Saved searches")}>
           {saved.length === 0 ? (
-            <p className="talentPopoverEmpty uiMuted">No saved searches yet. Set filters, then choose "Save this search". Saved searches are private to you.</p>
+            <p className="talentPopoverEmpty uiMuted">{tr("No saved searches yet. Set filters, then choose \"Save this search\". Saved searches are private to you.")}</p>
           ) : (
             <ul className="talentSavedList">
               {saved.map((s) => (
                 <li key={s.id} className={`talentSavedRow ${s.id === activeId ? "talentSavedRowOn" : ""}`}>
-                  <button type="button" className="talentSavedRun" onClick={close(() => onRun(s))} title="Run this search">
+                  <button type="button" className="talentSavedRun" onClick={close(() => onRun(s))} title={tr("Run this search")}>
                     <span className="talentSavedName">{s.name}</span>
-                    {s.id === activeId && <span className="talentSavedActive">Active</span>}
+                    {s.id === activeId && <span className="talentSavedActive">{tr("Active")}</span>}
                   </button>
-                  <button type="button" className="talentIconBtn" aria-label={`Rename ${s.name}`} onClick={close(() => onRename(s))}>Rename</button>
-                  <button type="button" className="talentIconBtn talentIconBtnDanger" aria-label={`Delete ${s.name}`} onClick={close(() => onDelete(s))}>Delete</button>
+                  <button type="button" className="talentIconBtn" aria-label={tr("Rename {name}", { name: s.name })} onClick={close(() => onRename(s))}>{tr("Rename")}</button>
+                  <button type="button" className="talentIconBtn talentIconBtnDanger" aria-label={tr("Delete {name}", { name: s.name })} onClick={close(() => onDelete(s))}>{tr("Delete")}</button>
                 </li>
               ))}
             </ul>
@@ -156,7 +157,7 @@ export function MoreFiltersDrawer({ filters, options, onApply, onClose }: { filt
   const apply = () => {
     const min = draft.minYears.trim();
     const max = draft.maxYears.trim();
-    if (min && max && Number(min) > Number(max)) return setError("\"From\" years cannot be more than \"to\" years.");
+    if (min && max && Number(min) > Number(max)) return setError(tr("\"From\" years cannot be more than \"to\" years."));
     onApply(draft);
   };
   const reset = () => setDraft({ residence: [], nationality: [], minYears: "", maxYears: "", qualification: "", certification: "", hasCertificates: "", dataflow: [] });
@@ -165,32 +166,32 @@ export function MoreFiltersDrawer({ filters, options, onApply, onClose }: { filt
     <div className="modalBackdrop jobDrawerBackdrop" role="presentation" onClick={onClose}>
       <aside className="jobDrawer talentDrawer" role="dialog" aria-modal="true" aria-labelledby="talentDrawerTitle" onClick={(e) => e.stopPropagation()}>
         <header className="jobDrawerHead">
-          <h2 id="talentDrawerTitle" className="uiCardTitle">More filters</h2>
-          <button type="button" className="talentCloseBtn" onClick={onClose} aria-label="Close">
+          <h2 id="talentDrawerTitle" className="uiCardTitle">{tr("More filters")}</h2>
+          <button type="button" className="talentCloseBtn" onClick={onClose} aria-label={tr("Close")}>
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12" /></svg>
           </button>
         </header>
         <div className="talentDrawerBody">
-          <HcMultiSelect label="Country of residence" options={options?.worldCountries ?? []} value={draft.residence} onChange={(v) => set("residence", v)} searchable />
-          <HcMultiSelect label="Nationality" options={options?.worldCountries ?? []} value={draft.nationality} onChange={(v) => set("nationality", v)} searchable />
+          <HcMultiSelect label={tr("Country of residence")} options={options?.worldCountries ?? []} value={draft.residence} onChange={(v) => set("residence", v)} searchable />
+          <HcMultiSelect label={tr("Nationality")} options={options?.worldCountries ?? []} value={draft.nationality} onChange={(v) => set("nationality", v)} searchable />
           <div className="talentField">
-            <span className="appLabel" id="talent-exp">Years of experience</span>
+            <span className="appLabel" id="talent-exp">{tr("Years of experience")}</span>
             <div className="talentRange" role="group" aria-labelledby="talent-exp">
-              <input type="number" min={0} max={70} className="talentInput" placeholder="From" aria-label="Minimum years of experience" value={draft.minYears} onChange={(e) => set("minYears", e.target.value)} />
+              <input type="number" min={0} max={70} className="talentInput" placeholder={tr("From")} aria-label={tr("Minimum years of experience")} value={draft.minYears} onChange={(e) => set("minYears", e.target.value)} />
               <span aria-hidden="true">to</span>
-              <input type="number" min={0} max={70} className="talentInput" placeholder="Any" aria-label="Maximum years of experience" value={draft.maxYears} onChange={(e) => set("maxYears", e.target.value)} />
+              <input type="number" min={0} max={70} className="talentInput" placeholder={tr("Any")} aria-label={tr("Maximum years of experience")} value={draft.maxYears} onChange={(e) => set("maxYears", e.target.value)} />
             </div>
           </div>
           <div className="talentField">
-            <label className="appLabel" htmlFor="talent-qual">Qualification</label>
-            <input id="talent-qual" className="talentInput" placeholder="Degree or institution" maxLength={100} value={draft.qualification} onChange={(e) => set("qualification", e.target.value)} />
+            <label className="appLabel" htmlFor="talent-qual">{tr("Qualification")}</label>
+            <input id="talent-qual" className="talentInput" placeholder={tr("Degree or institution")} maxLength={100} value={draft.qualification} onChange={(e) => set("qualification", e.target.value)} />
           </div>
           <div className="talentField">
-            <label className="appLabel" htmlFor="talent-cert">Certification</label>
-            <input id="talent-cert" className="talentInput" placeholder="Title or issuer" maxLength={100} value={draft.certification} onChange={(e) => set("certification", e.target.value)} />
+            <label className="appLabel" htmlFor="talent-cert">{tr("Certification")}</label>
+            <input id="talent-cert" className="talentInput" placeholder={tr("Title or issuer")} maxLength={100} value={draft.certification} onChange={(e) => set("certification", e.target.value)} />
           </div>
           <fieldset className="talentField talentSegment">
-            <legend className="appLabel">Certificates</legend>
+            <legend className="appLabel">{tr("Certificates")}</legend>
             {([["", "Any"], ["true", "Has certificates"], ["false", "No certificates"]] as const).map(([v, l]) => (
               <label key={v} className={`talentSegmentItem ${draft.hasCertificates === v ? "talentSegmentOn" : ""}`}>
                 <input type="radio" name="talent-hascert" checked={draft.hasCertificates === v} onChange={() => set("hasCertificates", v)} />
@@ -199,7 +200,7 @@ export function MoreFiltersDrawer({ filters, options, onApply, onClose }: { filt
             ))}
           </fieldset>
           <fieldset className="talentField">
-            <legend className="appLabel">DataFlow</legend>
+            <legend className="appLabel">{tr("DataFlow")}</legend>
             <div className="talentChecks">
               {(options?.dataflowStatuses ?? []).map((o) => (
                 <label key={o.value} className="talentPopoverItem">
@@ -212,8 +213,8 @@ export function MoreFiltersDrawer({ filters, options, onApply, onClose }: { filt
           {error && <div className="appInlineError" role="alert">{error}</div>}
         </div>
         <footer className="talentDrawerFoot">
-          <button type="button" className="secondaryButton" onClick={reset}>Reset</button>
-          <button type="button" className="btnApproveAction" onClick={apply}>Apply filters</button>
+          <button type="button" className="secondaryButton" onClick={reset}>{tr("Reset")}</button>
+          <button type="button" className="btnApproveAction" onClick={apply}>{tr("Apply filters")}</button>
         </footer>
       </aside>
     </div>

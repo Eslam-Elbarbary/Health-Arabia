@@ -39,7 +39,7 @@ export function KpiStatsBar({ scope = "all", counts, activeRole, activeStatus, o
           </div>
           <div className="kpiValue">{healthcare ? counts.doctorsPending : counts.facilitiesPending}</div>
           <div className="kpiSubtitle">
-            {healthcare ? "Healthcare registrations awaiting review" : "Hospital registrations awaiting review"}
+            {healthcare ? "Healthcare registrations awaiting review" : "Facility registrations awaiting review"}
           </div>
         </div>
       </section>

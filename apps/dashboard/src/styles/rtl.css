@@ -1,0 +1,71 @@
+/* Arabic (right to left). The layout mirrors through dir="rtl" on <html>; these rules fix the spots that use left/right. */
+html[lang="ar"] { --font-sans: "IBM Plex Sans Arabic", "Inter Variable", system-ui, sans-serif; }
+html[lang="ar"] body { font-family: var(--font-sans); }
+/* Arabic letters need a little more line height and no uppercase/letter spacing */
+html[lang="ar"] .uiTable th,
+html[lang="ar"] .p4aFields dt,
+html[lang="ar"] .appField dt,
+html[lang="ar"] .officerEyebrow,
+html[lang="ar"] .hdStep,
+html[lang="ar"] .navGroupTitle,
+html[lang="ar"] .wsFacts dt,
+html[lang="ar"] .mdPreviewMeta dt { letter-spacing: 0; text-transform: none; }
+
+[dir="rtl"] .uiTable th,
+[dir="rtl"] .uiTable td { text-align: right; }
+[dir="rtl"] .uiTableChevronCell { text-align: left; }
+[dir="rtl"] .uiTableChevronCell svg,
+[dir="rtl"] .breadcrumbBack svg,
+[dir="rtl"] .pageHeaderBack svg { transform: scaleX(-1); }
+[dir="rtl"] .pbName,
+[dir="rtl"] .hdItem,
+[dir="rtl"] .wsJob { text-align: right; }
+
+/* Language switch in the top bar */
+.langToggle {
+  min-width: 52px;
+  height: 36px;
+  padding: 0 12px;
+  border: 1px solid var(--gray-200);
+  border-radius: 10px;
+  background: #fff;
+  color: var(--gray-700);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.langToggle:hover { border-color: var(--brand-teal); color: var(--brand-teal); }
+.langToggle:focus-visible { outline: 2px solid var(--brand-teal); outline-offset: 2px; }
+.langToggle:lang(ar) { font-family: "IBM Plex Sans Arabic", sans-serif; }
+
+/* Sidebar on the right in Arabic */
+[dir="rtl"] .adminSidebar { left: auto; right: 0; border-right: 0; border-left: 1px solid var(--border); }
+[dir="rtl"] .adminMainArea { margin-left: 0; margin-right: var(--sidebar-width); }
+@media (max-width: 860px) {
+  [dir="rtl"] .adminSidebar { transform: translateX(100%); }
+  [dir="rtl"] .adminSidebar.sidebarOpen { transform: translateX(0); }
+}
+
+/* Direction icons point the other way in Arabic (back link, row chevrons, prev/next) */
+[dir="rtl"] .uiBackLink svg,
+[dir="rtl"] .uiTableChevronCell svg,
+[dir="rtl"] .paginationBtn svg { transform: scaleX(-1); }
+[dir="rtl"] .mdNav { transform: translateY(-50%) scaleX(-1); }
+[dir="rtl"] .mdNavPrev { left: auto; right: 12px; }
+[dir="rtl"] .mdNavNext { right: auto; left: 12px; }
+/* Phone numbers, emails, codes and links stay left to right inside Arabic text */
+[dir="rtl"] input[type="email"],
+[dir="rtl"] input[type="tel"],
+[dir="rtl"] input[type="url"],
+[dir="rtl"] input[inputmode="url"],
+[dir="rtl"] .officerValue,
+[dir="rtl"] .cellTrunc { direction: ltr; unicode-bidi: plaintext; }
+[dir="rtl"] input[type="email"],
+[dir="rtl"] input[type="tel"],
+[dir="rtl"] input[type="url"] { text-align: right; }
+/* Phone numbers and emails inside table cells and timelines */
+[dir="rtl"] a[href^="tel:"],
+[dir="rtl"] a[href^="mailto:"] { direction: ltr; unicode-bidi: isolate; }
+
+.loginLangToggle { position: absolute; top: 20px; inset-inline-end: 20px; z-index: 2; }

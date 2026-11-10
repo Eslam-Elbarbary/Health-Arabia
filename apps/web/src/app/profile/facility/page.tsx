@@ -55,6 +55,9 @@ export default function FacilityProfilePage() {
   const [logoFailed, setLogoFailed] = useState(false);
   useEffect(() => setLogoFailed(false), [profile?.logoUrl]);
   const [activeChangeRequest, setActiveChangeRequest] = useState<ActiveChangeRequest | null>(null);
+  const [accountStatus, setAccountStatus] = useState<string | null>(null);
+  // Change requests are accepted only for approved accounts (the API enforces the same rule)
+  const canEdit = accountStatus === "APPROVED";
   const [referenceData, setReferenceData] = useState<ReferenceData>({
     countries: [],
     cities: [],
@@ -120,6 +123,7 @@ export default function FacilityProfilePage() {
       const json = await res.json();
       setProfile(json.profile);
       setActiveChangeRequest(json.activeChangeRequest);
+      setAccountStatus(json.accountStatus ?? null);
       if (json.referenceData) {
         setReferenceData(json.referenceData);
       }
@@ -290,13 +294,16 @@ export default function FacilityProfilePage() {
               </div>
 
               <div className={styles.profileHeroActions}>
-                <button
-                  type="button"
-                  onClick={() => setIsEditModalOpen(true)}
-                  className={styles.btnOutlineWhite}
-                >
-                  Edit Profile
-                </button>
+                {/* Editing opens only after the account is approved */}
+                {canEdit ? (
+                  <button
+                    type="button"
+                    onClick={() => setIsEditModalOpen(true)}
+                    className={styles.btnOutlineWhite}
+                  >
+                    Edit Profile
+                  </button>
+                ) : null}
                 {/* Route to dedicated Figma 440:3528 Request Medical Staff page */}
                 <Link href="/request-medical-staff" className={styles.btnSolidTeal}>
                   Request Medical Staff
@@ -307,6 +314,16 @@ export default function FacilityProfilePage() {
 
           {/* Main Content matching Figma 430:4258 */}
           <main className={`${styles.portalMain} ${styles.profileMain} ${styles.profileStack}`}>
+            {!canEdit && accountStatus ? (
+              <div className={styles.notice} role="status">
+                <p className={`${styles.noticeBody} ${styles.noticeText}`}>
+                  {accountStatus === "PENDING_REVIEW"
+                    ? "Your account is under review. You can edit your profile once it is approved."
+                    : "Profile editing is not available for this account. Please contact Health Arabia support."}
+                </p>
+              </div>
+            ) : null}
+
             {/* Transient Success Feedback Notification */}
             {feedbackMessage && (
               <div className={`${styles.notice} ${styles.noticeSuccess}`} role="status">
@@ -574,7 +591,7 @@ export default function FacilityProfilePage() {
           </main>
 
           {/* EDIT PROFILE MODAL: ALL Editable Fields Included */}
-          {isEditModalOpen && (
+          {isEditModalOpen && canEdit && (
             <div className={styles.modalBackdrop} onClick={() => setIsEditModalOpen(false)}>
               <div
                 className={`${styles.modalCard} ${styles.modalCardWide}`}

@@ -1,3 +1,4 @@
+import { tr } from "../i18n";
 import { useEffect, useState } from "react";
 import type { DoctorChangeDetail } from "../types";
 import { getDoctorChangeRequestDetail, approveDoctorChangeRequest, rejectDoctorChangeRequest } from "../api";
@@ -26,7 +27,7 @@ export function DoctorChangeDetailPage({ requestId, onActionComplete }: Props) {
     try {
       setDetail(await getDoctorChangeRequestDetail(requestId));
     } catch (err: any) {
-      setError(err.message || "Could not load this change request.");
+      setError(err.message || tr("Could not load this change request."));
     } finally {
       setLoading(false);
     }
@@ -37,12 +38,12 @@ export function DoctorChangeDetailPage({ requestId, onActionComplete }: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [requestId]);
 
-  if (loading) return <div className="appsPage"><LoadingState text="Loading change request..." /></div>;
+  if (loading) return <div className="appsPage"><LoadingState text={tr("Loading change request...")} /></div>;
   if (error || !detail) {
     return (
       <div className="appsPage">
-        <PageHeader title="Doctor profile change" back={{ label: "Doctor profile changes", to: "/doctor-changes" }} />
-        <ErrorState message={error || "Change request not found."} onRetry={fetchDetail} />
+        <PageHeader title={tr("Doctor profile change")} back={{ label: tr("Doctor profile changes"), to: "/doctor-changes" }} />
+        <ErrorState message={error || tr("Change request not found.")} onRetry={fetchDetail} />
       </div>
     );
   }
@@ -62,43 +63,43 @@ export function DoctorChangeDetailPage({ requestId, onActionComplete }: Props) {
       reviewerName={detail.reviewer?.name}
       rejectionReason={detail.rejectionReason}
       details={[
-        ["Doctor", doctor.fullName],
-        ["Email", doctor.email],
-        ["Mobile", doctor.mobileE164],
-        ["Account", <StatusPill value={doctor.accountStatus} kind="account" />],
-        ["Sent", formatDateTime(detail.createdAt)],
+        [tr("Doctor"), doctor.fullName],
+        [tr("Email"), doctor.email],
+        [tr("Mobile"), doctor.mobileE164],
+        [tr("Account"), <StatusPill value={doctor.accountStatus} kind="account" />],
+        [tr("Sent"), formatDateTime(detail.createdAt)],
       ]}
-      approveText={<>All proposed details, qualifications, licenses, experience, languages and files for <strong>{doctor.fullName}</strong> will be applied to the live profile. This is saved in the history.</>}
+      approveText={<>{tr("All proposed details, qualifications, licenses, experience, languages and files for")} <strong>{doctor.fullName}</strong> {tr("will be applied to the live profile. This is saved in the history.")}</>}
       onApprove={async () => {
         await approveDoctorChangeRequest(requestId);
-        onActionComplete("Doctor profile changes approved and made live.");
+        onActionComplete(tr("Doctor profile changes approved and made live."));
         navigate("/doctor-changes");
       }}
       onReject={async (reason) => {
         await rejectDoctorChangeRequest(requestId, reason);
-        onActionComplete("Doctor profile changes rejected. The live profile did not change.");
+        onActionComplete(tr("Doctor profile changes rejected. The live profile did not change."));
         navigate("/doctor-changes");
       }}
     >
       <DiffTable comparisons={comparisons} />
-      <ListDiff title="Preferred countries" diff={lists.preferredCountries} render={(c) => c} />
-      <ListDiff title="Additional specialties" diff={lists.additionalSpecialties} render={(s) => s} />
+      <ListDiff title={tr("Preferred countries")} diff={lists.preferredCountries} render={(c) => c} />
+      <ListDiff title={tr("Additional specialties")} diff={lists.additionalSpecialties} render={(s) => s} />
       <ListDiff
-        title="Education"
+        title={tr("Education")}
         diff={lists.educations}
-        render={(e: any) => <><strong>{e.degree}</strong><span className="uiCellSecondary">{[e.institution, e.graduationYear ? `Graduated ${e.graduationYear}` : null, e.isPrimary ? "Main qualification" : null].filter(Boolean).join(" · ")}</span></>}
+        render={(e: any) => <><strong>{e.degree}</strong><span className="uiCellSecondary">{[e.institution, e.graduationYear ? tr("Graduated {year}", { year: e.graduationYear }) : null, e.isPrimary ? "Main qualification" : null].filter(Boolean).join(" · ")}</span></>}
       />
       <ListDiff
-        title="Licenses"
+        title={tr("Licenses")}
         diff={lists.licenses}
-        render={(l: any) => <><strong>{codeText(l.licenseType)}</strong><span className="uiCellSecondary">{[`No. ${l.registrationNumber}`, l.issuingAuthority, l.expiryDate ? `Expires ${formatDate(l.expiryDate)}` : null].filter(Boolean).join(" · ")}</span></>}
+        render={(l: any) => <><strong>{codeText(l.licenseType)}</strong><span className="uiCellSecondary">{[tr("No. {n}", { n: l.registrationNumber }), l.issuingAuthority, l.expiryDate ? tr("Expires {date}", { date: formatDate(l.expiryDate) }) : null].filter(Boolean).join(" · ")}</span></>}
       />
       <ListDiff
-        title="Experience"
+        title={tr("Experience")}
         diff={lists.experiences}
-        render={(x: any) => <><strong>{x.position}</strong><span className="uiCellSecondary">{x.organization} · {year(x.startDate) || "—"} – {year(x.endDate) || "Present"}</span>{x.responsibilities && <span className="uiCellSecondary">{x.responsibilities}</span>}</>}
+        render={(x: any) => <><strong>{x.position}</strong><span className="uiCellSecondary">{x.organization} · {year(x.startDate) || "—"} – {year(x.endDate) || tr("Present")}</span>{x.responsibilities && <span className="uiCellSecondary">{x.responsibilities}</span>}</>}
       />
-      <ListDiff title="Languages" diff={lists.languages} render={(l: any) => `${l.language} (${codeText(l.proficiency)})`} />
+      <ListDiff title={tr("Languages")} diff={lists.languages} render={(l: any) => `${l.language} (${codeText(l.proficiency)})`} />
     </ChangeRequestPage>
   );
 }

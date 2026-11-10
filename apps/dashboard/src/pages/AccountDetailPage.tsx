@@ -1,3 +1,4 @@
+import { tr } from "../i18n";
 import { useEffect, useState, type ReactNode } from "react";
 import type { AccountDetail } from "../types";
 import { getAccountDetail, approveAccount, rejectAccount, suspendAccount, unsuspendAccount, getFileDownloadUrl, setFacilityPublicListing } from "../api";
@@ -27,12 +28,12 @@ function buildTimeline(account: AccountDetail): TimelineItem[] {
   return (account.auditLogs ?? []).map((log) => {
     const m = log.metadata ?? {};
     const status = m.previousStatus && m.newStatus ? `${statusLabel(String(m.previousStatus), "account")} → ${statusLabel(String(m.newStatus), "account")}` : null;
-    const reason = m.reason || m.note ? `Reason: ${m.reason || m.note}` : null;
+    const reason = m.reason || m.note ? tr("Reason: {reason}", { reason: m.reason || m.note }) : null;
     return {
       id: log.id,
       title: humanize(log.action),
       time: formatDateTime(log.createdAt),
-      meta: [log.actor ? `by ${log.actor}` : null, status, reason].filter(Boolean).join(" · "),
+      meta: [log.actor ? tr("by {name}", { name: log.actor }) : null, status, reason].filter(Boolean).join(" · "),
       tone: auditTone(log.action),
     };
   });
@@ -62,7 +63,7 @@ export function AccountDetailPage({ accountId, onActionComplete }: AccountDetail
     try {
       setAccount(await getAccountDetail(accountId));
     } catch (err: any) {
-      setError(err.message || "Could not load this registration. It may have been removed.");
+      setError(err.message || tr("Could not load this registration. It may have been removed."));
     } finally {
       setLoading(false);
     }
@@ -85,16 +86,16 @@ export function AccountDetailPage({ accountId, onActionComplete }: AccountDetail
   }, [account, path, navigate]);
 
   const queuePath = path === "/healthcare-registrations/:id" || account?.role === "DOCTOR" ? "/healthcare-registrations" : "/accounts";
-  const backLabel = queuePath === "/healthcare-registrations" ? "Healthcare registrations" : "Hospital registrations";
+  const backLabel = queuePath === "/healthcare-registrations" ? tr("Healthcare registrations") : tr("Facility registrations");
 
   if (loading) {
-    return <div className="appsPage"><LoadingState text="Loading registration..." /></div>;
+    return <div className="appsPage"><LoadingState text={tr("Loading registration...")} /></div>;
   }
   if (error || !account) {
     return (
       <div className="appsPage">
-        <PageHeader title="Registration" back={{ label: backLabel, to: queuePath }} />
-        <ErrorState message={error || "This registration could not be found."} onRetry={fetchDetail} />
+        <PageHeader title={tr("Registration")} back={{ label: backLabel, to: queuePath }} />
+        <ErrorState message={error || tr("This registration could not be found.")} onRetry={fetchDetail} />
       </div>
     );
   }
@@ -113,7 +114,7 @@ export function AccountDetailPage({ accountId, onActionComplete }: AccountDetail
     const text = reason.trim();
     const needsReason = dialog !== "approve" || isRejected;
     if (needsReason && text.length < 3) {
-      setActionError("Please give a reason of at least 3 characters.");
+      setActionError(tr("Please give a reason of at least 3 characters."));
       return;
     }
     setBusy(true);
@@ -122,13 +123,13 @@ export function AccountDetailPage({ accountId, onActionComplete }: AccountDetail
       let msg = "";
       if (dialog === "approve") {
         await approveAccount(account.id, text || undefined);
-        msg = `${name} is approved.`;
+        msg = tr("{name} is approved.", { name });
       } else if (dialog === "reject") {
         await rejectAccount(account.id, text);
-        msg = `${name} was rejected.`;
+        msg = tr("{name} was rejected.", { name });
       } else if (dialog === "suspend") {
         await suspendAccount(account.id, text);
-        msg = `${name} is suspended.`;
+        msg = tr("{name} is suspended.", { name });
       } else {
         await unsuspendAccount(account.id, text);
         msg = `${name} is approved again. The user must sign in again${account.role === "FACILITY" ? "; the public directory listing stays off until you turn it on" : ""}.`;
@@ -138,7 +139,7 @@ export function AccountDetailPage({ accountId, onActionComplete }: AccountDetail
       onActionComplete?.(msg);
       await fetchDetail();
     } catch (err: any) {
-      setActionError(err.message || "The action failed. Please try again.");
+      setActionError(err.message || tr("The action failed. Please try again."));
     } finally {
       setBusy(false);
     }
@@ -153,7 +154,7 @@ export function AccountDetailPage({ accountId, onActionComplete }: AccountDetail
       onActionComplete?.(result.message);
       await fetchDetail();
     } catch (err: any) {
-      setListingError(err.message || "Could not update the public listing.");
+      setListingError(err.message || tr("Could not update the public listing."));
     } finally {
       setListingBusy(false);
     }
@@ -166,81 +167,81 @@ export function AccountDetailPage({ accountId, onActionComplete }: AccountDetail
 
   const dialogs: Record<Exclude<Dialog, null>, { title: string; message: ReactNode; confirm: string; danger?: boolean; reasonLabel: string; required: boolean }> = {
     approve: {
-      title: isRejected ? "Approve this rejected registration?" : "Approve this registration?",
-      message: <>The account becomes approved and <strong>{name}</strong> gets access to the platform. Your decision is saved in the history.</>,
-      confirm: isRejected ? "Approve again" : "Approve",
-      reasonLabel: isRejected ? "Reason for approving again" : "Note",
+      title: isRejected ? tr("Approve this rejected registration?") : tr("Approve this registration?"),
+      message: <>{tr("The account becomes approved and")} <strong>{name}</strong> {tr("gets access to the platform. Your decision is saved in the history.")}</>,
+      confirm: isRejected ? tr("Approve again") : tr("Approve"),
+      reasonLabel: isRejected ? tr("Reason for approving again") : tr("Note"),
       required: isRejected,
     },
     reject: {
-      title: "Reject this registration?",
-      message: <>The account is declined and any open sessions are signed out. The reason is saved and shown to the applicant.</>,
-      confirm: "Reject",
+      title: tr("Reject this registration?"),
+      message: <>{tr("The account is declined and any open sessions are signed out. The reason is saved and shown to the applicant.")}</>,
+      confirm: tr("Reject"),
       danger: true,
-      reasonLabel: "Reason for rejection",
+      reasonLabel: tr("Reason for rejection"),
       required: true,
     },
     suspend: {
-      title: "Suspend this account?",
-      message: <><strong>{name}</strong> will be signed out everywhere and blocked from signing in.{account.role === "FACILITY" ? " If the hospital is listed publicly it is removed from the Hospitals directory." : ""} Applications, hire requests, chats and history are kept.</>,
-      confirm: "Suspend account",
+      title: tr("Suspend this account?"),
+      message: <><strong>{name}</strong> {tr("will be signed out everywhere and blocked from signing in.")}{account.role === "FACILITY" ? tr(" If the facility is shown on the website it is hidden.") : ""} {tr("Applications, hire requests, chats and history are kept.")}</>,
+      confirm: tr("Suspend account"),
       danger: true,
-      reasonLabel: "Reason for suspension",
+      reasonLabel: tr("Reason for suspension"),
       required: true,
     },
     unsuspend: {
-      title: "Lift the suspension?",
-      message: <><strong>{name}</strong> will be approved again and can sign in with a new session.{account.role === "FACILITY" ? " The hospital stays out of the public Hospitals directory until you turn the listing on again." : ""} The suspension stays in the history.</>,
-      confirm: "Unsuspend account",
-      reasonLabel: "Reason for lifting the suspension",
+      title: tr("Lift the suspension?"),
+      message: <><strong>{name}</strong> {tr("will be approved again and can sign in with a new session.")}{account.role === "FACILITY" ? tr(" The facility stays hidden from the website until you show it again.") : ""} {tr("The suspension stays in the history.")}</>,
+      confirm: tr("Unsuspend account"),
+      reasonLabel: tr("Reason for lifting the suspension"),
       required: true,
     },
   };
 
   const actionsCard = (
-    <Card title="Actions">
+    <Card title={tr("Actions")}>
       <div className="p4aSideActions">
         {isPending && (
           <>
-            <p className="appActionText">Check the details and documents, then approve or reject this registration.</p>
-            <Button variant="primary" onClick={() => openDialog("approve")}>Approve</Button>
-            <Button variant="danger" onClick={() => openDialog("reject")}>Reject</Button>
+            <p className="appActionText">{tr("Check the details and documents, then approve or reject this registration.")}</p>
+            <Button variant="primary" onClick={() => openDialog("approve")}>{tr("Approve")}</Button>
+            <Button variant="danger" onClick={() => openDialog("reject")}>{tr("Reject")}</Button>
           </>
         )}
         {isRejected && (
           <>
-            <p className="appActionText">Rejected by {reviewer} on {formatDate(account.reviewedAt)}.</p>
-            <Button variant="primary" onClick={() => openDialog("approve")}>Review again and approve</Button>
+            <p className="appActionText">{tr("Rejected by")} {reviewer} on {formatDate(account.reviewedAt)}.</p>
+            <Button variant="primary" onClick={() => openDialog("approve")}>{tr("Review again and approve")}</Button>
           </>
         )}
         {isApproved && (
           <>
-            <p className="appActionText">Approved by {reviewer} on {formatDate(account.reviewedAt)}.</p>
-            <Button variant="danger" onClick={() => openDialog("suspend")}>Suspend account</Button>
+            <p className="appActionText">{tr("Approved by")} {reviewer} on {formatDate(account.reviewedAt)}.</p>
+            <Button variant="danger" onClick={() => openDialog("suspend")}>{tr("Suspend account")}</Button>
           </>
         )}
         {isSuspended && (
           <>
-            <p className="appActionText">Suspended by {reviewer} on {formatDate(account.reviewedAt)}. Sign-in is blocked until the suspension is lifted.</p>
-            <Button variant="primary" onClick={() => openDialog("unsuspend")}>Unsuspend account</Button>
+            <p className="appActionText">{tr("Suspended by")} {reviewer} on {formatDate(account.reviewedAt)}{tr(". Sign-in is blocked until the suspension is lifted.")}</p>
+            <Button variant="primary" onClick={() => openDialog("unsuspend")}>{tr("Unsuspend account")}</Button>
           </>
         )}
-        {account.status === "DEACTIVATED" && <p className="appActionText">Closed through an account deletion request. Records are kept; this is final.</p>}
-        {account.status === "DRAFT" && <p className="appActionText">The applicant has not submitted this registration yet.</p>}
+        {account.status === "DEACTIVATED" && <p className="appActionText">{tr("Closed through an account deletion request. Records are kept; this is final.")}</p>}
+        {account.status === "DRAFT" && <p className="appActionText">{tr("The applicant has not submitted this registration yet.")}</p>}
 
         {f && (
           <div className="appPlacement">
-            <span className="appLabel">Public Hospitals directory</span>
-            <span className="appHint">{listed ? "Listed in the public directory." : "Not listed in the public directory."}</span>
+            <span className="appLabel">{tr("Public website")}</span>
+            <span className="appHint">{listed ? `Shown on the website${f.publicListing?.enabledAt ? ` since ${formatDate(f.publicListing.enabledAt)}` : ""}.` : tr("Hidden from the website.")}</span>
             {listingError && <div className="appInlineError" role="alert">{listingError}</div>}
             {listed ? (
-              <Button onClick={() => toggleListing(false)} loading={listingBusy}>{listingBusy ? "Updating..." : "Remove from directory"}</Button>
+              <Button onClick={() => toggleListing(false)} loading={listingBusy}>{listingBusy ? tr("Updating...") : tr("Hide from website")}</Button>
             ) : (
-              <Button onClick={() => toggleListing(true)} loading={listingBusy} disabled={!isApproved} title={!isApproved ? "Approve the hospital before listing it." : undefined}>
-                {listingBusy ? "Updating..." : "List in public directory"}
+              <Button onClick={() => toggleListing(true)} loading={listingBusy} disabled={!isApproved} title={!isApproved ? tr("Approve the facility first.") : undefined}>
+                {listingBusy ? tr("Updating...") : tr("Show on website")}
               </Button>
             )}
-            {!isApproved && !listed && <span className="appHint">Available after the hospital is approved.</span>}
+            {!isApproved && !listed && <span className="appHint">{tr("Available after the facility is approved.")}</span>}
           </div>
         )}
       </div>
@@ -250,110 +251,120 @@ export function AccountDetailPage({ accountId, onActionComplete }: AccountDetail
   const side = (
     <>
       {actionsCard}
-      <Card title="Account">
+      <Card title={tr("Account")}>
         <MetaList rows={[
-          ["Status", <StatusPill value={account.status} kind="account" />],
-          ["Email", account.email],
-          ["Mobile", account.mobileE164],
-          ["Registered", formatDate(account.createdAt)],
+          [tr("Status"), <StatusPill value={account.status} kind="account" />],
+          [tr("Email"), account.email],
+          account.role === "DOCTOR" ? [tr("Mobile"), account.mobileE164] : null,
+          [tr("Registered"), formatDate(account.createdAt)],
           account.submittedForReviewAt ? ["Submitted", formatDate(account.submittedForReviewAt)] : null,
-          account.reviewedAt ? ["Reviewed", `${formatDate(account.reviewedAt)} by ${reviewer}`] : null,
+          account.reviewedAt ? ["Reviewed", tr("{date} by {name}", { date: formatDate(account.reviewedAt), name: reviewer })] : null,
         ]} />
         {account.reviewNote && (
           <div className="appBlock">
-            <h3 className="appSubheading">Decision note</h3>
+            <h3 className="appSubheading">{tr("Decision note")}</h3>
             <p className="appNote">{account.reviewNote}</p>
           </div>
         )}
       </Card>
-      <Card title="History">
-        <Timeline items={showAllHistory ? history : history.slice(0, HISTORY_PREVIEW)} empty="No events recorded yet." />
+      <Card title={tr("History")}>
+        <Timeline items={showAllHistory ? history : history.slice(0, HISTORY_PREVIEW)} empty={tr("No events recorded yet.")} />
         {history.length > HISTORY_PREVIEW && (
           <button type="button" className="appsLinkButton p4aMore" onClick={() => setShowAllHistory((v) => !v)}>
-            {showAllHistory ? "Show fewer" : `Show all ${history.length} events`}
+            {showAllHistory ? tr("Show fewer") : tr("Show all {n} events", { n: history.length })}
           </button>
         )}
       </Card>
     </>
   );
 
+  const officerPhone = f ? (f.officerPhone ? (f.officerPhone.startsWith("+") ? f.officerPhone : `${f.officerPhoneCountryCode || ""} ${f.officerPhone}`.trim()) : null) : null;
+  const initials = (f?.officerName || account.email || "?").split(/s+/).filter(Boolean).slice(0, 2).map((w) => w[0]!.toUpperCase()).join("");
   const facilityMain = f && (
     <>
-      <Card title="Hospital details">
+      {/* Recruitment officer first: the person the platform works with for this facility */}
+      <section className="officerCard" aria-labelledby="officer-title">
+        <div className="officerHead">
+          <span className="officerAvatar" aria-hidden="true">{initials}</span>
+          <div className="officerWho">
+            <span className="officerEyebrow">{tr("Recruitment officer")}</span>
+            <h2 className="officerName" id="officer-title">{f.officerName || tr("Name not provided")}</h2>
+            <span className="officerSub">{tr("Signs in and manages jobs for")} {f.name}</span>
+          </div>
+        </div>
+        <div className="officerContacts">
+          <div className="officerContact">
+            <span className="officerLabel">{tr("Officer email (login)")}</span>
+            {account.email ? <a className="officerValue" href={`mailto:${account.email}`}>{account.email}</a> : <span className="officerValue officerMuted">{tr("Not provided")}</span>}
+          </div>
+          <div className="officerContact">
+            <span className="officerLabel">{tr("Officer phone")}</span>
+            {officerPhone ? <a className="officerValue" href={`tel:${officerPhone.replace(/\s+/g, "")}`}>{officerPhone}</a> : <span className="officerValue officerMuted">{tr("Not provided")}</span>}
+          </div>
+        </div>
+        <div className="officerActions">
+          {account.email && <a className="officerBtn" href={`mailto:${account.email}`}>{tr("Email officer")}</a>}
+          {officerPhone && <a className="officerBtn" href={`tel:${officerPhone.replace(/\s+/g, "")}`}>{tr("Call")}</a>}
+        </div>
+      </section>
+
+      <Card title={tr("Facility details")}>
         <Fields rows={[
-          ["Name", f.name],
-          ["Type", codeText(f.type)],
-          ["Beds / staff", f.employeeCount ? String(f.employeeCount) : null],
-          ["City", [f.city, f.country].filter(Boolean).join(", ")],
-          ["Address", f.address, "wide"],
-          f.locationUrl ? ["Website / map", <a className="appLink" href={f.locationUrl} target="_blank" rel="noreferrer noopener">{f.locationUrl}</a>, "wide"] : null,
-          f.description ? ["About", <span className="appNote">{f.description}</span>, "wide"] : null,
+          [tr("Hospital / clinic name"), f.name],
+          [tr("Organization type"), codeText(f.type) || tr("Not set")],
+          [tr("No. of employees"), f.employeeCount ? String(f.employeeCount) : null],
+          [tr("Hospital email"), f.hospitalEmail || "Not provided"],
+          [tr("City"), [f.city, f.country].filter(Boolean).join(", ")],
+          [tr("Location"), f.address, "wide"],
+          f.locationUrl ? ["Location URL", <a className="appLink" href={f.locationUrl} target="_blank" rel="noreferrer noopener">{f.locationUrl}</a>, "wide"] : null,
+          f.description ? ["Hospital details", <span className="appNote">{f.description}</span>, "wide"] : null,
+          [tr("Logo"), f.logo ? <div className="appFiles"><FileRow href={getFileDownloadUrl(f.logo.id)} name={f.logo.name} meta={fileSize(f.logo.sizeBytes)} /></div> : "No logo attached", "wide"],
         ]} />
       </Card>
-      <Card title="Emails and contact person">
-        <Fields rows={[
-          ["Hospital email (official)", f.hospitalEmail || "Not provided"],
-          ["Login email (recruitment officer)", account.email],
-          ["Officer", f.officerName],
-          ["Officer phone", f.officerPhone ? (f.officerPhone.startsWith("+") ? f.officerPhone : `${f.officerPhoneCountryCode || ""} ${f.officerPhone}`.trim()) : null],
-        ]} />
-      </Card>
+
       <HospitalPlanCard account={account} onChanged={fetchDetail} onNotify={onActionComplete} />
-      <Card title="Public Hospitals directory" actions={<StatusPill label={listed ? "Listed" : "Not listed"} tone={listed ? "success" : "neutral"} />}>
-        <Fields rows={[
-          ["Listing", listed ? "Visible in the public Hospitals directory" : "Hidden from the public Hospitals directory"],
-          ["Last turned on", f.publicListing?.enabledAt ? `${formatDateTime(f.publicListing.enabledAt)}${f.publicListing.enabledBy ? ` by ${f.publicListing.enabledBy.name}` : ""}` : "Never"],
-        ]} />
-        <p className="appHint" style={{ marginTop: 12 }}>Only approved hospitals can be listed. Job listings stay anonymous either way: the directory never links a hospital to its jobs or recruitment contact.</p>
-      </Card>
-      <Card title="Message from the hospital">
-        {f.inquiryMessage ? (
-          <>
-            <p className="appNote">{f.inquiryMessage}</p>
-            <p className="appHint" style={{ marginTop: 8 }}>Sent by {f.officerName || "the recruitment officer"} during registration.</p>
-          </>
-        ) : <Empty>No message was added during registration.</Empty>}
-      </Card>
-      <Card title="Logo">
-        {f.logo ? (
-          <div className="appFiles"><FileRow href={getFileDownloadUrl(f.logo.id)} name={f.logo.name} meta={fileSize(f.logo.sizeBytes)} /></div>
-        ) : <Empty>No logo was attached.</Empty>}
-      </Card>
+
+      {f.inquiryMessage && (
+        <Card title={tr("Message from the facility")}>
+          <p className="appNote">{f.inquiryMessage}</p>
+          <p className="appHint" style={{ marginTop: 8 }}>{tr("Sent by")} {f.officerName || tr("the recruitment officer")} {tr("during registration.")}</p>
+        </Card>
+      )}
     </>
   );
 
   const doctorMain = account.role === "DOCTOR" && (
     <>
-      <Card title="Professional profile">
+      <Card title={tr("Professional profile")}>
         <Fields rows={[
-          ["Full name", d?.fullName || account.displayName],
-          ["Healthcare type", d?.healthcareType?.name || "Not set"],
-          ["Job title", d?.jobTitle],
-          ["Specialty", d?.specialty],
-          ["Other specialties", d?.additionalSpecialties?.length ? d.additionalSpecialties.join(", ") : null],
-          ["Experience", d?.yearsOfExperience != null ? `${d.yearsOfExperience} years` : null],
-          ["Current position", d?.currentPosition],
-          ["DataFlow", d?.dataflowStatus ? <StatusPill value={d.dataflowStatus} kind="dataflow" /> : null],
-          ["Preferred countries", d?.preferredCountries?.length ? d.preferredCountries.join(", ") : null],
-          ["Country of residence", d?.residenceCountry],
-          ["Nationality", d?.nationality],
-          ["Gender", codeText(d?.gender)],
-          ["Date of birth", d?.dateOfBirth],
+          [tr("Full name"), d?.fullName || account.displayName],
+          [tr("Healthcare type"), d?.healthcareType?.name || tr("Not set")],
+          [tr("Job title"), d?.jobTitle],
+          [tr("Specialty"), d?.specialty],
+          [tr("Other specialties"), d?.additionalSpecialties?.length ? d.additionalSpecialties.join(", ") : null],
+          [tr("Experience"), d?.yearsOfExperience != null ? tr("{n} years", { n: d.yearsOfExperience }) : null],
+          [tr("Current position"), d?.currentPosition],
+          [tr("DataFlow"), d?.dataflowStatus ? <StatusPill value={d.dataflowStatus} kind="dataflow" /> : null],
+          [tr("Preferred countries"), d?.preferredCountries?.length ? d.preferredCountries.join(", ") : null],
+          [tr("Country of residence"), d?.residenceCountry],
+          [tr("Nationality"), d?.nationality],
+          [tr("Gender"), codeText(d?.gender)],
+          [tr("Date of birth"), d?.dateOfBirth],
           d?.about ? ["About", <span className="appNote">{d.about}</span>, "wide"] : null,
         ]} />
       </Card>
-      <Card title="Private documents" subtitle="Opening a document is recorded in this account's history. Only the owner and platform admins can open these files.">
+      <Card title={tr("Private documents")} subtitle={tr("Opening a document is recorded in this account's history. Only the owner and platform admins can open these files.")}>
         <div className="appFiles">
-          {d?.cv ? <FileRow href={getFileDownloadUrl(d.cv.id)} name={`CV: ${d.cv.name}`} meta={fileSize(d.cv.sizeBytes)} /> : <Empty>No CV on file.</Empty>}
-          {d?.photo && <FileRow href={getFileDownloadUrl(d.photo.id)} name={`Photo: ${d.photo.name}`} />}
+          {d?.cv ? <FileRow href={getFileDownloadUrl(d.cv.id)} name={tr("CV: {name}", { name: d.cv.name })} meta={fileSize(d.cv.sizeBytes)} /> : <Empty>{tr("No CV on file.")}</Empty>}
+          {d?.photo && <FileRow href={getFileDownloadUrl(d.photo.id)} name={tr("Photo: {name}", { name: d.photo.name })} />}
         </div>
         {(["CERTIFICATE", "DATAFLOW"] as const).map((kind) => {
           const docs = (d?.documents ?? []).filter((doc) => doc.type === kind);
           return (
             <div key={kind} className="appBlock">
-              <h3 className="appSubheading">{kind === "CERTIFICATE" ? "Certificates" : "DataFlow documents"} ({docs.length})</h3>
+              <h3 className="appSubheading">{kind === "CERTIFICATE" ? tr("Certificates") : tr("DataFlow documents")} ({docs.length})</h3>
               {docs.length === 0 ? (
-                <Empty>{kind === "CERTIFICATE" ? "No certificates were uploaded." : "No DataFlow documents were uploaded."}</Empty>
+                <Empty>{kind === "CERTIFICATE" ? tr("No certificates were uploaded.") : tr("No DataFlow documents were uploaded.")}</Empty>
               ) : (
                 <div className="appFiles">
                   {docs.map((doc) => (
@@ -361,7 +372,7 @@ export function AccountDetailPage({ accountId, onActionComplete }: AccountDetail
                       key={doc.id}
                       href={getFileDownloadUrl(doc.file.id)}
                       name={doc.title}
-                      meta={[doc.issuer, doc.issueDate ? `Issued ${formatDate(doc.issueDate)}` : null, doc.expiryDate ? `Expires ${formatDate(doc.expiryDate)}` : null, fileSize(doc.file.sizeBytes)].filter(Boolean).join(" · ")}
+                      meta={[doc.issuer, doc.issueDate ? tr("Issued {date}", { date: formatDate(doc.issueDate) }) : null, doc.expiryDate ? tr("Expires {date}", { date: formatDate(doc.expiryDate) }) : null, fileSize(doc.file.sizeBytes)].filter(Boolean).join(" · ")}
                     />
                   ))}
                 </div>
@@ -370,11 +381,11 @@ export function AccountDetailPage({ accountId, onActionComplete }: AccountDetail
           );
         })}
       </Card>
-      <Card title="Licenses">
+      <Card title={tr("Licenses")}>
         {d?.licenses?.length ? (
           <div className="p4aDiffWrap">
             <table className="p4aDiff">
-              <thead><tr><th>License</th><th>Registration no.</th><th>Issued by</th><th>Expires</th></tr></thead>
+              <thead><tr><th>{tr("License")}</th><th>{tr("Registration no.")}</th><th>{tr("Issued by")}</th><th>{tr("Expires")}</th></tr></thead>
               <tbody>
                 {d.licenses.map((lic) => (
                   <tr key={lic.id}><td>{codeText(lic.licenseType)}</td><td>{lic.registrationNumber}</td><td>{lic.issuingAuthority}</td><td>{formatDate(lic.expiryDate)}</td></tr>
@@ -382,22 +393,22 @@ export function AccountDetailPage({ accountId, onActionComplete }: AccountDetail
               </tbody>
             </table>
           </div>
-        ) : <Empty>No licenses entered.</Empty>}
+        ) : <Empty>{tr("No licenses entered.")}</Empty>}
       </Card>
-      <Card title="Education">
+      <Card title={tr("Education")}>
         {d?.educations?.length ? (
           <Timeline items={d.educations.map((edu) => ({ id: edu.id, title: edu.degree, time: String(edu.graduationYear ?? ""), meta: [edu.institution, edu.isPrimary ? "Main qualification" : null].filter(Boolean).join(" · "), tone: "info" as const }))} />
-        ) : <Empty>No education recorded.</Empty>}
+        ) : <Empty>{tr("No education recorded.")}</Empty>}
       </Card>
-      <Card title="Experience">
+      <Card title={tr("Experience")}>
         {d?.experiences?.length ? (
-          <Timeline items={d.experiences.map((exp) => ({ id: exp.id, title: `${exp.position} · ${exp.organization}`, time: `${formatDate(exp.startDate)} – ${exp.endDate ? formatDate(exp.endDate) : "Present"}`, meta: exp.responsibilities || undefined, tone: "info" as const }))} />
-        ) : <Empty>No experience entered.</Empty>}
+          <Timeline items={d.experiences.map((exp) => ({ id: exp.id, title: `${exp.position} · ${exp.organization}`, time: `${formatDate(exp.startDate)} – ${exp.endDate ? formatDate(exp.endDate) : tr("Present")}`, meta: exp.responsibilities || undefined, tone: "info" as const }))} />
+        ) : <Empty>{tr("No experience entered.")}</Empty>}
       </Card>
-      <Card title="Languages">
+      <Card title={tr("Languages")}>
         {d?.languages?.length ? (
           <Fields rows={d.languages.map((l) => [l.language, codeText(l.proficiency)] as [string, string])} />
-        ) : <Empty>No languages entered.</Empty>}
+        ) : <Empty>{tr("No languages entered.")}</Empty>}
       </Card>
     </>
   );
@@ -410,13 +421,13 @@ export function AccountDetailPage({ accountId, onActionComplete }: AccountDetail
         back={{ label: backLabel, to: queuePath }}
         title={name}
         meta={<StatusPill value={account.status} kind="account" />}
-        subtitle={`${account.role === "DOCTOR" ? d?.healthcareType?.name ?? "Healthcare professional" : codeText(f?.type) || "Hospital / clinic"} · registered ${formatDate(account.createdAt)}`}
+        subtitle={`${account.role === "DOCTOR" ? d?.healthcareType?.name ?? tr("Healthcare professional") : codeText(f?.type) || tr("Hospital / clinic")} · ${tr("registered")} ${formatDate(account.createdAt)}`}
       />
 
       {notice && (
         <div className="appsNotice" role="status">
           <span>{notice}</span>
-          <button type="button" className="appsLinkButton" onClick={() => setNotice(null)}>Dismiss</button>
+          <button type="button" className="appsLinkButton" onClick={() => setNotice(null)}>{tr("Dismiss")}</button>
         </div>
       )}
 

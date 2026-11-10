@@ -519,6 +519,7 @@ export interface AdminHireRequestsResponse {
     pendingConsentCount: number;
     pendingReleaseCount: number;
     placementsReadyCount: number;
+    tabs?: { action: number; waiting: number; done: number };
     counts: { submitted: number; inCoordination: number; completed: number; cancelled: number };
   };
 }
@@ -602,6 +603,8 @@ export interface AdminCandidate {
   forwardedAt: string | null;
   decisionNote: string | null;
   createdAt: string;
+  /** Latest hire-request item (selected candidates): coordination stage. */
+  hire?: { hireRequestId: string; itemStatus: string; consent: string | null; release: string | null; hasChat: boolean } | null;
 }
 
 // GET /api/admin/jobs/:jobId/candidate-suggestions
@@ -765,6 +768,8 @@ export interface FacilityListingRow {
   accountId: string;
   name: string;
   slug: string | null;
+  type: string | null;
+  plan: string | null;
   location: string | null;
   accountStatus: string;
   isListedPublicly: boolean;
@@ -812,7 +817,24 @@ export interface AuditLogsResponse {
   meta: { page: number; limit: number; total: number; totalPages: number };
 }
 
-export interface BadgeCounts { pendingAccounts: number; pendingHealthcare?: number; pendingHospitals?: number; pendingSubscriptions?: number; doctorChanges: number; facilityChanges: number; jobsPending: number; releasesToDecide: number; placementsReady: number; contactNew: number; deletionOpen: number }
+export interface BadgeCounts { pendingAccounts: number; pendingHealthcare?: number; pendingHospitals?: number; pendingSubscriptions?: number; doctorChanges: number; facilityChanges: number; jobsPending: number; releasesToDecide: number; placementsReady: number; contactNew: number; deletionOpen: number; applicantsToReview?: number }
+
+export interface HiringDeskItem {
+  id?: string | null;
+  candidateId?: string;
+  title?: string;
+  reference?: string;
+  hospital?: string;
+  doctor?: string;
+  applicantsWaiting?: number;
+  job?: { id: string; title: string; reference: string; hospital: string };
+  since?: string | null;
+}
+type HiringDeskSection = { count: number; items: HiringDeskItem[] };
+export interface HiringDesk {
+  sections: Record<"jobsToApprove" | "applicationsToReview" | "moreCandidates" | "jobsWithoutCandidates" | "releaseDecisions" | "readyToComplete", HiringDeskSection>;
+  waitingForDoctorConsent: number;
+}
 
 export type DeletionAction = "review" | "reject" | "complete";
 export interface DeletionRequestRow {
@@ -1090,4 +1112,13 @@ export interface HeroSlide extends HeroSlideText {
   isPublished: boolean;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface MediaItem {
+  id: string;
+  url: string | null;
+  name: string;
+  mimeType: string;
+  sizeBytes: number;
+  createdAt: string;
 }

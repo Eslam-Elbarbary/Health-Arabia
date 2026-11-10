@@ -198,11 +198,13 @@ adminSubscriptionsRouter.get("/", async (req, res) => {
   const where: Prisma.FacilitySubscriptionWhereInput = {
     ...(status !== "ALL" && ["PENDING_ACTIVATION", "ACTIVE", "EXPIRED", "CANCELLED", "REJECTED"].includes(status) ? { status: status as any } : {}),
     ...(q ? { facility: { name: { contains: q, mode: "insensitive" } } } : {}),
+    ...(typeof req.query.planId === "string" && UUID.test(req.query.planId) ? { planId: req.query.planId } : {}),
   };
   const [rows, total, grouped] = await Promise.all([
     prisma.facilitySubscription.findMany({ where, orderBy: [{ requestedAt: "desc" }], skip: (page - 1) * limit, take: limit, include: subInclude }),
     prisma.facilitySubscription.count({ where }),
-    prisma.facilitySubscription.groupBy({ by: ["status"], _count: { _all: true } }),
+    // Tab counts follow the plan filter (when given) but not the status filter
+    prisma.facilitySubscription.groupBy({ by: ["status"], where: where.planId ? { planId: where.planId } : {}, _count: { _all: true } }),
   ]);
   const counts: Record<string, number> = { PENDING_ACTIVATION: 0, ACTIVE: 0, EXPIRED: 0, CANCELLED: 0, REJECTED: 0 };
   for (const g of grouped) counts[g.status] = g._count._all;

@@ -1,3 +1,4 @@
+import { tr } from "../i18n";
 import { useEffect, useState } from "react";
 import type { JobModerationStatus, JobQueueMeta, JobSubmissionItem } from "../types";
 import { getJobSubmissions } from "../api";
@@ -9,13 +10,13 @@ type TabKey = "ALL" | JobModerationStatus;
 const DEFAULT_STATUS: TabKey = "PENDING_REVIEW";
 
 const TABS: Array<{ id: TabKey; label: string; count: (c: JobQueueMeta["counts"]) => number | undefined }> = [
-  { id: "PENDING_REVIEW", label: "To approve", count: (c) => c.pendingReview },
-  { id: "PUBLISHED", label: "Live", count: (c) => c.published },
-  { id: "CHANGES_REQUESTED", label: "Changes requested", count: (c) => c.changesRequested },
-  { id: "REJECTED", label: "Rejected", count: (c) => c.rejected },
-  { id: "CLOSED", label: "Closed", count: (c) => c.closed },
-  { id: "DRAFT", label: "Drafts", count: (c) => c.draft },
-  { id: "ALL", label: "All", count: (c) => c.all },
+  { id: "PENDING_REVIEW", label: tr("To approve"), count: (c) => c.pendingReview },
+  { id: "PUBLISHED", label: tr("Live"), count: (c) => c.published },
+  { id: "CHANGES_REQUESTED", label: tr("Changes requested"), count: (c) => c.changesRequested },
+  { id: "REJECTED", label: tr("Rejected"), count: (c) => c.rejected },
+  { id: "CLOSED", label: tr("Closed"), count: (c) => c.closed },
+  { id: "DRAFT", label: tr("Drafts"), count: (c) => c.draft },
+  { id: "ALL", label: tr("All"), count: (c) => c.all },
 ];
 
 const EMPTY_TEXT: Record<TabKey, string> = {
@@ -67,7 +68,7 @@ export function JobQueuePage() {
         setCounts(res.meta.counts);
         setPagination(res.pagination);
       })
-      .catch((err) => mounted && setError(err.message || "Could not load jobs."))
+      .catch((err) => mounted && setError(err.message || tr("Could not load jobs.")))
       .finally(() => mounted && setLoading(false));
     return () => { mounted = false; };
   }, [currentStatus, currentSearch, currentPage, reloadKey]);
@@ -86,29 +87,29 @@ export function JobQueuePage() {
   const columns: DataColumn<JobSubmissionItem>[] = [
     {
       key: "job",
-      header: "Job",
+      header: tr("Job"),
       width: "27%",
       render: (j) => (
         <div className="appsCell">
           <span className="uiCellPrimary">{j.title}</span>
           <span className="uiCellSecondary">
             {j.referenceNumber}
-            {j.isUrgent && <span className="jobsUrgent"> · Urgent</span>}
+            {j.isUrgent && <span className="jobsUrgent"> {tr("· Urgent")}</span>}
           </span>
           <span className="uiCellSecondary jobsHospitalInline">{j.facility.name}</span>
-          {askedForMoreRecently(j.moreCandidatesRequestedAt) && <span className="jobsMoreMarker">Hospital asked for more</span>}
+          {askedForMoreRecently(j.moreCandidatesRequestedAt) && <span className="jobsMoreMarker">{tr("Hospital asked for more")}</span>}
         </div>
       ),
     },
     {
       key: "hospital",
-      header: "Hospital",
+      header: tr("Hospital"),
       width: "18%",
       render: (j) => <span className="appsCellText">{j.facility.name}</span>,
     },
     {
       key: "role",
-      header: "Specialty · location",
+      header: tr("Specialty · location"),
       width: "20%",
       render: (j) => (
         <div className="appsCell">
@@ -119,30 +120,30 @@ export function JobQueuePage() {
     },
     {
       key: "candidates",
-      header: "Candidates",
+      header: tr("Candidates"),
       width: 140,
       render: (j) => {
         const c = j.candidateCounts;
-        if (!c || c.total === 0) return <span className="uiCellSecondary">None yet</span>;
+        if (!c || c.total === 0) return <span className="uiCellSecondary">{tr("None yet")}</span>;
         return (
           <div className="appsCell jobsCounts">
-            <span className={c.toReview ? "jobsCountStrong" : "appsCellText"}>{c.toReview} to review</span>
-            <span className="uiCellSecondary">{c.withHospital} with hospital</span>
+            <span className={c.toReview ? "jobsCountStrong" : "appsCellText"}>{c.toReview} {tr("to review")}</span>
+            <span className="uiCellSecondary">{c.withHospital} {tr("with hospital")}</span>
           </div>
         );
       },
     },
-    { key: "status", header: "Status", width: 160, render: (j) => <StatusPill value={j.status} kind="job" /> },
+    { key: "status", header: tr("Status"), width: 160, render: (j) => <StatusPill value={j.status} kind="job" /> },
     {
       key: "date",
-      header: "Date",
+      header: tr("Date"),
       width: 120,
       render: (j) => {
         const live = j.status === "PUBLISHED" && j.publishedAt;
         return (
           <div className="appsCell">
             <span className="appsCellDate">{formatDate(live ? j.publishedAt : j.closedAt && j.status === "CLOSED" ? j.closedAt : j.submittedAt)}</span>
-            <span className="uiCellSecondary">{live ? "Published" : j.status === "CLOSED" && j.closedAt ? "Closed" : j.submittedAt ? "Submitted" : "Not submitted"}</span>
+            <span className="uiCellSecondary">{live ? tr("Published") : j.status === "CLOSED" && j.closedAt ? tr("Closed") : j.submittedAt ? tr("Submitted") : tr("Not submitted")}</span>
           </div>
         );
       },
@@ -151,12 +152,12 @@ export function JobQueuePage() {
 
   return (
     <div className="appsPage">
-      <PageHeader title="Jobs" subtitle="Approve hospital jobs, then manage each job's candidates from its page." />
+      <PageHeader title={tr("Jobs")} subtitle={tr("Approve hospital jobs, then manage each job's candidates from its page.")} />
 
       <Card flush className="jobsCard">
         <div className="appsToolbar">
           <Tabs
-            ariaLabel="Job status"
+            ariaLabel={tr("Job status")}
             active={currentStatus}
             onChange={(id) => go({ status: id as TabKey, page: 1 })}
             items={TABS.map((t) => ({ id: t.id, label: t.label, count: counts ? t.count(counts) ?? 0 : null }))}
@@ -170,8 +171,8 @@ export function JobQueuePage() {
               <input
                 type="search"
                 className="appsSearchInput"
-                placeholder="Search job title or hospital"
-                aria-label="Search jobs"
+                placeholder={tr("Search job title or hospital")}
+                aria-label={tr("Search jobs")}
                 value={searchInput}
                 onChange={(e) => setSearchInput(e.target.value)}
               />
@@ -183,7 +184,7 @@ export function JobQueuePage() {
           <div className="appsStateBox"><ErrorState message={error} onRetry={() => setReloadKey((k) => k + 1)} /></div>
         ) : (
           <DataTable
-            caption="Jobs"
+            caption={tr("Jobs")}
             columns={columns}
             rows={jobs}
             loading={loading}
@@ -192,8 +193,8 @@ export function JobQueuePage() {
             onRowClick={(j) => navigate(`/jobs/${j.id}`)}
             empty={
               <div>
-                <EmptyState title={currentSearch ? "No matching jobs" : "Nothing here"} text={currentSearch ? "Try a different search." : EMPTY_TEXT[currentStatus]} />
-                {currentSearch && <Button compact onClick={() => { setSearchInput(""); go({ search: "", page: 1 }); }}>Clear search</Button>}
+                <EmptyState title={currentSearch ? tr("No matching jobs") : tr("Nothing here")} text={currentSearch ? tr("Try a different search.") : EMPTY_TEXT[currentStatus]} />
+                {currentSearch && <Button compact onClick={() => { setSearchInput(""); go({ search: "", page: 1 }); }}>{tr("Clear search")}</Button>}
               </div>
             }
           />
