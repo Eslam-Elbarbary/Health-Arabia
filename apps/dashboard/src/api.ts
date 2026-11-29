@@ -296,9 +296,11 @@ export async function requestJobChanges(id: string, reason: string): Promise<{ m
   return request(`/admin/jobs/${id}/request-changes`, { method: "POST", body: JSON.stringify({ reason }) });
 }
 
-export async function approveJobSubmission(id: string): Promise<void> {
+/** `identityReview` records the admin's check when the text could identify the hospital (the API refuses without it). */
+export async function approveJobSubmission(id: string, identityReview?: { note: string }): Promise<void> {
   await request(`/admin/jobs/${id}/approve`, {
     method: "POST",
+    ...(identityReview ? { body: JSON.stringify({ identityReview: { acknowledged: true, note: identityReview.note } }) } : {}),
   });
 }
 
@@ -381,7 +383,7 @@ export async function completePlacementForItem(itemId: string, note?: string): P
 
 // ---- Recruitment V2 workspace ----
 export interface RecruitmentQuery {
-  stage?: string; outcome?: string; jobId?: string; facilityId?: string; specialtyId?: string;
+  stage?: string; outcome?: string; jobId?: string; facilityId?: string; specialtyId?: string; categoryId?: string; rankId?: string;
   source?: string; q?: string; needsAction?: boolean; forwarded?: boolean; page?: number; limit?: number;
 }
 export async function getRecruitment(query: RecruitmentQuery): Promise<RecruitmentListResponse> {
@@ -394,7 +396,9 @@ export async function getRecruitment(query: RecruitmentQuery): Promise<Recruitme
 }
 export interface RecruitmentJobsQuery {
   facilityId?: string; countryId?: string; specialtyId?: string; status?: string; q?: string;
-  needsCandidates?: boolean; newApplicants?: boolean; outstanding?: boolean; page?: number; limit?: number;
+  needsCandidates?: boolean; newApplicants?: boolean; outstanding?: boolean;
+  healthcareTypeId?: string; rankId?: string;
+  attention?: boolean; forwarded?: boolean; activeCases?: boolean; hired?: boolean; page?: number; limit?: number;
 }
 export async function getRecruitmentJobs(query: RecruitmentJobsQuery): Promise<import("./types").RecruitmentJobsResponse> {
   const p = new URLSearchParams();
@@ -624,6 +628,15 @@ export async function getConversation(conversationId: string): Promise<{ convers
   return request(`/conversations/${conversationId}`);
 }
 
+export async function getConversations(): Promise<{ conversations: any[] }> {
+  return request("/conversations");
+}
+
+/** Real unread counters (counts only) for chats the admin takes part in. */
+export async function getUnreadConversations(): Promise<{ total: number; byConversation: Record<string, number> }> {
+  return request("/conversations/unread");
+}
+
 export async function sendConversationMessage(
   conversationId: string,
   body: string
@@ -642,6 +655,18 @@ import type { HcAddResult, HcList, HcMeta, HcOptions, HcProfile, HcRow, HcSavedS
 type HcPage = { data: HcRow[]; meta: HcMeta; filters?: Record<string, unknown> };
 
 // ---------------------------------------------------------------------------
+// Professional levels/ranks per category (Admin)
+export async function getRanks(params: { category: string; status: string; q: string }): Promise<import("./types").RanksResponse> {
+  const qs = new URLSearchParams(params);
+  return request(`/admin/ranks?${qs.toString()}`);
+}
+export async function createRank(body: Record<string, unknown>): Promise<import("./types").RankRow> {
+  return (await request<{ rank: import("./types").RankRow }>("/admin/ranks", { method: "POST", body: JSON.stringify(body) })).rank;
+}
+export async function updateRank(id: string, body: Record<string, unknown>): Promise<import("./types").RankRow> {
+  return (await request<{ rank: import("./types").RankRow }>(`/admin/ranks/${id}`, { method: "PATCH", body: JSON.stringify(body) })).rank;
+}
+
 // Specialties by Healthcare Type (Admin)
 // ---------------------------------------------------------------------------
 import type { SpecialtiesResponse, SpecialtyRow } from "./types";

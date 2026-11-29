@@ -1,5 +1,6 @@
 "use client";
 
+import { notifyChatRead } from "@/lib/useUnreadMessages";
 import React, { useEffect, useState, useRef } from "react";
 import { Send, CloseCircle, Messages1, ShieldTick, Profile2User, Hospital } from "iconsax-react";
 
@@ -64,6 +65,7 @@ export function ThreePartyChatModal({
       const data = await res.json();
       setConversation(data.conversation);
       setError(null);
+      notifyChatRead(); // the open chat is marked read by this load
     } catch (err: any) {
       console.error(err);
       setError(err.message || "Failed to retrieve messages.");

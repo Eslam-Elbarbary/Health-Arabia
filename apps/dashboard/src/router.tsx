@@ -35,6 +35,7 @@ function matchRoute(currentPath: string): { path: string; params: Record<string,
   if (hcProfileMatch) return { path: "/healthcare-database/:id", params: { id: hcProfileMatch[1] } };
   if (currentPath === "/healthcare-database" || currentPath === "/healthcare-database/") return { path: "/healthcare-database", params: {} };
   if (currentPath === "/specialties" || currentPath === "/specialties/") return { path: "/specialties", params: {} };
+  if (currentPath === "/professional-levels" || currentPath === "/professional-levels/") return { path: "/professional-levels", params: {} };
   const hcListMatch = currentPath.match(/^\/healthcare-lists\/([a-zA-Z0-9_-]+)\/?$/);
   if (hcListMatch) return { path: "/healthcare-lists/:id", params: { id: hcListMatch[1] } };
   if (currentPath === "/healthcare-lists" || currentPath === "/healthcare-lists/") return { path: "/healthcare-lists", params: {} };
@@ -123,7 +124,7 @@ function matchRoute(currentPath: string): { path: string; params: Record<string,
   }
 
   // Platform areas
-  for (const area of ["/overview", "/recruitment", "/hiring", "/countries", "/settings", "/directory", "/media", "/reference-data", "/home-banners", "/contact-submissions", "/audit"]) {
+  for (const area of ["/overview", "/recruitment", "/messages", "/hiring", "/countries", "/settings", "/directory", "/media", "/reference-data", "/home-banners", "/contact-submissions", "/audit"]) {
     if (currentPath === area || currentPath === area + "/") {
       return { path: area, params: {} };
     }

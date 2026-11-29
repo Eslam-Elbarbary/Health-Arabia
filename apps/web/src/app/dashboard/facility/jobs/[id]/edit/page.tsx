@@ -9,10 +9,12 @@ import { SiteHeader } from "@/components/site/SiteHeader";
 import { SiteFooter } from "@/components/site/SiteFooter";
 import { defaultFooterContent, portalHeaderContent } from "@/lib/home-content";
 import styles from "@/components/portal/portal.module.css";
+import { ClassificationFields, type CategoryOption } from "@/components/facility/ClassificationFields";
 
 export const dynamic = "force-dynamic";
 
 interface Meta {
+  categories: CategoryOption[];
   countries: Array<{ id: string; nameEn: string }>;
   cities: Array<{ id: string; countryId: string; nameEn: string }>;
   specialties: Array<{ id: string; nameEn: string }>;
@@ -39,6 +41,8 @@ interface JobData {
   salaryCurrencyCode: string | null;
   salaryPeriodId: string | null;
   isUrgent: boolean;
+  healthcareTypeId: string | null;
+  rankId: string | null;
   specialtyId: string;
   countryId: string;
   cityId: string;
@@ -81,6 +85,8 @@ export default function EditJobPage({ params }: { params: Promise<{ id: string }
         setForm({
           title: j.title,
           aboutHospital: j.aboutHospital ?? "",
+          healthcareTypeId: j.healthcareTypeId ?? "",
+          rankId: j.rankId ?? "",
           specialtyId: j.specialtyId,
           positions: String(j.positions),
           minYearsExperience: j.minYearsExperience === null ? "" : String(j.minYearsExperience),
@@ -135,7 +141,8 @@ export default function EditJobPage({ params }: { params: Promise<{ id: string }
         setError({ field: json.field ?? null, message: json.message || "Could not resubmit the job." });
         return;
       }
-      setDone(json.message);
+      const warn: string[] = Array.isArray(json.privacyWarnings) ? json.privacyWarnings : [];
+      setDone(warn.length ? `${json.message} Our team will check the text in: ${warn.join(", ")}. Job posts are public, so they must not name your hospital or include contact details.` : json.message);
     } catch {
       setError({ message: "A connection problem occurred. Your changes are still here; please try again." });
     } finally {
@@ -205,17 +212,23 @@ export default function EditJobPage({ params }: { params: Promise<{ id: string }
                       <FieldError k="aboutHospital" />
                     </div>
                     <div className={styles.formGrid}>
-                      <div className={styles.formField}>
-                        <label className={styles.formLabel} htmlFor="e-spec">Required Specialty *</label>
-                        <select id="e-spec" className={styles.formInput} style={bad("specialtyId")} value={form.specialtyId} onChange={(e) => set("specialtyId", e.target.value)}>
-                          {meta.specialties.map((s) => <option key={s.id} value={s.id}>{s.nameEn}</option>)}
-                        </select>
-                        <FieldError k="specialtyId" />
-                      </div>
-                      <div className={styles.formField}>
-                        <label className={styles.formLabel} htmlFor="e-pos">Number of Positions *</label>
-                        <input id="e-pos" type="number" min={1} max={100} className={styles.formInput} value={form.positions} onChange={(e) => set("positions", e.target.value)} />
-                      </div>
+                      <ClassificationFields
+                        categories={meta.categories ?? []}
+                        specialties={meta.specialties}
+                        value={{ healthcareTypeId: form.healthcareTypeId ?? "", rankId: form.rankId ?? "", specialtyId: form.specialtyId ?? "" }}
+                        onChange={(v) => setForm((f) => ({ ...f, ...v }))}
+                        fieldClass={styles.formField}
+                        labelClass={styles.formLabel}
+                        inputClass={styles.formInput}
+                        inputStyle={bad}
+                        errorFor={(k) => <FieldError k={k} />}
+                        after={
+                        <div className={styles.formField}>
+                          <label className={styles.formLabel} htmlFor="e-pos">Number of Positions *</label>
+                          <input id="e-pos" type="number" min={1} max={100} className={styles.formInput} value={form.positions} onChange={(e) => set("positions", e.target.value)} />
+                        </div>
+                        }
+                      />
                     </div>
                     <div className={styles.formGrid}>
                       <div className={styles.formField}>

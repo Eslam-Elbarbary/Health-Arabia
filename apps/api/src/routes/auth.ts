@@ -540,6 +540,7 @@ authRouter.post("/register/doctor", registrationRateLimiter, async (req: Request
       residenceCountry,
       photoAssetId,
       healthcareType,
+      rank,
       jobTitle,
       primarySpecialty,
       otherSpecialty,
@@ -577,6 +578,18 @@ authRouter.post("/register/doctor", registrationRateLimiter, async (req: Request
     const typeRecord = await prisma.healthcareType.findFirst({ where: { slug: healthcareType.trim().toLowerCase(), isActive: true } });
     if (!typeRecord) {
       return fail("This Healthcare Type is not available.", "INVALID_HEALTHCARE_TYPE", "healthcareType");
+    }
+
+    // Level/rank of the chosen category (admin managed). Required whenever the category has active levels.
+    const activeRanks = await prisma.professionalRank.findMany({ where: { healthcareTypeId: typeRecord.id, isActive: true }, select: { id: true, slug: true } });
+    let rankRecord: { id: string } | null = null;
+    if (activeRanks.length > 0) {
+      const wanted = typeof rank === "string" ? rank.trim().toLowerCase() : "";
+      if (!wanted) return fail("Please choose your professional level.", "MISSING_RANK", "rank");
+      rankRecord = activeRanks.find((r) => r.slug === wanted || r.id === wanted) ?? null;
+      if (!rankRecord) return fail("This level is not available for the selected category.", "INVALID_RANK", "rank");
+    } else if (typeof rank === "string" && rank.trim()) {
+      return fail("This level is not available for the selected category.", "INVALID_RANK", "rank");
     }
 
     const validEducations = (Array.isArray(educations) ? educations : []).filter(
@@ -751,6 +764,7 @@ authRouter.post("/register/doctor", registrationRateLimiter, async (req: Request
           nationalityIso: nationalityWorld?.isoCode ?? null,
           residenceIso: residenceWorld?.isoCode ?? null,
           healthcareTypeId: typeRecord.id,
+          rankId: rankRecord?.id ?? null,
           primarySpecialtyId: primarySpecialtyRecord?.id ?? null,
           otherSpecialty: typedSpecialty || null,
           jobTitle: cleanText(jobTitle, 200),

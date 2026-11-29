@@ -20,8 +20,14 @@ interface Option {
 interface SpecialtyOption extends Option {
   healthcareTypes: string[];
 }
+// Levels/ranks of a category (admin managed), with the qualification text
+interface RankOption extends Option {
+  category: string;
+  description?: string;
+}
 interface OptionsResponse {
   healthcareTypes: Option[];
+  ranks?: RankOption[];
   specialties: SpecialtyOption[];
   dataflowStatuses: Option[];
   // Complete nationality / country-of-residence list (ISO code); job destinations are a separate list
@@ -91,6 +97,7 @@ const FIELD_STEP: Record<string, number> = {
   residenceCountry: 1,
   "profile photo": 1,
   healthcareType: 2,
+  rank: 2,
   jobTitle: 2,
   otherSpecialty: 2,
   about: 2,
@@ -208,6 +215,7 @@ export function DoctorRegistrationWizard() {
 
   // Step 2
   const [healthcareType, setHealthcareType] = useState("");
+  const [rank, setRank] = useState("");
   const [jobTitle, setJobTitle] = useState("");
   const [specialty, setSpecialty] = useState("");
   const [additionalSpecialties, setAdditionalSpecialties] = useState<string[]>([]);
@@ -285,8 +293,13 @@ export function DoctorRegistrationWizard() {
   const typeSpecialties = options && healthcareType ? options.specialties.filter((s) => (s.healthcareTypes ?? []).includes(healthcareType)) : [];
   const hasTypeSpecialties = typeSpecialties.length > 0;
   const specialtyLabel = isDoctor ? "Medical Specialty" : "Specialty";
+  // Levels of the chosen category only; required whenever the category has levels
+  const typeRanks = options?.ranks && healthcareType ? options.ranks.filter((r) => r.category === healthcareType) : [];
+  const selectedRank = typeRanks.find((r) => r.value === rank);
   const changeHealthcareType = (next: string) => {
     setHealthcareType(next);
+    setRank(""); // a level belongs to one category: never carry it over
+
     // Drop selections that the new type does not offer
     const offered = new Set((options?.specialties ?? []).filter((s) => (s.healthcareTypes ?? []).includes(next)).map((s) => s.value));
     setSpecialty((current) => (offered.has(current) ? current : ""));
@@ -407,6 +420,7 @@ export function DoctorRegistrationWizard() {
   const checkStep2 = (): Errors => {
     const e: Errors = {};
     if (!healthcareType) e.healthcareType = "Choose your Healthcare Type.";
+    if (healthcareType && typeRanks.length > 0 && !rank) e.rank = "Choose your professional level.";
     if (!jobTitle.trim()) e.jobTitle = "Enter your job title.";
     if (healthcareType && !specialty && !otherSpecialty.trim()) {
       e.primarySpecialty = hasTypeSpecialties ? "Choose your specialty, or type it below if it is not listed." : "Type your specialty.";
@@ -627,6 +641,7 @@ export function DoctorRegistrationWizard() {
       residenceCountry: residenceCountry || undefined,
       photoAssetId: photo?.id,
       healthcareType,
+      rank: rank || undefined,
       jobTitle: jobTitle.trim() || undefined,
       primarySpecialty: specialty || undefined,
       otherSpecialty: otherSpecialty.trim() || undefined,
@@ -1031,6 +1046,26 @@ export function DoctorRegistrationWizard() {
                     ))}
                   </select>
                 </Field>
+
+                {healthcareType && typeRanks.length > 0 ? (
+                  <Field id="reg-rank" label="Professional Level" error={errors.rank}>
+                    <select
+                      id="reg-rank"
+                      className={`${styles.wizardSelect} ${inv("rank")}`}
+                      value={rank}
+                      onChange={(e) => setRank(e.target.value)}
+                      {...aria("rank", "reg-rank")}
+                    >
+                      <option value="">Select your level</option>
+                      {typeRanks.map((r) => (
+                        <option key={r.value} value={r.value}>
+                          {r.label}
+                        </option>
+                      ))}
+                    </select>
+                    {selectedRank?.description ? <p className={styles.wizardHint}>{selectedRank.description}</p> : null}
+                  </Field>
+                ) : null}
 
                 <Field id="reg-job" label="Job Title" error={errors.jobTitle}>
                   <input

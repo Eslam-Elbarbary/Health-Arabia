@@ -252,3 +252,30 @@
 .rjListTitle p { margin: 2px 0 0; }
 .rjListCounts { flex-basis: 100%; margin-top: 0; }
 .rjReviewList { margin: 10px 0 0; padding-inline-start: 18px; max-height: 180px; overflow: auto; font-size: 14px; color: var(--gray-800); }
+
+/* Jobs & Matching: active filters are highlighted, removable, and resettable in one place */
+.jcFilterOn { border-color: var(--brand-teal) !important; background: var(--brand-teal-soft) !important; box-shadow: 0 0 0 1px var(--brand-teal); }
+.rwToggle.jcFilterOn { padding: 6px 10px; border-radius: 10px; font-weight: 600; box-shadow: 0 0 0 1px var(--brand-teal); }
+.rjReset { margin-inline-start: auto; height: 40px; padding: 0 14px; border: 1px solid var(--gray-200); border-radius: 10px; background: #fff; font: inherit; font-size: 14px; font-weight: 600; color: var(--gray-900); cursor: pointer; }
+.rjReset:not(:disabled):hover { border-color: var(--brand-teal); color: var(--brand-teal); }
+.rjReset:disabled { opacity: .5; cursor: default; }
+.rjChips { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: -4px 0 14px; }
+.rjChipsLabel { font-size: 13px; color: var(--gray-600); }
+.rjChip { display: inline-flex; align-items: center; gap: 6px; min-height: 28px; padding: 0 10px; border: 1px solid var(--brand-teal); border-radius: 999px; background: var(--brand-teal-soft); font: inherit; font-size: 13px; font-weight: 600; color: var(--gray-900); cursor: pointer; }
+.rjChip:hover { background: #fff; }
+.rjChip:focus-visible, .rjReset:focus-visible { outline: 2px solid var(--brand-teal); outline-offset: 2px; }
+
+/* Admin Messages page */
+.msgList { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.msgItem { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 14px; border: 1px solid var(--gray-200); border-radius: 12px; background: #fff; }
+.msgItemUnread { border-color: var(--brand-teal); background: var(--brand-teal-soft); }
+.msgMain { flex: 1 1 320px; min-width: 0; display: grid; gap: 3px; }
+.msgPreview { font-size: 13.5px; color: var(--gray-800); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.msgSide { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.msgBadge { min-width: 22px; height: 22px; padding: 0 7px; border-radius: 11px; background: #dc2626; color: #fff; font-size: 12px; font-weight: 700; line-height: 22px; text-align: center; }
+.rjChip.msgChipOff { background: #fff; border-color: var(--gray-200); font-weight: 500; }
+
+/* Level (rank) relation chips */
+.rankChip-success { background: #dcfce7; color: #166534; }
+.rankChip-warning { background: #fef3c7; color: #92400e; }
+.rankChip-neutral { background: #e2e8f0; color: #334155; }

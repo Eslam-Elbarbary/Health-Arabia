@@ -32,9 +32,15 @@ test("facilityCandidateView exposes only the anonymous keys", () => {
     doctorId: "d1",
     applicationId: "a1",
     decisionNote: "secret",
+    doctor: { rankId: "r1", rank: { nameEn: "Consultant" }, userId: "u1", fullName: "Secret Name" },
   };
-  const view = facilityCandidateView(row);
-  assert.deepEqual(Object.keys(view), ["candidateId", "candidateCode", "title", "specialty", "yearsOfExperience", "status"]);
+  const view = facilityCandidateView(row, "r1");
+  // The professional level (and whether it matches the job) is the only addition: a classification, never identifying
+  assert.deepEqual(Object.keys(view).sort(), ["candidateId", "candidateCode", "level", "levelMatchesJob", "specialty", "status", "title", "yearsOfExperience"].sort());
+  assert.equal(view.level, "Consultant");
+  assert.equal(view.levelMatchesJob, true);
+  assert.deepEqual(Object.keys(view).filter((k) => ["fullName", "userId", "doctorId", "decisionNote"].includes(k)), []);
+  assert.deepEqual(["candidateId", "candidateCode", "title", "specialty", "yearsOfExperience", "status"].filter((k) => k in view), ["candidateId", "candidateCode", "title", "specialty", "yearsOfExperience", "status"]);
   assert.equal(view.specialty, "ICU");
   assert.equal(view.title, "ICU specialist", "title is structured, never the free text");
 });

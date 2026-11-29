@@ -88,6 +88,15 @@ adminJobsRouter.get("/", async (req: Request, res: Response) => {
       where.status = statusQuery;
     }
 
+    const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    for (const key of ["categoryId", "rankId"] as const) {
+      const v = req.query[key];
+      if (typeof v === "string" && v) {
+        if (!UUID.test(v)) { res.status(400).json({ status: "error", code: "INVALID_INPUT", field: key, message: `Invalid ${key}.` }); return; }
+        where[key === "categoryId" ? "healthcareTypeId" : "rankId"] = v;
+      }
+    }
+
     if (search) {
       where.OR = [
         { title: { contains: search, mode: "insensitive" } },
@@ -105,6 +114,8 @@ adminJobsRouter.get("/", async (req: Request, res: Response) => {
         take: limit,
         include: {
           specialty: { select: { id: true, nameEn: true, nameAr: true, slug: true } },
+          healthcareType: { select: { id: true, nameEn: true, nameAr: true } },
+          rank: { select: { id: true, nameEn: true, nameAr: true } },
           country: { select: { id: true, nameEn: true, nameAr: true, isoCode: true } },
           city: { select: { id: true, nameEn: true, nameAr: true } },
           employmentType: { select: { id: true, code: true, nameEn: true, nameAr: true } },
@@ -159,6 +170,8 @@ adminJobsRouter.get("/", async (req: Request, res: Response) => {
         title: j.title,
         status: j.status,
         specialty: j.specialty.nameEn,
+        category: j.healthcareType ? { id: j.healthcareType.id, nameEn: j.healthcareType.nameEn, nameAr: j.healthcareType.nameAr } : null,
+        level: j.rank ? { id: j.rank.id, nameEn: j.rank.nameEn, nameAr: j.rank.nameAr } : null,
         location: `${j.city.nameEn}, ${j.country.nameEn}`,
         employmentType: j.employmentType.nameEn,
         positions: j.positions,
@@ -225,6 +238,8 @@ adminJobsRouter.get("/:id", async (req: Request, res: Response) => {
       where: { id },
       include: {
         specialty: true,
+        healthcareType: { select: { id: true, nameEn: true, nameAr: true } },
+        rank: { select: { id: true, nameEn: true, nameAr: true, descriptionEn: true } },
         country: true,
         city: true,
         employmentType: true,
@@ -269,6 +284,14 @@ adminJobsRouter.get("/:id", async (req: Request, res: Response) => {
         salaryCurrencyCode: job.salaryCurrencyCode,
         salaryPeriodName: job.salaryPeriod?.nameEn ?? "Month",
         isUrgent: job.isUrgent,
+        category: job.healthcareType,
+        level: job.rank,
+        // Admin only: privacy review of the LATEST saved text (computed now, never stored text). The old review is cleared on every resubmission.
+        identityHits: findIdentifyingText(
+          { title: job.title, description: job.description, aboutHospital: job.aboutHospital, responsibilities: job.responsibilities as any, requirements: job.requirements as any, benefits: job.benefits as any },
+          { name: job.facility.name, officerName: job.facility.officerName },
+        ),
+        identityReview: job.identityReviewedAt ? { at: job.identityReviewedAt, note: job.identityReviewNote } : null,
         specialty: {
           id: job.specialty.id,
           nameEn: job.specialty.nameEn,

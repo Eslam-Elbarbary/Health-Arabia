@@ -20,12 +20,12 @@ import { RecruitmentTable } from "../components/RecruitmentTable";
 import { RecruitmentPanel } from "../components/RecruitmentPanel";
 import { formatDate } from "../lib/format";
 import { JobSavedLists } from "../components/JobSavedLists";
-import { MatchChips, Person, ProfileLink, useSelectAndForward, yearsText } from "../components/jobMatching";
+import { MatchChips, Person, ProfileLink, RankChip, levelRelation, useSelectAndForward, yearsText } from "../components/jobMatching";
 
 type Tab = "applicants" | "recommended" | "lists" | "pool" | "forwarded";
 const TABS: Tab[] = ["applicants", "recommended", "lists", "pool", "forwarded"];
 
-const nameOf = (n: { nameEn: string; nameAr: string } | null | undefined) => (n ? (getLang() === "ar" && n.nameAr ? n.nameAr : n.nameEn) : "");
+const nameOf = (n: { nameEn: string; nameAr: string | null } | null | undefined) => (n ? (getLang() === "ar" && n.nameAr ? n.nameAr : n.nameEn) : "");
 /**
  * Job matching workspace (/recruitment/jobs/:id): everything needed to fill one job.
  * Applicants → "Approve & forward"; rule-based recommendations and the talent pool → "Select & forward"
@@ -83,6 +83,8 @@ export function RecruitmentJobPage({ jobId }: { jobId: string }) {
         <dl className="rjFacts">
           <div><dt>{tr("Hospital")}</dt><dd>{job.hospital.name}</dd></div>
           <div><dt>{tr("Location")}</dt><dd>{place || "—"}</dd></div>
+          <div><dt>{tr("Category")}</dt><dd>{nameOf(job.category) || tr("Not set")}</dd></div>
+          <div><dt>{tr("Required level")}</dt><dd title={job.level?.descriptionEn ?? undefined}>{nameOf(job.level) || tr("Not set")}</dd></div>
           <div><dt>{tr("Specialty")}</dt><dd>{nameOf(job.specialty)}</dd></div>
           <div><dt>{tr("Minimum experience")}</dt><dd>{job.minYearsExperience == null ? "—" : yearsText(job.minYearsExperience)}</dd></div>
           <div><dt>{tr("Vacancies")}</dt><dd>{job.vacancies}</dd></div>
@@ -290,6 +292,7 @@ function Recommended({ job, onJob, onChanged }: { job: RecruitmentJobSummary; on
   const columns: DataColumn<CandidateSuggestion>[] = [
     { key: "who", header: tr("Professional"), render: (s) => <Person name={s.fullName} sub={s.jobTitle || s.specialty || undefined} /> },
     { key: "specialty", header: tr("Specialty"), render: (s) => <span className="appsCellText">{s.specialty ?? "—"}</span> },
+    { key: "level", header: tr("Level"), render: (s) => <div className="appsCell"><span className="uiCellPrimary">{s.rank ?? tr("Not set")}</span><RankChip status={s.rankStatus} label={s.rankLabel} /></div> },
     { key: "years", header: tr("Experience"), render: (s) => <span className="appsCellText">{yearsText(s.yearsOfExperience)}</span> },
     {
       key: "why",
@@ -314,7 +317,7 @@ function Recommended({ job, onJob, onChanged }: { job: RecruitmentJobSummary; on
   return (
     <>
       <p className="jobRecommendHint">
-        {tr("Rule-based, not a score: approved, available professionals with this specialty (main or additional), ordered by main specialty, enough experience and wanting this country.")}
+        {tr("Rule-based, not a score: approved, available professionals of this job's category with this specialty (main or additional), ordered by main specialty, then professionals whose level matches the job's required level, enough experience and wanting this country. A different level is not excluded: the Level column states exactly how it differs.")}
         {data?.total != null && <> {tr("{n} found.", { n: data.total })}</>}
       </p>
       {error ? (
@@ -348,6 +351,8 @@ function TalentPool({ job, onJob, onChanged }: { job: RecruitmentJobSummary; onJ
   const [options, setOptions] = useState<HcOptions | null>(null);
   const [form, setForm] = useState({
     q: "",
+    healthcareType: job.category?.slug ?? "",
+    rank: job.level?.slug ?? "",
     specialty: job.specialty.slug,
     destination: job.country.slug,
     residence: "",
@@ -382,6 +387,8 @@ function TalentPool({ job, onJob, onChanged }: { job: RecruitmentJobSummary; onJ
         }
       } else {
       if (applied.q.trim()) p.set("q", applied.q.trim());
+      if (applied.healthcareType) p.set("healthcareType", applied.healthcareType);
+      if (applied.rank) p.set("rank", applied.rank);
       if (applied.specialty) p.set("specialty", applied.specialty);
       if (applied.destination) p.set("destination", applied.destination);
       if (applied.residence) p.set("residence", applied.residence);
@@ -401,11 +408,12 @@ function TalentPool({ job, onJob, onChanged }: { job: RecruitmentJobSummary; onJ
   useEffect(() => { void load(); }, [load]);
 
   const blocked = (h: HcRow): string | null =>
-    onJob.has(h.id) ? tr("Already on this job") : !h.isAvailable ? tr("Not available") : h.yearsOfExperience == null ? tr("No experience recorded") : null;
+    onJob.has(h.id) ? tr("Already on this job") : job.category?.slug && h.healthcareType?.slug && h.healthcareType.slug !== job.category.slug ? tr("Different professional category") : !h.isAvailable ? tr("Not available") : h.yearsOfExperience == null ? tr("No experience recorded") : null;
 
   const columns: DataColumn<HcRow>[] = [
     { key: "who", header: tr("Professional"), render: (h) => <Person name={h.name} sub={h.jobTitle || undefined} /> },
     { key: "specialty", header: tr("Specialty"), render: (h) => <span className="appsCellText">{h.specialty ?? "—"}</span> },
+    { key: "level", header: tr("Level"), render: (h) => { const rel = levelRelation(job, h); return <div className="appsCell"><span className="uiCellPrimary">{h.rank?.name ?? tr("Not set")}</span><RankChip status={rel.status} label={rel.label} /></div>; } },
     { key: "years", header: tr("Experience"), render: (h) => <span className="appsCellText">{yearsText(h.yearsOfExperience)}</span> },
     { key: "residence", header: tr("Lives in"), render: (h) => <span className="appsCellText">{h.residence ?? "—"}</span> },
     {
@@ -417,7 +425,7 @@ function TalentPool({ job, onJob, onChanged }: { job: RecruitmentJobSummary; onJ
     { key: "open", header: "", render: (h) => <ProfileLink doctorId={h.id} /> },
   ];
 
-  const specialties = options?.specialties ?? [];
+  const specialties = (options?.specialties ?? []).filter((s) => !form.healthcareType || (s as any).healthcareTypes?.includes(form.healthcareType));
   const set = (k: keyof typeof form, v: string | boolean) => setForm((f) => ({ ...f, [k]: v }));
   return (
     <>
@@ -432,6 +440,15 @@ function TalentPool({ job, onJob, onChanged }: { job: RecruitmentJobSummary; onJ
       )}
       {!savedSearch && <form className="rwFilters rjPoolFilters" role="search" onSubmit={(e) => { e.preventDefault(); setPage(1); setApplied(form); }}>
         <input type="search" className="appsSearchInput jcSearch" placeholder={tr("Name, job title or qualification")} aria-label={tr("Search approved professionals")} value={form.q} onChange={(e) => set("q", e.target.value)} />
+        <select key={options ? "c1" : "c0"} className="jcFilter" aria-label={tr("Category")} value={form.healthcareType} onChange={(e) => setForm((f) => ({ ...f, healthcareType: e.target.value, rank: "", specialty: "" }))}>
+          <option value="">{tr("All categories")}</option>
+          {(options?.healthcareTypes ?? []).map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
+        </select>
+        <select key={options ? "k1" : "k0"} className="jcFilter" aria-label={tr("Level")} value={form.rank} onChange={(e) => set("rank", e.target.value)}>
+          <option value="">{tr("All levels")}</option>
+          <option value="not-set">{tr("Level not set")}</option>
+          {(options?.ranks ?? []).filter((r) => !form.healthcareType || r.healthcareTypes.includes(form.healthcareType)).map((r) => <option key={r.value} value={r.value}>{r.label}</option>)}
+        </select>
         <select key={options ? "s1" : "s0"} className="jcFilter" aria-label={tr("Specialty")} value={form.specialty} onChange={(e) => set("specialty", e.target.value)}>
           <option value="">{tr("All specialties")}</option>
           {specialties.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}

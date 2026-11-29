@@ -17,6 +17,8 @@ interface JobDetailPageProps {
 
 type TabKey = "candidates" | "details" | "history";
 type Decision = "approve" | "changes" | "reject" | "close";
+const HIT_FIELD: Record<string, string> = { title: "Title", description: "Description", aboutHospital: "About the hospital", responsibilities: "Responsibilities", requirements: "Requirements", benefits: "Benefits" };
+const HIT_REASON: Record<string, string> = { FACILITY_NAME: "names the hospital", OFFICER_NAME: "names the hospital contact", EMAIL: "contains an email address", URL: "contains a web address", PHONE: "contains a phone number" };
 
 function listUrl() {
   try { return sessionStorage.getItem(JOBS_LIST_KEY) || "/jobs"; } catch { return "/jobs"; }
@@ -131,6 +133,10 @@ export function JobDetailPage({ jobId, onActionComplete }: JobDetailPageProps) {
   const run = async () => {
     if (!decision) return;
     const text = reason.trim();
+    if (decision === "approve" && hits.length > 0 && text.length < 3) {
+      setActionError(tr("Write a short note that records your identity review (at least 3 characters)."));
+      return;
+    }
     if ((decision === "changes" || decision === "reject") && !text) {
       setActionError(decision === "changes" ? "Say what the hospital should change." : "Give the hospital a reason.");
       return;
@@ -139,7 +145,7 @@ export function JobDetailPage({ jobId, onActionComplete }: JobDetailPageProps) {
     setActionError(null);
     try {
       let message = "";
-      if (decision === "approve") { await approveJobSubmission(job.id); message = tr("“{title}” is live. Doctors can now see and apply to it.", { title: job.title }); }
+      if (decision === "approve") { await approveJobSubmission(job.id, hits.length > 0 ? { note: text } : undefined); message = tr("“{title}” is live. Doctors can now see and apply to it.", { title: job.title }); }
       if (decision === "changes") { await requestJobChanges(job.id, text); message = "Changes requested. The hospital has been told what to fix."; }
       if (decision === "reject") { await rejectJobSubmission(job.id, text); message = "Job rejected. The hospital has been told why."; }
       if (decision === "close") { await closeJob(job.id); message = "Job closed. Candidates still waiting were marked not selected."; }
@@ -253,8 +259,27 @@ export function JobDetailPage({ jobId, onActionComplete }: JobDetailPageProps) {
     </>
   );
 
+  const hits = job.identityHits ?? [];
   const confirm: Record<Decision, { title: string; message: ReactNode; label: string; danger?: boolean; reasonLabel?: string; required?: boolean }> = {
-    approve: { title: tr("Approve and publish this job?"), message: <>“{job.title}{tr("” goes live on the website and doctors can apply.")} {job.facility.name} {tr("is notified.")}</>, label: tr("Approve and publish") },
+    approve: {
+      title: tr("Approve and publish this job?"),
+      message: (
+        <>
+          “{job.title}{tr("” goes live on the website and doctors can apply.")} {job.facility.name} {tr("is notified.")}
+          {hits.length > 0 && (
+            <div className="modalErrorMessage" role="alert" style={{ marginTop: 10 }}>
+              <strong>{tr("The latest saved text may identify the hospital or give contact details.")}</strong>
+              <ul style={{ margin: "6px 0 0", paddingInlineStart: 18 }}>
+                {hits.map((h, i) => <li key={i}>{tr(HIT_FIELD[h.field] ?? h.field)}: {tr(HIT_REASON[h.reason] ?? h.reason)}</li>)}
+              </ul>
+              <span>{tr("Ask the hospital to correct it (Request changes), or record that you reviewed it and publish anyway.")}</span>
+            </div>
+          )}
+        </>
+      ),
+      label: tr("Approve and publish"),
+      ...(hits.length > 0 ? { reasonLabel: tr("Identity review note"), required: true } : {}),
+    },
     changes: { title: tr("Request changes?"), message: <>{tr("The job stays private.")} {job.facility.name} {tr("sees your note, edits the job and resubmits it.")}</>, label: tr("Request changes"), reasonLabel: tr("What should the hospital change?"), required: true },
     reject: { title: tr("Reject this job?"), message: <>{tr("The job will not be published.")} {job.facility.name} {tr("sees your reason.")}</>, label: tr("Reject job"), danger: true, reasonLabel: tr("Reason for the hospital"), required: true },
     close: { title: tr("Close this job?"), message: <>{tr("It disappears from the website. Candidates still waiting are marked not selected and doctors who applied are told.")}</>, label: tr("Close job"), danger: true },
@@ -270,7 +295,7 @@ export function JobDetailPage({ jobId, onActionComplete }: JobDetailPageProps) {
         meta={<StatusPill value={status} kind="job" />}
         subtitle={
           <>
-            {job.referenceNumber} · <TextLink to={`/accounts/${job.facility.userId}`}>{job.facility.name}</TextLink> · {job.specialty.nameEn} · {job.location.cityName}, {job.location.countryName}
+            {job.referenceNumber} · <TextLink to={`/accounts/${job.facility.userId}`}>{job.facility.name}</TextLink> · {job.category?.nameEn ? `${job.category.nameEn}${job.level ? ` / ${job.level.nameEn}` : ""} · ` : ""}{job.specialty.nameEn} · {job.location.cityName}, {job.location.countryName}
           </>
         }
         actions={headerActions}

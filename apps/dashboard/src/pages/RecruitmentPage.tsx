@@ -52,6 +52,8 @@ function RecruitmentTracking() {
   const facilityId = params.get("hospital") || "";
   const jobId = params.get("job") || "";
   const specialtyId = params.get("specialty") || "";
+  const categoryId = params.get("category") || "";
+  const levelId = params.get("level") || "";
   const needsAction = params.get("mine") === "1";
   const q = params.get("q") || "";
   const page = Math.max(1, parseInt(params.get("page") || "1", 10) || 1);
@@ -79,21 +81,21 @@ function RecruitmentTracking() {
     setLoading(true);
     setError(null);
     try {
-      const r = await getRecruitment({ stage, outcome: stage === "COMPLETED" ? outcome : "", facilityId, jobId, specialtyId, needsAction, q, page, limit: LIMIT });
+      const r = await getRecruitment({ stage, outcome: stage === "COMPLETED" ? outcome : "", facilityId, jobId, specialtyId, categoryId, rankId: levelId, needsAction, q, page, limit: LIMIT });
       setData(r);
     } catch (e: any) {
       setError(e.message || tr("Could not load recruitment."));
     } finally {
       setLoading(false);
     }
-  }, [stage, outcome, facilityId, jobId, specialtyId, needsAction, q, page]);
+  }, [stage, outcome, facilityId, jobId, specialtyId, categoryId, levelId, needsAction, q, page]);
   useEffect(() => { void load(); }, [load]);
   useEffect(() => { getRecruitmentFilters().then(setFilters).catch(() => setFilters(null)); }, []);
   useEffect(() => setText(q), [q]);
 
   const ar = getLang() === "ar";
   const jobs = (filters?.jobs ?? []).filter((j) => !facilityId || j.hospitalId === facilityId);
-  const hasFilters = !!(stage || outcome || facilityId || jobId || specialtyId || needsAction || q);
+  const hasFilters = !!(stage || outcome || facilityId || jobId || specialtyId || categoryId || levelId || needsAction || q);
 
   const afterChange = async (message: string) => {
     setNotice(message || null);
@@ -129,6 +131,14 @@ function RecruitmentTracking() {
           <select className="jcFilter" aria-label={tr("Job")} value={jobId} onChange={(e) => setParam({ job: e.target.value })}>
             <option value="">{tr("All jobs")}</option>
             {jobs.map((j) => <option key={j.id} value={j.id}>{j.title} · {j.ref}</option>)}
+          </select>
+          <select className={`jcFilter${categoryId ? " jcFilterOn" : ""}`} aria-label={tr("Category")} value={categoryId} onChange={(e) => setParam({ category: e.target.value, level: "" })}>
+            <option value="">{tr("All categories")}</option>
+            {(filters?.categories ?? []).map((c) => <option key={c.id} value={c.id}>{ar && c.nameAr ? c.nameAr : c.nameEn}</option>)}
+          </select>
+          <select className={`jcFilter${levelId ? " jcFilterOn" : ""}`} aria-label={tr("Job level")} value={levelId} onChange={(e) => setParam({ level: e.target.value })} disabled={!categoryId}>
+            <option value="">{categoryId ? tr("All levels") : tr("Choose a category first")}</option>
+            {((filters?.categories ?? []).find((c) => c.id === categoryId)?.ranks ?? []).map((r) => <option key={r.id} value={r.id}>{ar && r.nameAr ? r.nameAr : r.nameEn}</option>)}
           </select>
           <select className="jcFilter" aria-label={tr("Specialty")} value={specialtyId} onChange={(e) => setParam({ specialty: e.target.value })}>
             <option value="">{tr("All specialties")}</option>

@@ -1,11 +1,13 @@
 import { tr } from "./i18n";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { HiringDeskPage } from "./pages/HiringDeskPage";
 import { RecruitmentPage } from "./pages/RecruitmentPage";
+import { MessagesPage } from "./pages/MessagesPage";
+import { ProfessionalLevelsPage } from "./pages/ProfessionalLevelsPage";
 import { RecruitmentJobPage } from "./pages/RecruitmentJobPage";
 import { MediaPage } from "./components/MediaPicker";
 import type { AdminUser } from "./types";
-import { getCurrentAdmin, logoutAdmin, getBadgeCounts } from "./api";
+import { getCurrentAdmin, logoutAdmin, getBadgeCounts, getUnreadConversations } from "./api";
 import { RouterProvider, useRouter } from "./router";
 import { DeletionRequestsPage, DeletionRequestDetailPage } from "./pages/DeletionRequestPages";
 import { CountriesListPage, CountryCreatePage, CountryDetailPage } from "./pages/CountryPages";
@@ -54,6 +56,8 @@ function DashboardContent() {
   const [hiringDeskCount, setHiringDeskCount] = useState<number>(0);
   const [recruitmentCount, setRecruitmentCount] = useState<number>(0);
   const [newContactCount, setNewContactCount] = useState<number>(0);
+  const [unreadMessages, setUnreadMessages] = useState<number>(0);
+  const prevUnread = useRef<number | null>(null);
   const [placementsReadyCount, setPlacementsReadyCount] = useState<number>(0);
   const [deletionOpenCount, setDeletionOpenCount] = useState<number>(0);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -108,6 +112,32 @@ function DashboardContent() {
       refreshPendingCount();
     }
   }, [currentUser, path]);
+
+  // Unread chat messages: poll while visible, on focus, and right after the chat window reads or sends
+  useEffect(() => {
+    if (!currentUser) return;
+    const load = () =>
+      getUnreadConversations()
+        .then(({ total }) => {
+          if (prevUnread.current !== null && total > prevUnread.current) {
+            const n = total - prevUnread.current;
+            setToastMessage(n === 1 ? tr("You have a new message.") : tr("You have {n} new messages.").replace("{n}", String(n)));
+          }
+          prevUnread.current = total;
+          setUnreadMessages(total);
+        })
+        .catch(() => {});
+    const tick = () => document.visibilityState === "visible" && load();
+    load();
+    const t = window.setInterval(tick, 15000);
+    window.addEventListener("focus", tick);
+    window.addEventListener("ha:chat-read", load);
+    return () => {
+      window.clearInterval(t);
+      window.removeEventListener("focus", tick);
+      window.removeEventListener("ha:chat-read", load);
+    };
+  }, [currentUser]);
 
   // Sign out handler
   const handleLogout = async () => {
@@ -173,6 +203,7 @@ function DashboardContent() {
       hiringDeskCount={hiringDeskCount}
       recruitmentCount={recruitmentCount}
       newContactCount={newContactCount}
+      unreadMessages={unreadMessages}
       placementsReadyCount={placementsReadyCount}
       deletionOpenCount={deletionOpenCount}
       onLogout={handleLogout}
@@ -192,6 +223,8 @@ function DashboardContent() {
         <Redirect to="/healthcare-database" />
       ) : path === "/specialties" ? (
         <SpecialtiesPage />
+      ) : path === "/professional-levels" ? (
+        <ProfessionalLevelsPage />
       ) : path === "/healthcare-registrations" ? (
         <ReviewQueuePage scope="healthcare" />
       ) : path === "/facility-changes/:id" && params.id ? (
@@ -241,6 +274,8 @@ function DashboardContent() {
         <HiringDeskPage />
       ) : path === "/recruitment/jobs/:id" && params.id ? (
         <RecruitmentJobPage jobId={params.id} />
+      ) : path === "/messages" ? (
+        <MessagesPage />
       ) : path === "/recruitment" ? (
         <RecruitmentPage />
       ) : path === "/media" ? (

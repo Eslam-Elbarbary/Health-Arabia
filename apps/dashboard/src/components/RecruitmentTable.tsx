@@ -81,6 +81,11 @@ export function RecruitmentTable({
         <div className="appsCell">
           <span className="uiCellPrimary">{c.doctor.fullName}</span>
           <span className="uiCellSecondary">{c.doctor.specialty} · {sourceLabel(c.source)}</span>
+          {c.rankMatch && c.rankMatch.status !== "JOB_RANK_NOT_SET" && (
+            <span className="uiCellSecondary" title={c.rankMatch.label}>
+              {c.doctor.level ?? tr("Level not set")}{c.doctor.levelPending ? ` (${tr("pending approval")})` : ""} · {c.rankMatch.status === "MATCH" ? tr("matches the job level") : c.rankMatch.status === "DIFFERENT" ? tr("differs from the job level") : c.rankMatch.status === "CATEGORY_MISMATCH" ? tr("different category") : tr("level unknown")}
+            </span>
+          )}
         </div>
       ),
     },
@@ -93,6 +98,7 @@ export function RecruitmentTable({
               <div className="appsCell">
                 <span className="uiCellPrimary">{c.job.title}</span>
                 <span className="uiCellSecondary">{c.hospital.name}</span>
+                {(c.job.category || c.job.level) && <span className="uiCellSecondary">{[c.job.category, c.job.level].filter(Boolean).join(" · ")}</span>}
               </div>
             ),
           },

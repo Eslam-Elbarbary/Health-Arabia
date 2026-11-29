@@ -1,4 +1,5 @@
 import { prisma } from "./prisma";
+import { rankMatch, type RankMatch } from "./classification";
 
 export const SUGGESTIONS_PAGE_SIZE = 20;
 
@@ -15,28 +16,37 @@ export type Suggestion = {
   qualifications?: number;
   licenses?: number;
   documents?: number;
+  /** Category is always the job's (hard rule). The level is compared and explained, never assumed. */
+  category?: string | null;
+  rank?: string | null;
+  rankStatus?: RankMatch;
+  rankLabel?: string;
 };
 
 export type SuggestionPage = { items: Suggestion[]; page: number; hasMore: boolean; total: number };
 
 /** The same eligibility rule as getCandidateSuggestions, for counting (one query per job). */
-export function suggestionWhere(job: { id: string; specialtyId: string }) {
+export function suggestionWhere(job: { id: string; specialtyId: string; healthcareTypeId?: string | null }) {
   return {
+    // Category is a hard rule: a professional of another category is never suggested (profiles without a category are not excluded)
+    ...(job.healthcareTypeId ? { OR: [{ healthcareTypeId: job.healthcareTypeId }, { healthcareTypeId: null }] } : {}),
     isAvailable: true,
     user: { status: "APPROVED" as const, role: "DOCTOR" as const },
     candidacies: { none: { jobId: job.id } },
-    OR: [{ primarySpecialtyId: job.specialtyId }, { additionalSpecialties: { some: { id: job.specialtyId } } }],
+    AND: [{ OR: [{ primarySpecialtyId: job.specialtyId }, { additionalSpecialties: { some: { id: job.specialtyId } } }] }],
   };
 }
 
-export type MatchJob = { specialtyId: string; countryId: string; minYearsExperience: number | null };
+export type MatchJob = { specialtyId: string; countryId: string; minYearsExperience: number | null; healthcareTypeId?: string | null; rankId?: string | null };
 export type MatchProfile = {
   primarySpecialtyId: string | null;
   additionalSpecialtyIds: string[];
   yearsOfExperience: number | null;
   preferredCountryIds: string[];
+  healthcareTypeId?: string | null;
+  rankId?: string | null;
 };
-export type JobMatch = { matches: boolean; primary: boolean; expRank: number; country: boolean; matchedOn: SuggestionMatch[] };
+export type JobMatch = { matches: boolean; primary: boolean; expRank: number; country: boolean; matchedOn: SuggestionMatch[]; rankStatus: RankMatch; rankMatches: boolean };
 
 /**
  * The suggestion engine's rule for one profile against one job (rule-based, no score).
@@ -50,13 +60,15 @@ export function matchAgainstJob(p: MatchProfile, job: MatchJob): JobMatch {
   // 0 = meets the minimum, 1 = below it, 2 = unknown
   const expRank = p.yearsOfExperience == null ? 2 : p.yearsOfExperience >= min ? 0 : 1;
   const country = p.preferredCountryIds.includes(job.countryId);
-  const matches = primary || additional;
+  const rm = rankMatch({ healthcareTypeId: job.healthcareTypeId ?? null, rankId: job.rankId ?? null }, { healthcareTypeId: p.healthcareTypeId ?? null, rankId: p.rankId ?? null });
+  // Specialty must match AND the category must not conflict (hard rule)
+  const matches = (primary || additional) && rm.status !== "CATEGORY_MISMATCH";
   const matchedOn: SuggestionMatch[] = [];
   if (primary) matchedOn.push("primary");
   else if (additional) matchedOn.push("additional");
   if (expRank === 0) matchedOn.push("experience");
   if (country) matchedOn.push("country");
-  return { matches, primary, expRank, country, matchedOn };
+  return { matches, primary, expRank, country, matchedOn, rankStatus: rm.status, rankMatches: rm.status === "MATCH" };
 }
 
 function notFound() {
@@ -72,7 +84,7 @@ function notFound() {
 export async function getCandidateSuggestions(jobId: string, page: number): Promise<SuggestionPage> {
   const job = await prisma.job.findUnique({
     where: { id: jobId },
-    select: { id: true, specialtyId: true, countryId: true, minYearsExperience: true },
+    select: { id: true, specialtyId: true, countryId: true, minYearsExperience: true, healthcareTypeId: true, rankId: true, healthcareType: { select: { nameEn: true } }, rank: { select: { nameEn: true } } },
   });
   if (!job) throw notFound();
 
@@ -86,6 +98,10 @@ export async function getCandidateSuggestions(jobId: string, page: number): Prom
       yearsOfExperience: true,
       _count: { select: { educations: true, licenses: true, documents: true } },
       primarySpecialtyId: true,
+      healthcareTypeId: true,
+      rankId: true,
+      rank: { select: { nameEn: true } },
+      healthcareType: { select: { nameEn: true } },
       updatedAt: true,
       primarySpecialty: { select: { nameEn: true } },
       preferredCountries: { where: { id: job.countryId }, select: { id: true } },
@@ -95,7 +111,7 @@ export async function getCandidateSuggestions(jobId: string, page: number): Prom
   const ranked = profiles.map((p) => {
     // Every profile here already matches the specialty (suggestionWhere), so "additional" covers the non-primary case.
     const m = matchAgainstJob(
-      { primarySpecialtyId: p.primarySpecialtyId, additionalSpecialtyIds: p.primarySpecialtyId === job.specialtyId ? [] : [job.specialtyId], yearsOfExperience: p.yearsOfExperience, preferredCountryIds: p.preferredCountries.map((c) => c.id) },
+      { primarySpecialtyId: p.primarySpecialtyId, additionalSpecialtyIds: p.primarySpecialtyId === job.specialtyId ? [] : [job.specialtyId], yearsOfExperience: p.yearsOfExperience, preferredCountryIds: p.preferredCountries.map((c) => c.id), healthcareTypeId: p.healthcareTypeId, rankId: p.rankId },
       job,
     );
     return { p, ...m };
@@ -104,6 +120,7 @@ export async function getCandidateSuggestions(jobId: string, page: number): Prom
   ranked.sort(
     (a, b) =>
       Number(b.primary) - Number(a.primary) ||
+      Number(b.rankMatches) - Number(a.rankMatches) ||
       a.expRank - b.expRank ||
       Number(b.country) - Number(a.country) ||
       b.p.updatedAt.getTime() - a.p.updatedAt.getTime() ||
@@ -115,6 +132,12 @@ export async function getCandidateSuggestions(jobId: string, page: number): Prom
   const slice = ranked.slice(start, start + SUGGESTIONS_PAGE_SIZE);
   return {
     items: slice.map(({ p, matchedOn }) => ({
+      ...(() => {
+        const rm = rankMatch({ healthcareTypeId: job.healthcareTypeId, rankId: job.rankId, rank: job.rank }, { healthcareTypeId: p.healthcareTypeId, rankId: p.rankId, rank: p.rank });
+        return { rankStatus: rm.status, rankLabel: rm.label };
+      })(),
+      category: p.healthcareType?.nameEn ?? null,
+      rank: p.rank?.nameEn ?? null,
       doctorId: p.id,
       fullName: p.fullName,
       specialty: p.primarySpecialty?.nameEn ?? null,

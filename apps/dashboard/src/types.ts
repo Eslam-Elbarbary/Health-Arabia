@@ -356,6 +356,8 @@ export interface JobSubmissionItem {
   title: string;
   status: JobModerationStatus;
   specialty: string;
+  category?: { id: string; nameEn: string; nameAr: string | null } | null;
+  level?: { id: string; nameEn: string; nameAr: string } | null;
   location: string;
   employmentType: string;
   positions: number;
@@ -406,6 +408,11 @@ export interface JobSubmissionDetail {
   rawReferenceNumber: number;
   title: string;
   status: JobModerationStatus;
+  category?: { id: string; nameEn: string; nameAr: string | null } | null;
+  level?: { id: string; nameEn: string; nameAr: string; descriptionEn?: string | null } | null;
+  /** Privacy review of the latest saved text (admin only). */
+  identityHits?: Array<{ field: string; reason: string }>;
+  identityReview?: { at: string; note: string | null } | null;
   aboutHospital: string | null;
   description: string;
   responsibilities: string[];
@@ -650,8 +657,9 @@ export interface RecruitmentCase extends RecruitmentState {
   status: CandidateStatus;
   applicationId: string | null;
   decisionNote: string | null;
-  doctor: { id: string; fullName: string; specialty: string };
-  job: { id: string; title: string; status: string; ref: string };
+  doctor: { id: string; fullName: string; specialty: string; level?: string | null; levelPending?: boolean };
+  job: { id: string; title: string; status: string; ref: string; category?: string | null; level?: string | null };
+  rankMatch?: { status: RankMatchStatus; label: string };
   hospital: { id: string; name: string };
   hire: null | {
     hireRequestId: string;
@@ -667,7 +675,10 @@ export interface RecruitmentListResponse {
   items: RecruitmentCase[];
   meta: { page: number; limit: number; total: number; totalPages: number; stages: Record<RecruitmentStage, number>; needsAction: number };
 }
+export type RankMatchStatus = "MATCH" | "DIFFERENT" | "CATEGORY_MISMATCH" | "CANDIDATE_RANK_MISSING" | "JOB_RANK_NOT_SET";
+export interface CategoryFilterOption { id: string; slug: string; nameEn: string; nameAr: string | null; ranks: Array<{ id: string; nameEn: string; nameAr: string }> }
 export interface RecruitmentFilterOptions {
+  categories?: CategoryFilterOption[];
   hospitals: Array<{ id: string; name: string }>;
   jobs: Array<{ id: string; title: string; ref: string; hospitalId: string; status: string }>;
   specialties: Array<{ id: string; nameEn: string; nameAr: string | null }>;
@@ -684,7 +695,8 @@ export interface AdminCandidateDetail extends RecruitmentState {
   createdAt: string;
   forwardedAt: string | null;
   decisionNote: string | null;
-  job: { id: string; title: string; status: string; hospital: string };
+  job: { id: string; title: string; status: string; hospital: string; category?: string | null; level?: string | null };
+  classification?: Omit<LevelClassification, "category" | "jobLevel">;
   doctor: {
     id: string;
     fullName: string;
@@ -718,6 +730,11 @@ export interface CandidateSuggestion {
   specialty: string | null;
   yearsOfExperience: number | null;
   matchedOn: Array<"primary" | "additional" | "experience" | "country">;
+  /** Category is a hard rule; the level is compared and explained (never assumed). */
+  category?: string | null;
+  rank?: string | null;
+  rankStatus?: RankMatchStatus;
+  rankLabel?: string;
   jobTitle?: string | null;
   isAvailable?: boolean;
   qualifications?: number;
@@ -736,6 +753,8 @@ export interface RecruitmentJobRow {
   country: Named;
   city: { nameEn: string; nameAr: string };
   specialty: Named;
+  category?: (Named & { id: string; slug?: string }) | null;
+  level?: (Named & { id: string; slug?: string; descriptionEn?: string | null }) | null;
   vacancies: number;
   publishedAt: string | null;
   applicants: number;
@@ -782,6 +801,7 @@ export interface RecruitmentJobsResponse {
   meta: { page: number; limit: number; total: number; totalPages: number };
 }
 export interface RecruitmentJobFilterOptions {
+  categories?: CategoryFilterOption[];
   hospitals: Array<{ id: string; name: string }>;
   countries: Named[];
   specialties: Array<Named & { slug: string }>;
@@ -794,7 +814,7 @@ export interface RecruitmentJobSummary extends Omit<RecruitmentJobRow, "country"
 }
 
 // GET /api/admin/jobs/:jobId/candidates/list-preview
-export type RecommendEligibility = "ELIGIBLE" | "ALREADY_CANDIDATE" | "NOT_APPROVED" | "NOT_AVAILABLE" | "NO_EXPERIENCE";
+export type RecommendEligibility = "ELIGIBLE" | "ALREADY_CANDIDATE" | "NOT_APPROVED" | "NOT_AVAILABLE" | "NO_EXPERIENCE" | "CATEGORY_MISMATCH";
 export interface ListPreviewItem {
   doctorId: string;
   name: string;
@@ -805,6 +825,10 @@ export interface ListPreviewItem {
   // Job matching (same rule as the suggestions) and profile facts; present on current API responses.
   matches?: boolean;
   matchedOn?: Array<"primary" | "additional" | "experience" | "country">;
+  category?: string | null;
+  level?: string | null;
+  rankStatus?: RankMatchStatus;
+  rankLabel?: string;
   residence?: string | null;
   hasCv?: boolean;
   qualifications?: number;
@@ -876,7 +900,17 @@ export interface AdminApplicationsResponse {
 }
 
 // Admin application detail (GET /api/admin/applications/:id)
+/** Category + level shown with an application/candidate (levelPending = chosen on the form, not yet approved on the profile). */
+export interface LevelClassification {
+  category?: string | null;
+  jobLevel?: string | null;
+  professionalLevel: string | null;
+  approvedLevel: string | null;
+  levelPending: boolean;
+  levelMatch?: { status: RankMatchStatus; label: string };
+}
 export interface AdminApplicationDetail extends Omit<AdminApplicationItem, "hireRequest"> {
+  classification?: LevelClassification;
   hireRequests: Array<{
     itemId: string;
     itemStatus: string;
@@ -1055,7 +1089,7 @@ export interface ContentBlockRow { id: string; page: string; key: string; locale
 export interface FaqRow { id: string; locale: string; question: string; answer: string; sortOrder: number; isPublished: boolean }
 export interface CountryContentRow { id: string; slug: string; isoCode: string; isGcc: boolean; nameEn: string; nameAr: string; summaryEn: string | null; summaryAr: string | null; isActive: boolean; isGuidePublished: boolean; showInDirectory: boolean; sortOrder: number; populationEn: string | null; populationAr: string | null; currencyEn: string | null; currencyAr: string | null; heroImage: { url: string | null; name: string } | null; usedBy?: { jobs: number; hospitals: number }; cities?: Array<{ id: string; nameEn: string; nameAr: string; isActive: boolean; sortOrder: number }>; sections: Array<{ id: string; locale: string; title: string; body: string; sortOrder: number; isPublished: boolean }> }
 
-export interface SiteGeneral { brandName: string; logoUrl: string; faviconUrl: string; social: { facebook: string; linkedin: string; x: string }; contact: { address: string; email: string; phone: string; hours: string }; tagline: string; copyrightCompany: string }
+export interface SiteGeneral { brandName: string; logoUrl: string; faviconUrl: string; social: { facebook: string; linkedin: string; x: string }; contact: { address: string; email: string; phone: string; hours: string }; tagline: string }
 export interface SeoValues { title?: string; description?: string; ogTitle?: string; ogDescription?: string; ogImage?: string; canonicalUrl?: string; noindex?: boolean }
 export interface SeoSettings { seo: Record<string, SeoValues>; builtIn: Record<string, { title: string; description: string }>; pages: string[] }
 export interface ListRow { id: string; code: string | null; nameEn: string; nameAr: string; isActive: boolean; sortOrder: number; symbol?: string | null; country?: string; countryId?: string }
@@ -1065,6 +1099,7 @@ export interface ListRow { id: string; code: string | null; nameEn: string; name
 // ---------------------------------------------------------------------------
 
 export interface HcFilterState {
+  rank: string[];
   q: string;
   healthcareType: string[];
   specialty: string[];
@@ -1085,6 +1120,7 @@ export interface HcOption { value: string; label: string; healthcareTypes?: stri
 
 export interface HcOptions {
   healthcareTypes: HcOption[];
+  ranks?: Array<HcOption & { healthcareTypes: string[]; active: boolean }>;
   specialties: HcOption[];
   worldCountries: HcOption[];
   destinations: HcOption[];
@@ -1101,6 +1137,7 @@ export interface HcRow {
   registrationStatus: AccountStatus | "DEACTIVATED";
   submittedAt: string;
   healthcareType: { slug: string; name: string } | null;
+  rank?: { slug: string; name: string } | null;
   specialty: string | null;
   additionalSpecialties: string[];
   jobTitle: string | null;
@@ -1153,6 +1190,7 @@ export interface HcProfile {
   reviewNote: string | null;
   reviewedBy: string | null;
   healthcareType: { slug: string; name: string } | null;
+  rank?: { slug: string; name: string; description?: string | null } | null;
   specialty: string | null;
   additionalSpecialties: string[];
   jobTitle: string | null;
@@ -1203,6 +1241,22 @@ export interface SpecialtyRow {
   sortOrder: number;
   healthcareTypes: { slug: string; name: string }[];
   usage: { professionals: number; jobs: number; byType: Record<string, number> };
+}
+export interface RankRow {
+  id: string;
+  slug: string;
+  category: { id: string; slug: string; name: string };
+  nameEn: string;
+  nameAr: string;
+  descriptionEn: string | null;
+  descriptionAr: string | null;
+  isActive: boolean;
+  sortOrder: number;
+  usage: { jobs: number; professionals: number };
+}
+export interface RanksResponse {
+  categories: { slug: string; name: string; count: number }[];
+  data: RankRow[];
 }
 export interface SpecialtiesResponse {
   types: { slug: string; name: string; count: number }[];

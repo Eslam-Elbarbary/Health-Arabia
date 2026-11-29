@@ -1,5 +1,6 @@
 "use client";
 
+import { useUnreadMessages } from "@/lib/useUnreadMessages";
 import { clearSessionCache } from "@/lib/session-client";
 import React, { Suspense, useEffect, useRef, useState } from "react";
 import Link from "next/link";
@@ -62,11 +63,11 @@ const ACCOUNT_BANNER: Record<string, { title: string; text: string; tone: "warn"
   },
 };
 
-function Bell() {
+function Bell({ unreadMessages }: { unreadMessages: number }) {
   const { notifications } = useFacility();
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
-  const unread = notifications.filter((n) => !n.readAt).length;
+  const unread = notifications.filter((n) => !n.readAt).length + unreadMessages;
 
   useEffect(() => {
     if (!open) return;
@@ -120,6 +121,7 @@ function ShellInner({ children }: { children: React.ReactNode }) {
   const [menu, setMenu] = useState(false);
   const newCount = candidates.filter((c) => c.stage === "MATCHING" && c.availableActions.includes("MARK_INTERESTED")).length;
   const banner = ACCOUNT_BANNER[accountStatus];
+  const { total: unreadMessages } = useUnreadMessages((n) => setToast({ tone: "ok", text: n === 1 ? "You have a new message." : `You have ${n} new messages.` }));
 
   useEffect(() => setMenu(false), [path]);
   useEffect(() => {
@@ -166,6 +168,7 @@ function ShellInner({ children }: { children: React.ReactNode }) {
                 <Icon size={20} color="currentColor" variant={active ? "Bold" : "Linear"} />
                 {label}
                 {href.endsWith("/candidates") && newCount > 0 && <span className={s.navCount}>{newCount}</span>}
+                {href.endsWith("/messages") && unreadMessages > 0 && <span className={s.navCount} role="status" aria-label={`${unreadMessages} unread messages`}>{unreadMessages}</span>}
               </Link>
             );
           })}
@@ -188,7 +191,7 @@ function ShellInner({ children }: { children: React.ReactNode }) {
             <HambergerMenu size={20} color="currentColor" />
           </button>
           <h1 className={s.topTitle}>{titleFor(path)}</h1>
-          <Bell />
+          <Bell unreadMessages={unreadMessages} />
         </header>
 
         <main className={s.content}>

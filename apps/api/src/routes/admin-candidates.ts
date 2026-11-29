@@ -4,6 +4,7 @@ import { prisma } from "../lib/prisma";
 import { requirePlatformAdmin } from "./admin-accounts";
 import { recordAdminIdentityRead } from "../lib/admin-audit";
 import { generateCandidateCode, lockPublishedJob, transitionCandidates, withCandidateCodeRetry } from "../lib/candidates";
+import { candidateRankView, rankMatch } from "../lib/classification";
 import { getCandidateSuggestions, matchAgainstJob, type SuggestionMatch } from "../lib/candidate-suggestions";
 import { itemStage } from "../lib/hiring";
 import { recruitmentFields } from "../lib/recruitment";
@@ -194,7 +195,7 @@ adminJobCandidatesRouter.get("/candidate-suggestions", async (req: Request, res:
 // experience, and not yet a candidate. Rows are created directly in FORWARDED with source RECOMMENDED.
 // The anonymous title falls back to the profile's specialty name (never the job title, which would hint at the source).
 // ---------------------------------------------------------------------------
-export type RecommendEligibility = "ELIGIBLE" | "ALREADY_CANDIDATE" | "NOT_APPROVED" | "NOT_AVAILABLE" | "NO_EXPERIENCE";
+export type RecommendEligibility = "ELIGIBLE" | "ALREADY_CANDIDATE" | "NOT_APPROVED" | "NOT_AVAILABLE" | "NO_EXPERIENCE" | "CATEGORY_MISMATCH";
 
 const recommendProfileSelect = {
   id: true,
@@ -203,18 +204,22 @@ const recommendProfileSelect = {
   jobTitle: true,
   primarySpecialtyId: true,
   primarySpecialty: { select: { nameEn: true } },
+  healthcareTypeId: true,
+  healthcareType: { select: { nameEn: true } },
+  rankId: true,
+  rank: { select: { nameEn: true } },
   yearsOfExperience: true,
   isAvailable: true,
   user: { select: { status: true } },
 } as const;
 type RecommendProfile = Prisma.DoctorProfileGetPayload<{ select: typeof recommendProfileSelect }>;
-type RecommendJob = { id: string; title: string; status: string; facilityId: string; specialtyId: string; facility: { userId: string } };
+type RecommendJob = { id: string; title: string; status: string; facilityId: string; specialtyId: string; healthcareTypeId: string | null; facility: { userId: string } };
 
 /** Loads the job a recommendation targets: 404 when missing, 409 NOT_ELIGIBLE unless published. */
 async function loadRecommendJob(jobId: string): Promise<RecommendJob> {
   const job = await prisma.job.findUnique({
     where: { id: jobId },
-    select: { id: true, title: true, status: true, facilityId: true, specialtyId: true, facility: { select: { userId: true } } },
+    select: { id: true, title: true, status: true, facilityId: true, specialtyId: true, healthcareTypeId: true, facility: { select: { userId: true } } },
   });
   if (!job) throw httpError(404, "NOT_FOUND", "Job not found.");
   if (job.status !== "PUBLISHED") throw httpError(409, "NOT_ELIGIBLE", "Professionals can be recommended only for published jobs.");
@@ -222,10 +227,13 @@ async function loadRecommendJob(jobId: string): Promise<RecommendJob> {
 }
 
 function recommendEligibility(
-  p: Pick<RecommendProfile, "id" | "isAvailable" | "yearsOfExperience"> & { user: { status: string } },
+  p: Pick<RecommendProfile, "id" | "isAvailable" | "yearsOfExperience"> & { user: { status: string }; healthcareTypeId?: string | null },
   existing: Set<string>,
+  jobCategoryId: string | null = null,
 ): RecommendEligibility {
   if (existing.has(p.id)) return "ALREADY_CANDIDATE";
+  // Category is a hard rule: never recommend across categories
+  if (jobCategoryId && p.healthcareTypeId && p.healthcareTypeId !== jobCategoryId) return "CATEGORY_MISMATCH";
   if (p.user.status !== "APPROVED") return "NOT_APPROVED";
   if (!p.isAvailable) return "NOT_AVAILABLE";
   if (p.yearsOfExperience === null) return "NO_EXPERIENCE";
@@ -316,7 +324,7 @@ adminJobCandidatesRouter.post("/candidates/recommend", async (req: Request, res:
     const job = await loadRecommendJob(String(req.params.jobId));
 
     const profiles = await prisma.doctorProfile.findMany({ where: { id: { in: doctorIds } }, select: recommendProfileSelect });
-    const eligible = profiles.filter((p) => recommendEligibility(p, new Set()) === "ELIGIBLE");
+    const eligible = profiles.filter((p) => recommendEligibility(p, new Set(), job.healthcareTypeId) === "ELIGIBLE");
     if (eligible.length !== doctorIds.length) {
       throw httpError(409, "NOT_ELIGIBLE", "Only approved, available professionals with known years of experience can be recommended.");
     }
@@ -346,7 +354,7 @@ async function recommendSkipping(
   const existing = await existingCandidateIds(job.id, profiles.map((p) => p.id));
   const eligible: RecommendProfile[] = [];
   for (const p of profiles) {
-    const reason = recommendEligibility(p, existing);
+    const reason = recommendEligibility(p, existing, job.healthcareTypeId);
     if (reason === "ELIGIBLE") eligible.push(p);
     else skipped.push({ doctorId: p.id, name: p.fullName, reason });
   }
@@ -389,7 +397,7 @@ async function loadListMembers(listId: unknown) {
 adminJobCandidatesRouter.get("/candidates/list-preview", async (req: Request, res: Response) => {
   try {
     const jobId = String(req.params.jobId);
-    const job = await prisma.job.findUnique({ where: { id: jobId }, select: { id: true, status: true, specialtyId: true, countryId: true, minYearsExperience: true } });
+    const job = await prisma.job.findUnique({ where: { id: jobId }, select: { id: true, status: true, specialtyId: true, countryId: true, minYearsExperience: true, healthcareTypeId: true, rankId: true, rank: { select: { nameEn: true } } } });
     if (!job) throw httpError(404, "NOT_FOUND", "Job not found.");
     const { list, profiles } = await loadListMembers(req.query.listId);
     const existing = await existingCandidateIds(jobId, profiles.map((p) => p.id));
@@ -400,6 +408,8 @@ adminJobCandidatesRouter.get("/candidates/list-preview", async (req: Request, re
           additionalSpecialtyIds: p.additionalSpecialties.map((x) => x.id),
           yearsOfExperience: p.yearsOfExperience,
           preferredCountryIds: p.preferredCountries.map((x) => x.id),
+          healthcareTypeId: p.healthcareTypeId,
+          rankId: p.rankId,
         },
         job,
       );
@@ -410,7 +420,11 @@ adminJobCandidatesRouter.get("/candidates/list-preview", async (req: Request, re
         specialty: p.primarySpecialty?.nameEn ?? null,
         jobTitle: p.jobTitle,
         yearsOfExperience: p.yearsOfExperience,
-        eligibility: recommendEligibility(p, existing),
+        eligibility: recommendEligibility(p, existing, job.healthcareTypeId),
+        category: p.healthcareType?.nameEn ?? null,
+        level: p.rank?.nameEn ?? null,
+        rankStatus: m.rankStatus,
+        rankLabel: rankMatch({ healthcareTypeId: job.healthcareTypeId, rankId: job.rankId, rank: job.rank }, { healthcareTypeId: p.healthcareTypeId, rankId: p.rankId, rank: p.rank }).label,
         matches: m.matches,
         matchedOn: m.matchedOn,
         rank: m,
@@ -482,7 +496,7 @@ adminJobCandidatesRouter.get("/candidates/lists", async (req: Request, res: Resp
   try {
     const jobId = String(req.params.jobId);
     if (!UUID_RE.test(jobId)) throw httpError(404, "NOT_FOUND", "Job not found.");
-    const job = await prisma.job.findUnique({ where: { id: jobId }, select: { id: true, status: true, specialtyId: true, countryId: true, minYearsExperience: true } });
+    const job = await prisma.job.findUnique({ where: { id: jobId }, select: { id: true, status: true, specialtyId: true, countryId: true, minYearsExperience: true, healthcareTypeId: true, rankId: true, rank: { select: { nameEn: true } } } });
     if (!job) throw httpError(404, "NOT_FOUND", "Job not found.");
     const lists = await prisma.healthcareList.findMany({
       select: {
@@ -497,6 +511,8 @@ adminJobCandidatesRouter.get("/candidates/lists", async (req: Request, res: Resp
               select: {
                 id: true,
                 primarySpecialtyId: true,
+                healthcareTypeId: true,
+                rankId: true,
                 yearsOfExperience: true,
                 isAvailable: true,
                 user: { select: { status: true } },
@@ -518,10 +534,10 @@ adminJobCandidatesRouter.get("/candidates/lists", async (req: Request, res: Resp
       for (const { addedAt, doctor: d } of l.members) {
         last = Math.max(last, addedAt.getTime());
         const m = matchAgainstJob(
-          { primarySpecialtyId: d.primarySpecialtyId, additionalSpecialtyIds: d.additionalSpecialties.map((x) => x.id), yearsOfExperience: d.yearsOfExperience, preferredCountryIds: d.preferredCountries.map((x) => x.id) },
+          { primarySpecialtyId: d.primarySpecialtyId, additionalSpecialtyIds: d.additionalSpecialties.map((x) => x.id), yearsOfExperience: d.yearsOfExperience, preferredCountryIds: d.preferredCountries.map((x) => x.id), healthcareTypeId: d.healthcareTypeId, rankId: d.rankId },
           job,
         );
-        const e = recommendEligibility(d, existing);
+        const e = recommendEligibility(d, existing, job.healthcareTypeId);
         if (m.matches) matching++;
         if (e === "ALREADY_CANDIDATE") already++;
         if (e === "ELIGIBLE") eligible++;
@@ -601,10 +617,11 @@ adminCandidatesRouter.get("/:id", async (req: Request, res: Response) => {
       where: { id },
       include: {
         anonymousSpecialty: { select: { nameEn: true } },
-        job: { select: { id: true, title: true, status: true, facility: { select: { name: true } } } },
-        application: { select: { id: true, submittedAt: true, documents: { include: { file: true } }, submission: { include: { cv: true } } } },
+        job: { select: { id: true, title: true, status: true, healthcareTypeId: true, rankId: true, healthcareType: { select: { nameEn: true } }, rank: { select: { id: true, nameEn: true } }, facility: { select: { name: true } } } },
+        application: { select: { id: true, submittedAt: true, documents: { include: { file: true } }, submission: { include: { cv: true, rank: { select: { id: true, nameEn: true } } } } } },
         doctor: {
           include: {
+            rank: { select: { id: true, nameEn: true } },
             user: { select: { email: true, mobileE164: true, status: true } },
             primarySpecialty: { select: { nameEn: true } },
             nationalityCountry: { select: { nameEn: true } },
@@ -669,7 +686,13 @@ adminCandidatesRouter.get("/:id", async (req: Request, res: Response) => {
         createdAt: c.createdAt,
         forwardedAt: c.forwardedAt,
         decisionNote: c.decisionNote,
-        job: { id: c.job.id, title: c.job.title, status: c.job.status, hospital: c.job.facility.name },
+        job: { id: c.job.id, title: c.job.title, status: c.job.status, hospital: c.job.facility.name, category: c.job.healthcareType?.nameEn ?? null, level: c.job.rank?.nameEn ?? null },
+        // Level chosen on the application form; pending = differs from the approved profile level (waits for profile approval)
+        classification: (() => {
+          const sub = c.application?.submission ?? null;
+          const v = candidateRankView(c.doctor, sub);
+          return { professionalLevel: v.selected?.name ?? null, approvedLevel: v.approved?.name ?? null, levelPending: v.pending, levelMatch: rankMatch({ healthcareTypeId: c.job.healthcareTypeId, rankId: c.job.rankId, rank: c.job.rank }, { healthcareTypeId: c.doctor.healthcareTypeId, rankId: sub?.rankId ?? c.doctor.rankId, rank: sub?.rank ?? c.doctor.rank }) };
+        })(),
         doctor: {
           id: c.doctor.id,
           fullName: c.doctor.fullName,

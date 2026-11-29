@@ -10,17 +10,17 @@ const QeemaTechLink = ({ children }: { children: string }) => (
   </a>
 );
 
-// The one copyright line used by every public footer. The QeemaTech attribution link is always present,
-// whatever company name is saved in Site settings: when the saved name is QeemaTech it is the link itself,
-// otherwise the saved name is shown as written and a fixed QeemaTech link follows it.
-export function Copyright({ prefix, company, suffix }: CopyrightContent) {
-  const isQeemaTech = /qeematech/i.test(company);
+// The one copyright line used by every public footer. "Developed by QeemaTech" is fixed in code and
+// is not part of the admin-editable Site settings; only the copyright holder name comes from settings.
+// `company` from the saved footer is ignored on purpose: the holder is not editable.
+export function Copyright({ prefix, suffix }: CopyrightContent) {
   return (
     <>
       <span>{prefix}</span>
-      {isQeemaTech ? <QeemaTechLink>{company}</QeemaTechLink> : <strong className={styles.copyrightCompany}>{company}</strong>}
+      <strong className={styles.copyrightCompany}>QEEMATECH</strong>
       <span>| {suffix}</span>
-      {!isQeemaTech && <QeemaTechLink>QEEMATECH</QeemaTechLink>}
+      <span>| Developed by</span>
+      <QeemaTechLink>QeemaTech</QeemaTechLink>
     </>
   );
 }

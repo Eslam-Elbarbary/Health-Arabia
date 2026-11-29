@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { useUnreadMessages } from "@/lib/useUnreadMessages";
 import {
   Save2,
   Briefcase,
@@ -31,7 +32,7 @@ interface DoctorDashboardData {
     savedJobs: number;
     applications: number;
   };
-  // Applications and hiring cases are listed by <MyOpportunities /> from GET /api/doctor/opportunities.
+  // Applications and hiring cases are listed by <MyOpportunities unreadBy={unreadBy} /> from GET /api/doctor/opportunities.
   recommendedOpportunities: Array<{
     id: string;
     ref: string;
@@ -56,6 +57,8 @@ interface DoctorDashboardData {
   }>;
   accountStatus?: string;
   canAccessJobFeatures?: boolean;
+  profileNeedsRank?: boolean;
+  rankRequestPending?: boolean;
   notifications: Array<{
     id: string;
     title: string;
@@ -71,6 +74,11 @@ export default function DoctorDashboardPage() {
   const [data, setData] = useState<DoctorDashboardData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [msgToast, setMsgToast] = useState<string | null>(null);
+  const { byConversation: unreadBy, total: unreadTotal } = useUnreadMessages((n) => {
+    setMsgToast(n === 1 ? "You have a new message." : `You have ${n} new messages.`);
+    window.setTimeout(() => setMsgToast(null), 6000);
+  });
   const [notifications, setNotifications] = useState<DoctorDashboardData["notifications"]>([]);
 
   useEffect(() => {
@@ -139,6 +147,12 @@ export default function DoctorDashboardPage() {
               </p>
             </div>
 
+            {msgToast && (
+              <div className={`${styles.notice} ${styles.noticeInfo}`} role="status" aria-live="polite">
+                {msgToast}
+              </div>
+            )}
+
             {/* Profile Under Review Banner matching Figma Pop 473:2723 */}
             {data.canAccessJobFeatures === false && (
               <div className={`${styles.notice} ${styles.noticeInfo}`} role="status">
@@ -147,6 +161,22 @@ export default function DoctorDashboardPage() {
                   <h3 className={styles.noticeTitle}>Your Profile Is Under Review</h3>
                   <p className={styles.noticeText}>
                     Your medical credentials and licensing documents are currently being verified by the platform administration team. Job applications, saved opportunities, and GCC credential matching will be enabled once your profile has been approved.
+                  </p>
+                </div>
+              </div>
+            )}
+
+            {/* Legacy profiles: guide the professional to add the missing level before applying */}
+            {data.profileNeedsRank && (
+              <div className={`${styles.notice} ${styles.noticeInfo}`} role="status" data-testid="rank-banner">
+                <ShieldSecurity size={22} color="currentColor" variant="Bold" />
+                <div className={styles.noticeBody}>
+                  <h3 className={styles.noticeTitle}>{data.rankRequestPending ? "Your professional level is waiting for approval" : "Add your professional level"}</h3>
+                  <p className={styles.noticeText}>
+                    {data.rankRequestPending
+                      ? "You can apply to jobs as soon as our team approves the level you sent."
+                      : "Your profile has no professional level yet. Add it to apply to jobs; our team approves the change first."}{" "}
+                    {!data.rankRequestPending && <Link href="/profile/doctor?complete=rank">Add my level</Link>}
                   </p>
                 </div>
               </div>
@@ -294,7 +324,10 @@ export default function DoctorDashboardPage() {
               <div className={styles.sidebarColumn}>
                 <div className={styles.panelCard}>
                   <div className={styles.panelHeader}>
-                    <span className={styles.panelTitle}>Notifications</span>
+                    <span className={styles.panelTitle}>
+                      Notifications
+                      {unreadTotal > 0 && <span role="status" aria-label={`${unreadTotal} unread messages`} style={{ marginLeft: 8, minWidth: 20, padding: "0 6px", borderRadius: 10, background: "#dc2626", color: "#fff", fontSize: 12, fontWeight: 700, lineHeight: "20px", display: "inline-block", textAlign: "center" }}>{unreadTotal}</span>}
+                    </span>
                     {notifications.length > 0 && (
                       <button type="button" onClick={handleClearNotifications} className={styles.panelActionBtn}>
                         Clear All

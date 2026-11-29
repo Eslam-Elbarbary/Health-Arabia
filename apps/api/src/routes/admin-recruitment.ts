@@ -5,6 +5,7 @@ import { requirePlatformAdmin } from "./admin-accounts";
 import { recordAdminIdentityRead } from "../lib/admin-audit";
 import { recruitmentFields, type RecruitmentStage } from "../lib/recruitment";
 import { suggestionWhere } from "../lib/candidate-suggestions";
+import { candidateRankView, rankMatch } from "../lib/classification";
 import { latestRequestProgress, type RequestProgress } from "../lib/candidate-requests";
 
 /**
@@ -61,7 +62,7 @@ export const NEEDS_ADMIN: Prisma.JobCandidateWhereInput = {
  */
 adminRecruitmentRouter.get("/filters", async (_req: Request, res: Response) => {
   try {
-    const [hospitals, jobs, specialties] = await Promise.all([
+    const [hospitals, jobs, specialties, categories] = await Promise.all([
       prisma.facility.findMany({ where: { candidates: { some: {} } }, select: { id: true, name: true }, orderBy: { name: "asc" } }),
       prisma.job.findMany({
         where: { candidates: { some: {} } },
@@ -69,9 +70,11 @@ adminRecruitmentRouter.get("/filters", async (_req: Request, res: Response) => {
         orderBy: { createdAt: "desc" },
       }),
       prisma.specialty.findMany({ where: { candidates: { some: {} } }, select: { id: true, nameEn: true, nameAr: true }, orderBy: { nameEn: "asc" } }),
+      categoryFilterOptions(),
     ]);
     res.json({
       status: "success",
+      categories,
       hospitals,
       jobs: jobs.map((j) => ({ id: j.id, title: j.title, ref: `JO${String(j.referenceNumber).padStart(10, "0")}`, hospitalId: j.facilityId, status: j.status })),
       specialties,
@@ -81,6 +84,12 @@ adminRecruitmentRouter.get("/filters", async (_req: Request, res: Response) => {
     res.status(500).json({ status: "error", message: "Failed to load filters." });
   }
 });
+
+/** Categories with their levels for the filters (inactive ones too: old records may still use them). */
+async function categoryFilterOptions() {
+  const types = await prisma.healthcareType.findMany({ orderBy: { sortOrder: "asc" }, select: { id: true, slug: true, nameEn: true, nameAr: true, ranks: { orderBy: { sortOrder: "asc" }, select: { id: true, nameEn: true, nameAr: true } } } });
+  return types;
+}
 
 const JOB_STATUSES = ["DRAFT", "PENDING_REVIEW", "CHANGES_REQUESTED", "PUBLISHED", "REJECTED", "CLOSED"] as const;
 type JobCounts = { applicants: number; awaitingReview: number; forwarded: number; active: number; hired: number; lastForwardedAt: Date | null };
@@ -139,7 +148,7 @@ adminRecruitmentRouter.get("/jobs", async (req: Request, res: Response) => {
     const limit = Math.min(50, Math.max(1, parseInt(q("limit") || "20", 10) || 20));
 
     const where: Prisma.JobWhereInput[] = [{ status: { not: "DRAFT" } }];
-    for (const key of ["facilityId", "countryId", "specialtyId"] as const) {
+    for (const key of ["facilityId", "countryId", "specialtyId", "healthcareTypeId", "rankId"] as const) {
       const v = q(key);
       if (v) {
         if (!UUID_RE.test(v)) {
@@ -181,6 +190,10 @@ adminRecruitmentRouter.get("/jobs", async (req: Request, res: Response) => {
         createdAt: true,
         moreCandidatesRequestedAt: true,
         specialtyId: true,
+        healthcareTypeId: true,
+        rankId: true,
+        healthcareType: { select: { id: true, slug: true, nameEn: true, nameAr: true } },
+        rank: { select: { id: true, slug: true, nameEn: true, nameAr: true } },
         facility: { select: { id: true, name: true } },
         country: { select: { id: true, nameEn: true, nameAr: true } },
         city: { select: { nameEn: true, nameAr: true } },
@@ -203,6 +216,11 @@ adminRecruitmentRouter.get("/jobs", async (req: Request, res: Response) => {
     if (q("needsCandidates") === "1") rows = rows.filter((r) => r.needsCandidates);
     if (q("newApplicants") === "1") rows = rows.filter((r) => r.c.awaitingReview > 0);
     if (q("outstanding") === "1") rows = rows.filter((r) => r.outstandingRequest);
+    // Overview tiles: each one filters the table to the jobs behind its number
+    if (q("attention") === "1") rows = rows.filter((r) => r.needsAttention);
+    if (q("forwarded") === "1") rows = rows.filter((r) => r.c.forwarded > 0);
+    if (q("activeCases") === "1") rows = rows.filter((r) => r.c.active > 0);
+    if (q("hired") === "1") rows = rows.filter((r) => r.c.hired > 0);
 
     // Priority: outstanding hospital requests, then applicants waiting, then jobs short of candidates, then newest.
     const rank = (r: (typeof rows)[number]) => (r.outstandingRequest ? 4 : 0) + (r.c.awaitingReview > 0 ? 2 : 0) + (r.needsCandidates ? 1 : 0);
@@ -218,7 +236,7 @@ adminRecruitmentRouter.get("/jobs", async (req: Request, res: Response) => {
     // Rule-based recommendation counts, only for the visible page (same rule as the suggestions list).
     const recs = await Promise.all(
       pageRows.map((r) =>
-        r.j.status === "PUBLISHED" ? prisma.doctorProfile.count({ where: suggestionWhere({ id: r.j.id, specialtyId: r.j.specialtyId }) }) : Promise.resolve(0),
+        r.j.status === "PUBLISHED" ? prisma.doctorProfile.count({ where: suggestionWhere({ id: r.j.id, specialtyId: r.j.specialtyId, healthcareTypeId: r.j.healthcareTypeId }) }) : Promise.resolve(0),
       ),
     );
 
@@ -267,6 +285,8 @@ adminRecruitmentRouter.get("/jobs", async (req: Request, res: Response) => {
         country: r.j.country,
         city: r.j.city,
         specialty: r.j.specialty,
+        category: r.j.healthcareType,
+        level: r.j.rank,
         vacancies: r.j.positions,
         publishedAt: r.j.publishedAt,
         applicants: r.c.applicants,
@@ -304,12 +324,13 @@ adminRecruitmentRouter.get("/jobs", async (req: Request, res: Response) => {
 adminRecruitmentRouter.get("/jobs/filters", async (_req: Request, res: Response) => {
   try {
     const nonDraft = { some: { status: { not: "DRAFT" as const } } };
-    const [hospitals, countries, specialties] = await Promise.all([
+    const [hospitals, countries, specialties, categories] = await Promise.all([
       prisma.facility.findMany({ where: { jobs: nonDraft }, select: { id: true, name: true }, orderBy: { name: "asc" } }),
       prisma.country.findMany({ where: { jobs: nonDraft }, select: { id: true, nameEn: true, nameAr: true }, orderBy: { nameEn: "asc" } }),
       prisma.specialty.findMany({ where: { jobs: nonDraft }, select: { id: true, slug: true, nameEn: true, nameAr: true }, orderBy: { nameEn: "asc" } }),
+      categoryFilterOptions(),
     ]);
-    res.json({ status: "success", hospitals, countries, specialties });
+    res.json({ status: "success", hospitals, countries, specialties, categories });
   } catch (error) {
     console.error("Admin recruitment job filters error:", error);
     res.status(500).json({ status: "error", message: "Failed to load filters." });
@@ -339,6 +360,10 @@ adminRecruitmentRouter.get("/jobs/:id", async (req: Request, res: Response) => {
         country: { select: { id: true, isoCode: true, slug: true, nameEn: true, nameAr: true } },
         city: { select: { nameEn: true, nameAr: true } },
         specialty: { select: { id: true, slug: true, nameEn: true, nameAr: true } },
+        healthcareTypeId: true,
+        rankId: true,
+        healthcareType: { select: { id: true, slug: true, nameEn: true, nameAr: true } },
+        rank: { select: { id: true, slug: true, nameEn: true, nameAr: true, descriptionEn: true, descriptionAr: true } },
       },
     });
     if (!j) {
@@ -348,12 +373,14 @@ adminRecruitmentRouter.get("/jobs/:id", async (req: Request, res: Response) => {
     const c = (await jobCounts([j.id])).get(j.id) ?? EMPTY_COUNTS;
     const request = (await latestRequestProgress([j.id])).get(j.id);
     const recommendations =
-      j.status === "PUBLISHED" ? await prisma.doctorProfile.count({ where: suggestionWhere({ id: j.id, specialtyId: j.specialty.id }) }) : 0;
+      j.status === "PUBLISHED" ? await prisma.doctorProfile.count({ where: suggestionWhere({ id: j.id, specialtyId: j.specialty.id, healthcareTypeId: j.healthcareTypeId }) }) : 0;
     const { referenceNumber, positions, facility, ...rest } = j;
     res.json({
       status: "success",
       job: {
         ...rest,
+        category: rest.healthcareType,
+        level: rest.rank,
         hospital: facility,
         ref: jobRef(referenceNumber),
         vacancies: positions,
@@ -388,6 +415,16 @@ adminRecruitmentRouter.get("/", async (req: Request, res: Response) => {
           return;
         }
         base.push({ [field]: v });
+      }
+    }
+    for (const [key, field] of [["categoryId", "healthcareTypeId"], ["rankId", "rankId"]] as const) {
+      const v = q(key);
+      if (v) {
+        if (!UUID_RE.test(v)) {
+          res.status(400).json({ status: "error", code: "INVALID_INPUT", field: key, message: `Invalid ${key}.` });
+          return;
+        }
+        base.push({ job: { [field]: v } });
       }
     }
     const text = q("q");
@@ -450,8 +487,9 @@ adminRecruitmentRouter.get("/", async (req: Request, res: Response) => {
           updatedAt: true,
           forwardedAt: true,
           anonymousSpecialty: { select: { id: true, nameEn: true } },
-          doctor: { select: { id: true, fullName: true } },
-          job: { select: { id: true, title: true, status: true, referenceNumber: true } },
+          application: { select: { submission: { select: { rankId: true, rank: { select: { id: true, nameEn: true } } } } } },
+          doctor: { select: { id: true, fullName: true, healthcareTypeId: true, rankId: true, rank: { select: { nameEn: true } } } },
+          job: { select: { id: true, title: true, status: true, referenceNumber: true, healthcareTypeId: true, rankId: true, healthcareType: { select: { nameEn: true } }, rank: { select: { nameEn: true } } } },
           facility: { select: { id: true, name: true } },
           hireRequestItems: {
             orderBy: { createdAt: "desc" },
@@ -507,8 +545,9 @@ adminRecruitmentRouter.get("/", async (req: Request, res: Response) => {
           status: c.status,
           applicationId: c.applicationId,
           decisionNote: c.decisionNote,
-          doctor: { id: c.doctor.id, fullName: c.doctor.fullName, specialty: c.anonymousSpecialty.nameEn },
-          job: { id: c.job.id, title: c.job.title, status: c.job.status, ref: `JO${String(c.job.referenceNumber).padStart(10, "0")}` },
+          doctor: { id: c.doctor.id, fullName: c.doctor.fullName, specialty: c.anonymousSpecialty.nameEn, level: candidateRankView(c.doctor, c.application?.submission).selected?.name ?? null, levelPending: candidateRankView(c.doctor, c.application?.submission).pending },
+          job: { id: c.job.id, title: c.job.title, status: c.job.status, ref: `JO${String(c.job.referenceNumber).padStart(10, "0")}`, category: c.job.healthcareType?.nameEn ?? null, level: c.job.rank?.nameEn ?? null },
+          rankMatch: (() => { const sub = c.application?.submission; return rankMatch(c.job, { healthcareTypeId: c.doctor.healthcareTypeId, rankId: sub?.rankId ?? c.doctor.rankId, rank: sub?.rank ?? c.doctor.rank }); })(),
           hospital: { id: c.facility.id, name: c.facility.name },
           hire: item
             ? {

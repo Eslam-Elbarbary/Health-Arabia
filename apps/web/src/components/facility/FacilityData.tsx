@@ -26,6 +26,9 @@ export interface FacilityCandidate {
   candidateCode: string;
   title: string;
   specialty: string;
+  // Professional level (not identifying) and how it relates to the level the job asks for; null = unknown (legacy)
+  level?: string | null;
+  levelMatchesJob?: boolean | null;
   yearsOfExperience: number;
   status: CandidateStatus;
   receivedAt: string;

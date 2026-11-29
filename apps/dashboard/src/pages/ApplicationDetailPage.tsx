@@ -289,6 +289,10 @@ export function ApplicationDetailPage({ applicationId, onActionComplete }: { app
             <Fields
               rows={[
                 [tr("Current job title"), s.currentJobTitle],
+                [tr("Professional category"), app.classification?.category ?? null],
+                [tr("Rank required by the job"), app.classification?.jobLevel ?? null],
+                [tr("Rank chosen by the professional"), app.classification?.professionalLevel ? `${app.classification.professionalLevel}${app.classification.levelPending ? ` (${tr("pending approval; approved rank: {r}", { r: app.classification.approvedLevel ?? tr("not set") })})` : ""}` : tr("Not set")],
+                [tr("Rank match"), app.classification?.levelMatch ? app.classification.levelMatch.label : null],
                 [tr("Specialty"), s.specialty],
                 [tr("Years of experience"), s.yearsOfExperience != null ? String(s.yearsOfExperience) : null],
                 [tr("Main qualification"), s.mainQualification ? `${s.mainQualification}${s.qualificationDate ? ` (${formatDate(s.qualificationDate)})` : ""}` : null],

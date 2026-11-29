@@ -90,6 +90,52 @@ Environment: isolated clones of the main DB (restored from `scripts/ops/backup.m
 ## 6. Public website
 All 16 public pages at 1440 and 390 px: PASS (no errors, no raw `undefined`, no overflow); unknown URL → 404: PASS. Content changes from the admin appear on the site through the real API (no caching delays observed): PASS.
 
+## 6b. UAT defect fixes (2026-11-29)
+| Check | Status |
+|---|---|
+| Jobs & Matching: all 7 overview tiles clickable and toggle a job filter (new API filters attention/forwarded/activeCases/hired, 1/5/3/3 on dev data) | API PASS · browser TO CHECK |
+| Active filters highlighted, shown as removable chips, "Reset filters" always in the toolbar (disabled when none) | TO CHECK (browser) |
+| Chat: every message shows sender name + role label (Admin / Hospital / Doctor) with a colour per role (admin modal fixed: it read a field the API does not send) | TO CHECK (browser, 3 roles) |
+| Unread counters: `GET /api/conversations/unread` (counts only); badge in hospital sidebar + bell, doctor notifications + per-chat button, admin Recruitment nav; toast on new message; refresh 15 s / focus / on chat read or send | API PASS · browser TO CHECK |
+| Footer: "Developed by QeemaTech" fixed in code (not in Site settings) on every public footer | TO CHECK (browser) |
+| Privacy: unread endpoint returns counts only, own chats only (non-admin: readable chats) | by code review |
+
+## 6c. UAT round 2 (2026-11-29, browser PASS 21/21 via scripts/e2e/uat-round2.cjs)
+| Check | Status |
+|---|---|
+| Jobs & Matching tiles mutually exclusive; active tile clears itself; Published tile also clears | PASS |
+| Admin sidebar "Messages" page: search, All/Unread/Read only filters, reset, participants + roles, job, Open chat, unread badge on sidebar (unread mocked in browser, no data written) | PASS |
+| Settings: no copyright holder field; API ignores copyrightCompany (not in GET, not written) | PASS |
+| Website footer: "Copyright © 2026 QEEMATECH | All Rights Reserved | Developed by QeemaTech" (fixed in code) | PASS |
+
+## 6d. Professional classification + job resubmission (2026-11-29, isolated stack: API :4100 copy DB `healtharabia_uat`, web :3200, dashboard :5274)
+| Check | Status |
+|---|---|
+| API `scripts/e2e/classification-api.ts`: category/level/specialty validation (required, mismatch, no-level category, unknown), 3 resubmission rounds incl. category switch, latest-content validation, privacy warning + stale review cleared, audit kept, public page/filters, suggestions never cross categories, level MATCH/DIFFERENT/missing wording, recommend + apply guards, profile level approval flow, levels admin CRUD + deactivation, DB/tracking filters | PASS 71/71 |
+| Browser `scripts/e2e/classification-ui.cjs`: hospital create form (dependent dropdowns, clear on change, no-level category), edit/resubmit ×3 with category switching, admin approval (clean and identity-flagged with required note), Professional levels page (add/deactivate, EN+AR), Jobs & Matching category/level filters + reset, Healthcare Database level filter, profile edit level (legacy = "Not set"), registration options, public jobs filters | PASS 58/58 |
+| Regression on the copy: `test-recruitment-v2` 65/65, `test-candidate-pipeline`, `test-recommend-list`, `candidates.test.ts` (hospital candidate allowlist now includes level only) | PASS |
+| Main DB: migration `20261201100000_professional_ranks` applied after backup `D:/eslam/backups/healtharabia-pre-classification-2026-11-29.dump` (approved by the user); main API healthy | DONE |
+| Not browser-tested: registration wizard end-to-end submit (API options + validation covered), Arabic RTL of the new pages | OPEN |
+
+## 6e. Remaining classification gaps (2026-11-29, isolated copy DB, API :4100 / web :3200 / dashboard :5274)
+| Check | Status |
+|---|---|
+| Doctor and Nurse registration wizard end to end: level field per category (API list), switching category clears level, Next blocked without a level, description shown, submitted, level + category saved | PASS |
+| Arabic RTL admin Professional levels: Arabic title/headers/names, rtl direction, sidebar right, add dialog (RTL Arabic field), confirmation in Arabic, category tab narrows list (screenshot checked) | PASS (category names stay English until the client supplies Arabic names) |
+| Legacy professional: dashboard banner → "Add my level" → profile form opens on the Professional step → change request (admin approval) → dashboard + application page say "waiting for approval" → approved → application form opens; apply API still refuses without a level | PASS (gap fixed: guidance was missing) |
+| Contact details job: submit via hospital form → admin warning lists phone + email → Request Changes → hospital resubmits (still contact details: field-only warning) → Request Changes → corrected → no warning → approved and published; public page has no contact details/hospital name, shows category + level; audit history kept | PASS |
+| Category/level filters + matching: recommendations (level match/different wording, nurse never suggested), apply guard, tracking filters + level relation, Healthcare Database level + "not set", talent pool category preselect + other category flagged, public filters | PASS |
+| Totals: `scripts/e2e/classification-gaps.cjs` 72/72 · `classification-api.ts` 71/71 · `test-recruitment-v2` 65/65 | PASS |
+
+## 6f. Application form → Professional Rank (2026-11-29, scratch copy DB, `scripts/e2e/application-rank.cjs` 33/33)
+| Check | Status |
+|---|---|
+| Rank dropdown in Clinical & Professional Credentials; category read-only; job's required rank shown; options per category from API; prefilled from approved profile | PASS |
+| Same rank: stored on application, no change request. Changed rank: notice, application keeps it, profile unchanged, rank-only change request, admin views show pending, approval updates profile and clears pending | PASS |
+| Legacy (no rank): empty, frontend + backend require it, wrong-category rank rejected; nurse sees nurse ranks only, cross-category apply refused | PASS |
+| Tracking/matching use the chosen rank; hospital sees verified rank only; regression: classification-api 71/71, classification-gaps 70/70, recruitment-v2 65/65 | PASS |
+| Migration `20261201200000_application_rank` (nullable column + FK) tested on scratch DB, applied to main after backup `healtharabia-pre-application-rank-2026-11-29.dump` (user approved) | DONE |
+
 ## 7. Delivery blockers
 - BLOCKED B-1: real SMTP credentials + TLS test, `PUBLIC_SITE_URL` / `PUBLIC_DASHBOARD_URL`.
 - BLOCKED B-2: backup scheduling, off-host copies, log shipping.

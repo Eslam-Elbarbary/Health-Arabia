@@ -28,6 +28,8 @@ publicJobsRouter.get("/", async (req, res) => {
     experience,// min experience e.g. "3"
     q,         // search keyword
     sort,      // "recent" | "experience"
+    category,  // professional category slug (Healthcare Type)
+    level,     // level/rank slug
   } = req.query;
 
   // STRICT RULE: Only PUBLISHED jobs
@@ -47,6 +49,9 @@ publicJobsRouter.get("/", async (req, res) => {
       where.specialty = { slug: { in: slugs } };
     }
   }
+
+  if (category) where.healthcareType = { slug: String(category).trim() };
+  if (level) where.rank = { slug: String(level).trim() };
 
   if (country) {
     where.country = { slug: String(country).trim() };
@@ -82,7 +87,7 @@ publicJobsRouter.get("/", async (req, res) => {
     orderBy = { minYearsExperience: "desc" };
   }
 
-  const [jobs, total, settings, blocks, specialties, countries, employmentTypes] =
+  const [jobs, total, settings, blocks, specialties, countries, employmentTypes, categories] =
     await Promise.all([
       prisma.job.findMany({
         where,
@@ -105,6 +110,8 @@ publicJobsRouter.get("/", async (req, res) => {
           city: { select: { nameEn: true, nameAr: true } },
           country: { select: { slug: true, nameEn: true, nameAr: true } },
           specialty: { select: { slug: true, nameEn: true, nameAr: true } },
+          healthcareType: { select: { slug: true, nameEn: true, nameAr: true } },
+          rank: { select: { slug: true, nameEn: true, nameAr: true } },
           employmentType: { select: { code: true, nameEn: true, nameAr: true } },
           salaryPeriod: { select: { code: true, nameEn: true, nameAr: true } },
         },
@@ -130,12 +137,17 @@ publicJobsRouter.get("/", async (req, res) => {
         orderBy: { sortOrder: "asc" },
         select: { code: true, nameEn: true, nameAr: true },
       }),
+      prisma.healthcareType.findMany({
+        where: { isActive: true },
+        orderBy: [{ sortOrder: "asc" }, { nameEn: "asc" }],
+        select: { slug: true, nameEn: true, nameAr: true, ranks: { where: { isActive: true }, orderBy: [{ sortOrder: "asc" }, { nameEn: "asc" }], select: { slug: true, nameEn: true, nameAr: true } } },
+      }),
     ]);
 
   const setting = (key: string) => settings.find((s) => s.key === key)?.value;
   const heroBlock = blocks[0] ?? null;
-  const name = (item: { nameEn: string; nameAr: string } | null) =>
-    item ? (ar ? item.nameAr : item.nameEn) : null;
+  const name = (item: { nameEn: string; nameAr: string | null } | null) =>
+    item ? (ar && item.nameAr ? item.nameAr : item.nameEn) : null;
 
   res.set("Cache-Control", "public, max-age=60");
   res.json({
@@ -144,6 +156,8 @@ publicJobsRouter.get("/", async (req, res) => {
     footer: pickLocale(setting("footer"), locale),
     hero: heroBlock ? { title: heroBlock.title, body: heroBlock.body, data: heroBlock.data } : null,
     filterOptions: {
+      // Category -> level (admin managed); the page narrows the level list to the chosen category
+      categories: categories.map((c) => ({ value: c.slug, label: (ar && c.nameAr) || c.nameEn, levels: c.ranks.map((r) => ({ value: r.slug, label: (ar && r.nameAr) || r.nameEn })) })),
       specialties: specialties.map((s) => ({ value: s.slug, label: name(s) ?? s.nameEn })),
       countries: countries.map((c) => ({ value: c.slug, label: name(c) ?? c.nameEn })),
       employmentTypes: employmentTypes.map((e) => ({ value: e.code, label: name(e) ?? e.nameEn })),
@@ -163,6 +177,8 @@ publicJobsRouter.get("/", async (req, res) => {
       minYearsExperience: job.minYearsExperience,
       employmentType: name(job.employmentType),
       specialty: name(job.specialty),
+      category: name(job.healthcareType),
+      level: name(job.rank),
       // Hidden when the job hides its city (public job privacy)
       city: job.hideCity ? null : name(job.city),
       country: name(job.country),
@@ -218,6 +234,8 @@ publicJobsRouter.get("/:id", async (req, res) => {
         city: { select: { nameEn: true, nameAr: true } },
         country: { select: { slug: true, nameEn: true, nameAr: true } },
         specialty: { select: { slug: true, nameEn: true, nameAr: true } },
+        healthcareType: { select: { slug: true, nameEn: true, nameAr: true } },
+        rank: { select: { slug: true, nameEn: true, nameAr: true, descriptionEn: true, descriptionAr: true } },
         employmentType: { select: { code: true, nameEn: true, nameAr: true } },
         salaryPeriod: { select: { code: true, nameEn: true, nameAr: true } },
         // Notice: facility relation is deliberately excluded to maintain anonymity
@@ -232,8 +250,8 @@ publicJobsRouter.get("/:id", async (req, res) => {
   }
 
   const setting = (key: string) => settings.find((s) => s.key === key)?.value;
-  const name = (item: { nameEn: string; nameAr: string } | null) =>
-    item ? (ar ? item.nameAr : item.nameEn) : null;
+  const name = (item: { nameEn: string; nameAr: string | null } | null) =>
+    item ? (ar && item.nameAr ? item.nameAr : item.nameEn) : null;
 
   res.set("Cache-Control", "public, max-age=60");
   res.json({
@@ -254,6 +272,8 @@ publicJobsRouter.get("/:id", async (req, res) => {
       isUrgent: job.isUrgent,
       employmentType: name(job.employmentType),
       specialty: name(job.specialty),
+      category: name(job.healthcareType),
+      level: name(job.rank),
       // Hidden when the job hides its city (public job privacy)
       city: job.hideCity ? null : name(job.city),
       country: name(job.country),

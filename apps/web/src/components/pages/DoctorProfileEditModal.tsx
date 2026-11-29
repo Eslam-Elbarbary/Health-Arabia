@@ -52,11 +52,15 @@ interface Props {
   onClose: () => void;
   onSuccess: (message: string) => void;
   initialData: any;
+  /** Open on this step (e.g. 2 = Professional, to complete a missing level) */
+  initialStep?: number;
   options: {
     // Complete nationality / residence list (ISO code); `countries` stays the job-destination list
     worldCountries?: { isoCode: string; name: string }[];
     countries: CountryOption[];
     specialties: SpecialtyOption[];
+    // Active levels of the professional's own category (from the profile API)
+    ranks?: { id: string; name: string; description?: string | null }[];
   };
 }
 
@@ -75,8 +79,9 @@ export function DoctorProfileEditModal({
   onSuccess,
   initialData,
   options,
+  initialStep = 1,
 }: Props) {
-  const [currentStep, setCurrentStep] = useState(1);
+  const [currentStep, setCurrentStep] = useState(initialStep);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -107,6 +112,8 @@ export function DoctorProfileEditModal({
   const [primarySpecialtyId, setPrimarySpecialtyId] = useState(
     initialData?.primarySpecialtyId || offeredSpecialties[0]?.id || ""
   );
+  // Level/rank: shown from the verified profile; a change goes through the same admin approval as every other edit
+  const [rankId, setRankId] = useState<string>(initialData?.rankId || "");
   const [about, setAbout] = useState(initialData?.about || "");
   const [yearsOfExperience, setYearsOfExperience] = useState<number>(initialData?.yearsOfExperience || 0);
   const [currentPosition, setCurrentPosition] = useState(initialData?.currentPosition || "");
@@ -156,7 +163,7 @@ export function DoctorProfileEditModal({
   // Unsaved-change detection: compare every editable value with its value when the modal opened
   const formSnapshot = JSON.stringify([
     fullName, dateOfBirth, gender, nationalityIso, residenceIso, mobileE164, email, photoAssetId,
-    jobTitle, primarySpecialtyId, about, yearsOfExperience, currentPosition, isAvailable,
+    jobTitle, primarySpecialtyId, rankId, about, yearsOfExperience, currentPosition, isAvailable,
     preferredCountryIds, additionalSpecialtyIds, educations, licenses, experiences, languages, cvAssetId,
   ]);
   const initialSnapshotRef = useRef(formSnapshot);
@@ -385,6 +392,12 @@ export function DoctorProfileEditModal({
       return;
     }
 
+    if (typeSlug && (options.ranks?.length ?? 0) > 0 && !rankId) {
+      setError("Please choose your professional level.");
+      setCurrentStep(2);
+      return;
+    }
+
     setSubmitting(true);
 
     const payload = {
@@ -398,6 +411,7 @@ export function DoctorProfileEditModal({
       photoAssetId,
       jobTitle: jobTitle.trim(),
       primarySpecialtyId: primarySpecialtyId || null,
+      ...(typeSlug && (options.ranks?.length ?? 0) > 0 ? { rankId: rankId || null } : {}),
       additionalSpecialtyIds: additionalSpecialtyIds.filter((id) => id !== primarySpecialtyId),
       about: about.trim(),
       yearsOfExperience: Number(yearsOfExperience) || 0,
@@ -723,6 +737,23 @@ export function DoctorProfileEditModal({
                     required
                   />
                 </div>
+                {typeSlug && (options.ranks?.length ?? 0) > 0 ? (
+                  <div>
+                    <label className={styles.formLabel}>Professional Level *</label>
+                    <select className={styles.formInput} value={rankId} onChange={(e) => setRankId(e.target.value)} data-testid="profile-rank">
+                      <option value="">Select your level</option>
+                      {options.ranks!.map((r) => (
+                        <option key={r.id} value={r.id}>{r.name}</option>
+                      ))}
+                    </select>
+                    {options.ranks!.find((r) => r.id === rankId)?.description ? (
+                      <p style={{ marginTop: "6px", fontSize: "13px", color: "#5b6e84" }}>{options.ranks!.find((r) => r.id === rankId)?.description}</p>
+                    ) : null}
+                    <p style={{ marginTop: "6px", fontSize: "13px", color: "#5b6e84" }}>
+                      Current approved level: <strong>{initialData?.rank?.name ?? "Not set"}</strong>. A change is reviewed by our team before it applies.
+                    </p>
+                  </div>
+                ) : null}
                 <div>
                   <label className={styles.formLabel}>{primarySpecialtyLabel} *</label>
                   <select

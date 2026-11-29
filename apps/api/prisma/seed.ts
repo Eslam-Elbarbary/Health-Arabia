@@ -419,6 +419,27 @@ async function main() {
     });
   }
 
+  // Professional levels/ranks per category (create-only: a level that exists is never changed, so an Admin's edits stay)
+  const rankSeeds: Array<{ type: string; slug: string; nameEn: string; nameAr: string; descriptionEn: string; sortOrder: number }> = [
+    { type: "doctors", slug: "general-practitioner", nameEn: "General Practitioner (GP)", nameAr: "طبيب عام", descriptionEn: "Licensed physician without a completed specialty training programme.", sortOrder: 1 },
+    { type: "doctors", slug: "medical-resident", nameEn: "Medical Resident", nameAr: "طبيب مقيم", descriptionEn: "Physician in a recognised residency (specialty training) programme.", sortOrder: 2 },
+    { type: "doctors", slug: "registrar-specialist", nameEn: "Registrar / Specialist", nameAr: "طبيب نائب", descriptionEn: "Physician with specialty training completed or well advanced, working under consultant supervision.", sortOrder: 3 },
+    { type: "doctors", slug: "senior-registrar", nameEn: "Senior Registrar", nameAr: "طبيب نائب أول", descriptionEn: "Senior specialist-in-training or specialist with extended post-qualification experience.", sortOrder: 4 },
+    { type: "doctors", slug: "fellow", nameEn: "Fellow", nameAr: "طبيب زميل", descriptionEn: "Specialist who completed a fellowship or advanced sub-specialty training.", sortOrder: 5 },
+    { type: "doctors", slug: "consultant", nameEn: "Consultant", nameAr: "طبيب استشاري", descriptionEn: "Senior specialist with consultant-level qualification and independent responsibility for patient care.", sortOrder: 6 },
+    { type: "nurses", slug: "nurse-technician", nameEn: "Nurse Technician", nameAr: "فني تمريض", descriptionEn: "Nursing diploma-level practitioner.", sortOrder: 1 },
+    { type: "nurses", slug: "nurse-specialist", nameEn: "Nurse Specialist", nameAr: "أخصائي تمريض", descriptionEn: "Nurse with a bachelor degree or higher and specialist clinical practice.", sortOrder: 2 },
+  ];
+  for (const r of rankSeeds) {
+    const type = await prisma.healthcareType.findUnique({ where: { slug: r.type }, select: { id: true } });
+    if (!type) continue;
+    await prisma.professionalRank.upsert({
+      where: { healthcareTypeId_slug: { healthcareTypeId: type.id, slug: r.slug } },
+      update: {},
+      create: { healthcareTypeId: type.id, slug: r.slug, nameEn: r.nameEn, nameAr: r.nameAr, descriptionEn: r.descriptionEn, sortOrder: r.sortOrder, isActive: true },
+    });
+  }
+
   // Specialties per Healthcare Type (create-only: a specialty that already exists is never changed or re-linked,
   // so an Admin's edits and type assignments are kept)
   for (const sp of specialtySeeds) {

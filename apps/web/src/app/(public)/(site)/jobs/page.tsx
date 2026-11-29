@@ -22,6 +22,8 @@ export async function generateMetadata(): Promise<Metadata> {
 
 type PageProps = {
   searchParams: Promise<{
+    category?: string;
+    level?: string;
     specialty?: string;
     country?: string;
     location?: string;
@@ -69,6 +71,32 @@ export default async function AvailableJobsPage(props: PageProps) {
 
         {/* Hero Search Bar */}
         <form action="/jobs" method="get" className={`container ${homeStyles.searchBar}`}>
+          {/* Category and level are API-driven (admin managed); levels are grouped under their category */}
+          <div className={homeStyles.searchField}>
+            <label className={homeStyles.searchLabel}>Category</label>
+            <div className={homeStyles.selectWrap}>
+              <select name="category" defaultValue={searchParams.category || ""} className={homeStyles.select}>
+                <option value="">All categories</option>
+                {(content.filterOptions.categories ?? []).map((c) => (
+                  <option key={c.value} value={c.value}>{c.label}</option>
+                ))}
+              </select>
+            </div>
+          </div>
+          <div className={homeStyles.searchField}>
+            <label className={homeStyles.searchLabel}>Level</label>
+            <div className={homeStyles.selectWrap}>
+              <select name="level" defaultValue={searchParams.level || ""} className={homeStyles.select}>
+                <option value="">All levels</option>
+                {(content.filterOptions.categories ?? []).filter((c) => c.levels.length > 0).map((c) => (
+                  <optgroup key={c.value} label={c.label}>
+                    {c.levels.map((l) => <option key={l.value} value={l.value}>{l.label}</option>)}
+                  </optgroup>
+                ))}
+              </select>
+            </div>
+          </div>
+
           <div className={homeStyles.searchField}>
             <label className={homeStyles.searchLabel}>{search.specialtyLabel}</label>
             <div className={homeStyles.selectWrap}>

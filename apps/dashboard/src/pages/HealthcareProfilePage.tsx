@@ -156,6 +156,7 @@ export function HealthcareProfilePage({ profileId }: { profileId: string }) {
         <Fields
           rows={[
             [tr("Healthcare type"), p.healthcareType?.name],
+            [tr("Professional level"), p.rank?.name ?? tr("Not set")],
             [tr("Specialty"), p.specialty],
             [tr("Additional specialties"), p.additionalSpecialties.join(", ")],
             [tr("Job title"), p.jobTitle],

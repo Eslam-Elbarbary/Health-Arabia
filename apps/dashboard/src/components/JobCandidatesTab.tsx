@@ -14,6 +14,7 @@ import {
   searchHealthcare,
 } from "../api";
 import { ActionBar, Button, Card, ConfirmDialog, DataTable, EmptyState, ErrorState, Pagination, StatusPill, Tabs, type DataColumn } from "./ui";
+import { RankChip } from "./jobMatching";
 import { RecruitmentPanel } from "./RecruitmentPanel";
 import { RecruitmentStages, RecruitmentTable } from "./RecruitmentTable";
 import { formatDate } from "../lib/format";
@@ -42,6 +43,7 @@ const ELIGIBILITY: Record<RecommendEligibility | "NOT_IN_LIST" | "NOT_FOUND", { 
   NOT_APPROVED: { label: tr("Not approved"), short: tr("not approved"), tone: "warning" },
   NOT_AVAILABLE: { label: tr("Not available"), short: tr("not available"), tone: "warning" },
   NO_EXPERIENCE: { label: tr("No experience recorded"), short: tr("no experience recorded"), tone: "warning" },
+  CATEGORY_MISMATCH: { label: tr("Different professional category"), short: tr("different professional category"), tone: "warning" },
   NOT_IN_LIST: { label: tr("Not in the list"), short: tr("no longer in the list"), tone: "neutral" },
   NOT_FOUND: { label: tr("Not found"), short: tr("not found"), tone: "neutral" },
 };
@@ -372,6 +374,7 @@ function RecommendCard({
     extra: (
       <span className="jobMatchChips">
         {s.matchedOn.map((m) => <span key={m} className="jobMatchChip">{MATCH_LABEL[m]}</span>)}
+        <RankChip status={s.rankStatus} label={s.rankLabel} />
       </span>
     ),
   }));

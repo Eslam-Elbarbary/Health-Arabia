@@ -89,7 +89,6 @@ type General = {
   social: { facebook: string; linkedin: string; x: string };
   contact: { address: string; email: string; phone: string; hours: string };
   tagline: string;
-  copyrightCompany: string;
 };
 
 const asObject = (v: unknown): Record<string, any> => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, any>) : {});
@@ -119,7 +118,6 @@ async function loadGeneral(): Promise<General> {
     social: { facebook: "", linkedin: "", x: "", ...asObject(saved.social) },
     contact: { ...contactFromFooter(footerEn), ...asObject(saved.contact) },
     tagline: footerEn.tagline ?? "",
-    copyrightCompany: footerEn.copyright?.company ?? "",
   };
 }
 
@@ -142,7 +140,6 @@ adminSettingsRouter.patch("/general", async (req: Request, res: Response) => {
     if ("logoUrl" in b) next.logoUrl = imageRef("logoUrl", "Logo", b.logoUrl) || BUILT_IN_BRAND.logoUrl;
     if ("faviconUrl" in b) next.faviconUrl = imageRef("faviconUrl", "Favicon", b.faviconUrl);
     if ("tagline" in b) next.tagline = text("tagline", "Footer description", b.tagline, 500);
-    if ("copyrightCompany" in b) next.copyrightCompany = text("copyrightCompany", "Copyright holder", b.copyrightCompany, 80);
     for (const k of ["facebook", "linkedin", "x"] as const) {
       const field = `social.${k}`;
       const v = asObject(b.social)[k];
@@ -162,7 +159,7 @@ adminSettingsRouter.patch("/general", async (req: Request, res: Response) => {
 
     const changedFields: string[] = [];
     const flat = (g: General) => ({
-      brandName: g.brandName, logoUrl: g.logoUrl, faviconUrl: g.faviconUrl, tagline: g.tagline, copyrightCompany: g.copyrightCompany,
+      brandName: g.brandName, logoUrl: g.logoUrl, faviconUrl: g.faviconUrl, tagline: g.tagline,
       "social.facebook": g.social.facebook, "social.linkedin": g.social.linkedin, "social.x": g.social.x,
       "contact.address": g.contact.address, "contact.email": g.contact.email, "contact.phone": g.contact.phone, "contact.hours": g.contact.hours,
     });
@@ -204,7 +201,7 @@ adminSettingsRouter.patch("/general", async (req: Request, res: Response) => {
         });
         await tx.siteSetting.update({
           where: { key: "footer" },
-          data: { value: { ...footer, EN: { ...en, tagline: next.tagline, columns, brand, social: socialLinks, copyright: { ...asObject(en.copyright), company: next.copyrightCompany } } } },
+          data: { value: { ...footer, EN: { ...en, tagline: next.tagline, columns, brand, social: socialLinks } } },
         });
       }
       await recordAdminContentChange(tx, { actorId: actor(req), action: "SITE_SETTINGS_UPDATED", entityType: "SiteSetting", entityId: "general", changedFields });

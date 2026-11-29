@@ -30,7 +30,24 @@ const ELIGIBILITY_LABEL: Record<RecommendEligibility, { label: string; tone: "su
   NOT_APPROVED: { label: tr("Not approved"), tone: "warning" },
   NOT_AVAILABLE: { label: tr("Not available"), tone: "warning" },
   NO_EXPERIENCE: { label: tr("No experience recorded"), tone: "warning" },
+  CATEGORY_MISMATCH: { label: tr("Different professional category"), tone: "warning" },
 };
+
+/** Same wording rule as the API (lib/classification rankMatch), for rows that carry names instead of ids. */
+export function levelRelation(job: { category?: { slug?: string } | null; level?: { slug?: string; nameEn: string } | null }, p: { healthcareType?: { slug: string } | null; rank?: { slug: string; name: string } | null }): { status: string; label: string } {
+  if (job.category?.slug && p.healthcareType?.slug && job.category.slug !== p.healthcareType.slug) return { status: "CATEGORY_MISMATCH", label: tr("Different professional category") };
+  if (!job.level) return { status: "JOB_RANK_NOT_SET", label: tr("Job has no required level") };
+  if (!p.rank) return { status: "CANDIDATE_RANK_MISSING", label: tr("Level not set on the professional's profile") };
+  if (job.level.slug === p.rank.slug) return { status: "MATCH", label: tr("Level matches ({name})", { name: job.level.nameEn }) };
+  return { status: "DIFFERENT", label: tr("Level differs: job needs {job}, professional is {pro}", { job: job.level.nameEn, pro: p.rank.name }) };
+}
+
+/** How the professional's level relates to the level the job asks for (the label comes from the API and names both levels). */
+export function RankChip({ status, label }: { status?: string; label?: string }) {
+  if (!status || !label) return null;
+  const tone = status === "MATCH" ? "success" : status === "CATEGORY_MISMATCH" ? "warning" : "neutral";
+  return <span className={`jobMatchChip rankChip rankChip-${tone}`} title={label}>{label}</span>;
+}
 export const EligibilityPill = ({ value }: { value: RecommendEligibility }) => <StatusPill label={ELIGIBILITY_LABEL[value].label} tone={ELIGIBILITY_LABEL[value].tone} />;
 
 /** Opens the full professional profile (CV, qualifications, documents) in a new tab, so the job workspace stays open. */

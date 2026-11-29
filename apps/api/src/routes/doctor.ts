@@ -1,5 +1,6 @@
 import { Router, type Request, type Response, type NextFunction } from "express";
 import { prisma } from "../lib/prisma";
+import { hasPendingRankRequest, applicationGate, categoryCompatible, loadClassification, validateClassification } from "../lib/classification";
 import { getAuthenticatedUser } from "./auth";
 import { legacyCountryIdForIso, worldCountryOptions } from "../lib/world-countries";
 import { doctorFacingStatus, generateCandidateCode, syncCandidateFromItem, withCandidateCodeRetry } from "../lib/candidates";
@@ -119,10 +120,14 @@ doctorRouter.get("/dashboard", async (req: Request, res: Response) => {
       return displayStatus ? [{ c, displayStatus }] : [];
     });
 
+    // Recommendations never cross categories (jobs without a category are legacy and stay eligible)
+    const categoryWhere = doctorProfile.healthcareTypeId ? { OR: [{ healthcareTypeId: doctorProfile.healthcareTypeId }, { healthcareTypeId: null }] } : {};
+
     // Recommended Opportunities: active published jobs matching doctor's specialty or general top jobs
     const recommendedJobs = await prisma.job.findMany({
       where: {
         status: "PUBLISHED", facility: { user: { status: "APPROVED" } },
+        ...categoryWhere,
         ...(doctorProfile.primarySpecialtyId ? { specialtyId: doctorProfile.primarySpecialtyId } : {}),
       },
       include: {
@@ -142,7 +147,7 @@ doctorRouter.get("/dashboard", async (req: Request, res: Response) => {
       recommendedJobs.length > 0
         ? recommendedJobs
         : await prisma.job.findMany({
-            where: { status: "PUBLISHED", facility: { user: { status: "APPROVED" } } },
+            where: { status: "PUBLISHED", facility: { user: { status: "APPROVED" } }, ...categoryWhere },
             include: {
               facility: { select: { name: true } },
               city: { select: { nameEn: true } },
@@ -192,6 +197,9 @@ doctorRouter.get("/dashboard", async (req: Request, res: Response) => {
       },
       accountStatus: user.status,
       canAccessJobFeatures: isApproved,
+      // Legacy profiles have no level; they must add one (admin-approved) before applying
+      rankRequestPending: await hasPendingRankRequest(doctorProfile.id),
+      profileNeedsRank: isApproved && !!doctorProfile.healthcareTypeId && !doctorProfile.rankId && (await prisma.professionalRank.count({ where: { healthcareTypeId: doctorProfile.healthcareTypeId, isActive: true } })) > 0,
       stats: {
         savedJobs: isApproved ? doctorProfile.savedJobs.length : 0,
         applications: isApproved ? visibleCandidacies.length : 0,
@@ -272,6 +280,8 @@ doctorRouter.get("/jobs/:id/application-form", async (req: Request, res: Respons
             nationality: true,
             residenceCountry: true,
             primarySpecialty: true,
+            healthcareType: { select: { id: true, nameEn: true, nameAr: true } },
+            rank: { select: { id: true, nameEn: true, nameAr: true } },
             cv: { select: { id: true, originalName: true, sizeBytes: true } },
           },
         }),
@@ -279,6 +289,8 @@ doctorRouter.get("/jobs/:id/application-form", async (req: Request, res: Respons
           where: { id: jobId, status: "PUBLISHED", facility: { user: { status: "APPROVED" } } },
           include: {
             specialty: true,
+            healthcareType: { select: { nameEn: true } },
+            rank: { select: { nameEn: true } },
             city: true,
             country: true,
             employmentType: true,
@@ -337,6 +349,8 @@ doctorRouter.get("/jobs/:id/application-form", async (req: Request, res: Respons
         ref: `JO${String(job.referenceNumber).padStart(10, "0")}`,
         title: job.title,
         specialty: job.specialty.nameEn,
+        category: job.healthcareType?.nameEn ?? null,
+        level: job.rank?.nameEn ?? null,
         location: `${job.city.nameEn}, ${job.country.nameEn}`,
         employmentType: job.employmentType.nameEn,
         salary:
@@ -345,6 +359,9 @@ doctorRouter.get("/jobs/:id/application-form", async (req: Request, res: Respons
             : "Competitive package",
         isUrgent: job.isUrgent,
       },
+      // Classification gate shown up front (same rule the apply endpoint enforces)
+      eligibility: await applicationGate(job, doctorProfile),
+      rankRequestPending: await hasPendingRankRequest(doctorProfile.id),
       prefill: {
         firstName,
         lastName,
@@ -356,6 +373,10 @@ doctorRouter.get("/jobs/:id/application-form", async (req: Request, res: Respons
         currentLocation: doctorProfile.residenceCountry?.nameEn || "",
         currentJobTitle: doctorProfile.currentPosition || doctorProfile.jobTitle || "",
         specialtyId: doctorProfile.primarySpecialtyId,
+        // Category is the professional's own (read-only); the level is prefilled from the approved profile
+        category: doctorProfile.healthcareType ? { id: doctorProfile.healthcareType.id, name: doctorProfile.healthcareType.nameEn } : null,
+        rankId: doctorProfile.rankId,
+        rank: doctorProfile.rank ? { id: doctorProfile.rank.id, name: doctorProfile.rank.nameEn } : null,
         yearsOfExperience: doctorProfile.yearsOfExperience || 0,
         cv: doctorProfile.cv
           ? {
@@ -367,6 +388,8 @@ doctorRouter.get("/jobs/:id/application-form", async (req: Request, res: Respons
           : null,
       },
       options: {
+        // Admin-managed levels of the professional's own category (API driven)
+        ranks: doctorProfile.healthcareTypeId ? (await loadClassification()).find((c) => c.id === doctorProfile.healthcareTypeId)?.ranks.map((r) => ({ id: r.id, name: r.nameEn, nameAr: r.nameAr, description: r.descriptionEn })) ?? [] : [],
         noticePeriods: noticePeriods.map((n) => ({ id: n.id, code: n.code, name: n.nameEn })),
         referralSources: referralSources.map((r) => ({ id: r.id, code: r.code, name: r.nameEn })),
         employmentTypes: employmentTypes.map((e) => ({ id: e.id, code: e.code, name: e.nameEn })),
@@ -403,7 +426,7 @@ doctorRouter.post("/jobs/:id/apply", async (req: Request, res: Response) => {
 
     const doctorProfile = await prisma.doctorProfile.findUnique({
       where: { userId: user.id },
-      include: { primarySpecialty: true, user: true },
+      include: { primarySpecialty: true, user: true, rank: { select: { nameEn: true } } },
     });
 
     if (!doctorProfile) {
@@ -417,6 +440,14 @@ doctorRouter.post("/jobs/:id/apply", async (req: Request, res: Response) => {
 
     if (!job) {
       res.status(404).json({ status: "error", message: "Job opportunity not found or not currently active." });
+      return;
+    }
+
+    // Professional classification. The category must match the job; the level always comes from the VERIFIED profile
+    // (the request body is never read for it), so an application cannot be used to bypass profile approval.
+    const gate = await applicationGate(job, doctorProfile);
+    if (gate) {
+      res.status(409).json({ status: "error", code: gate.code, message: gate.message });
       return;
     }
 
@@ -488,6 +519,25 @@ doctorRouter.post("/jobs/:id/apply", async (req: Request, res: Response) => {
     const additionalNotes = body.additionalNotes ? String(body.additionalNotes).trim() : null;
     const cvId = body.cvId || doctorProfile.cvId || null;
     const documentIds = Array.isArray(body.documentIds) ? body.documentIds.map(String) : [];
+
+    // Professional level chosen on the form (default: the approved profile level). Required when the category has levels,
+    // must belong to the professional's category. A level different from the approved one is NOT applied to the profile:
+    // it goes through the existing profile approval (a rank-only change request) and stays a claim until approved.
+    let selectedRankId: string | null = typeof body.rankId === "string" && body.rankId ? body.rankId : doctorProfile.rankId;
+    if (doctorProfile.healthcareTypeId) {
+      const rankError = await validateClassification(
+        { healthcareTypeId: doctorProfile.healthcareTypeId, rankId: selectedRankId },
+        { healthcareTypeId: doctorProfile.healthcareTypeId, rankId: doctorProfile.rankId },
+      );
+      if (rankError) {
+        res.status(400).json({ status: "error", code: rankError.code, field: "rankId", message: rankError.message });
+        return;
+      }
+    } else {
+      selectedRankId = null;
+    }
+    const rankChanged = !!selectedRankId && selectedRankId !== doctorProfile.rankId;
+    const selectedRankName = rankChanged ? (await prisma.professionalRank.findUnique({ where: { id: selectedRankId! }, select: { nameEn: true } }))?.nameEn ?? "—" : null;
 
     let application;
     try {
@@ -609,9 +659,27 @@ doctorRouter.post("/jobs/:id/apply", async (req: Request, res: Response) => {
             referralSourceId,
             additionalNotes,
             cvId,
+            rankId: selectedRankId,
             termsAcceptedAt: new Date(),
           },
         });
+
+        if (rankChanged) {
+          // Reuse the existing approval path: add to the pending profile change request, or open a rank-only one
+          const pending = await tx.doctorProfileChangeRequest.findFirst({ where: { doctorId: doctorProfile.id, status: "PENDING" }, orderBy: { createdAt: "desc" } });
+          if (pending) {
+            await tx.doctorProfileChangeRequest.update({ where: { id: pending.id }, data: { proposedValues: { ...(pending.proposedValues as object), rankId: selectedRankId, rankName: selectedRankName } } });
+          } else {
+            await tx.doctorProfileChangeRequest.create({
+              data: {
+                doctorId: doctorProfile.id,
+                status: "PENDING",
+                currentValues: { rankId: doctorProfile.rankId, rankName: doctorProfile.rank?.nameEn ?? "—" },
+                proposedValues: { rankId: selectedRankId, rankName: selectedRankName, requestedFrom: "APPLICATION" },
+              },
+            });
+          }
+        }
 
         if (documentIds.length > 0) {
           await Promise.all(
@@ -699,6 +767,8 @@ doctorRouter.post("/jobs/:id/apply", async (req: Request, res: Response) => {
       applicationId: application.id,
       candidateCode: application.candidateCode,
       submittedAt: application.submittedAt,
+      // A level different from the approved profile level waits for the platform (existing profile approval)
+      rankChangePending: rankChanged,
     });
   } catch (error) {
     console.error("Doctor job application error:", error);
@@ -936,6 +1006,8 @@ doctorRouter.get("/opportunities", async (req: Request, res: Response) => {
             city: { select: { nameEn: true } },
             country: { select: { nameEn: true } },
             specialty: { select: { nameEn: true } },
+            healthcareType: { select: { nameEn: true } },
+            rank: { select: { nameEn: true } },
             employmentType: { select: { nameEn: true } },
             facility: { select: { name: true, userId: true, type: true, logoId: true } },
           },
@@ -982,6 +1054,8 @@ doctorRouter.get("/opportunities", async (req: Request, res: Response) => {
           ref: `JO${String(c.job.referenceNumber).padStart(10, "0")}`,
           title: c.job.title,
           specialty: c.job.specialty?.nameEn ?? null,
+          category: c.job.healthcareType?.nameEn ?? null,
+          level: c.job.rank?.nameEn ?? null,
           employmentType: c.job.employmentType?.nameEn ?? null,
           location: c.job.hideCity && !hospital.identityVisible ? c.job.country.nameEn : `${c.job.city.nameEn}, ${c.job.country.nameEn}`,
         },
@@ -1110,6 +1184,7 @@ doctorRouter.get("/profile", async (req: Request, res: Response) => {
           residenceWorldCountry: true,
           primarySpecialty: true,
           healthcareType: { select: { slug: true, nameEn: true } },
+          rank: { select: { id: true, nameEn: true, nameAr: true } },
           documents: {
             orderBy: [{ type: "asc" }, { createdAt: "asc" }],
             include: { file: { select: { id: true, originalName: true, sizeBytes: true } } },
@@ -1185,6 +1260,10 @@ doctorRouter.get("/profile", async (req: Request, res: Response) => {
         })),
         primarySpecialtyId: profile.primarySpecialtyId,
         primarySpecialtyName: profile.primarySpecialty?.nameEn ?? "",
+        // Verified level/rank of the live profile (null for legacy profiles until an approved change sets it)
+        rankId: profile.rankId,
+        rank: profile.rank ? { id: profile.rank.id, name: profile.rank.nameEn, nameAr: profile.rank.nameAr } : null,
+        categoryId: profile.healthcareTypeId,
         specialties: [
           ...(profile.primarySpecialty ? [profile.primarySpecialty.nameEn] : []),
           ...profile.additionalSpecialties.map((s: { nameEn: string }) => s.nameEn),
@@ -1245,6 +1324,8 @@ doctorRouter.get("/profile", async (req: Request, res: Response) => {
           // Healthcare Types the specialty is offered to (the edit form shows the professional's own type only)
           healthcareTypes: s.healthcareTypes.map((t) => t.slug),
         })),
+        // Active levels of the professional's own category (API-driven); the form offers only these
+        ranks: profile.healthcareTypeId ? (await loadClassification()).find((c) => c.id === profile.healthcareTypeId)?.ranks.map((r) => ({ id: r.id, name: r.nameEn, nameAr: r.nameAr, description: r.descriptionEn, descriptionAr: r.descriptionAr })) ?? [] : [],
       },
       activeChangeRequest: latestChangeRequest
         ? {
@@ -1336,6 +1417,7 @@ const submitDoctorChangeRequest = async (req: Request, res: Response) => {
         nationalityCountry: true,
         residenceWorldCountry: true,
         primarySpecialty: true,
+        rank: { select: { nameEn: true } },
         additionalSpecialties: true,
         preferredCountries: true,
         educations: { orderBy: { sortOrder: "asc" } },
@@ -1363,6 +1445,7 @@ const submitDoctorChangeRequest = async (req: Request, res: Response) => {
       photoAssetId,
       jobTitle,
       primarySpecialtyId,
+      rankId,
       additionalSpecialtyIds,
       about,
       yearsOfExperience,
@@ -1405,6 +1488,8 @@ const submitDoctorChangeRequest = async (req: Request, res: Response) => {
       jobTitle: doctorProfile.jobTitle,
       primarySpecialtyId: doctorProfile.primarySpecialtyId,
       primarySpecialtyName: doctorProfile.primarySpecialty?.nameEn ?? "—",
+      rankId: doctorProfile.rankId,
+      rankName: doctorProfile.rank?.nameEn ?? "—",
       about: doctorProfile.about,
       yearsOfExperience: doctorProfile.yearsOfExperience ?? 0,
       currentPosition: doctorProfile.currentPosition,
@@ -1488,6 +1573,14 @@ const submitDoctorChangeRequest = async (req: Request, res: Response) => {
     const proposedResidenceId = await legacyCountryIdForIso(proposedResidenceIso);
     const proposedSpecialtyId =
       primarySpecialtyId === undefined ? currentValues.primarySpecialtyId : primarySpecialtyId || null;
+    // Level/rank of the professional's OWN category. Required once the category has active levels; changes go through admin approval like every other profile change.
+    const proposedRankId: string | null = rankId === undefined ? currentValues.rankId ?? null : typeof rankId === "string" && rankId ? rankId : null;
+    let proposedRankName = currentValues.rankName ?? "—";
+    if (doctorProfile.healthcareTypeId) {
+      const rankError = await validateClassification({ healthcareTypeId: doctorProfile.healthcareTypeId, rankId: proposedRankId }, { healthcareTypeId: doctorProfile.healthcareTypeId, rankId: doctorProfile.rankId });
+      if (rankError) return badRequest(rankError.message, rankError.code);
+      proposedRankName = proposedRankId ? (await prisma.professionalRank.findUnique({ where: { id: proposedRankId }, select: { nameEn: true } }))?.nameEn ?? "—" : "—";
+    }
     const proposedPhotoId = photoAssetId === undefined ? doctorProfile.photoId : photoAssetId || null;
     const proposedCvId = cvAssetId === undefined ? doctorProfile.cvId : cvAssetId || null;
     const proposedMobile = String(mobileE164).trim().replace(/\s+/g, "");
@@ -1630,6 +1723,8 @@ const submitDoctorChangeRequest = async (req: Request, res: Response) => {
       jobTitle: textOr(jobTitle, currentValues.jobTitle),
       primarySpecialtyId: proposedSpecialtyId,
       primarySpecialtyName: propSpec?.nameEn ?? "—",
+      rankId: proposedRankId,
+      rankName: proposedRankName,
       about: textOr(about, currentValues.about),
       yearsOfExperience: proposedYears,
       currentPosition: textOr(currentPosition, currentValues.currentPosition),

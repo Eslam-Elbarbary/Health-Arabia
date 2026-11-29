@@ -3,7 +3,14 @@ import { useEffect, useRef, useState } from "react";
 import { getConversation, sendConversationMessage } from "../api";
 import { formatDateTime } from "../lib/format";
 
-const ROLE_LABEL: Record<string, string> = { DOCTOR: "Doctor", FACILITY: "Facility", PLATFORM_ADMIN: "Platform" };
+const ROLE_LABEL: Record<string, string> = { DOCTOR: "Doctor", FACILITY: "Hospital", PLATFORM: "Admin", PLATFORM_ADMIN: "Admin" };
+// One colour per role so the three participants are told apart at a glance
+const ROLE_STYLE: Record<string, { bg: string; fg: string }> = {
+  DOCTOR: { bg: "#dcfce7", fg: "#166534" },
+  FACILITY: { bg: "#dbeafe", fg: "#1e40af" },
+  PLATFORM: { bg: "#e2e8f0", fg: "#0a2647" },
+  PLATFORM_ADMIN: { bg: "#e2e8f0", fg: "#0a2647" },
+};
 
 /** The three-party coordination chat as seen by the Platform Admin. Read-only once an identity release is revoked. */
 export function ConversationModal({ conversationId, onClose }: { conversationId: string; onClose: () => void }) {
@@ -17,7 +24,7 @@ export function ConversationModal({ conversationId, onClose }: { conversationId:
     let active = true;
     const load = () =>
       getConversation(conversationId)
-        .then((r) => active && (setConversation(r.conversation), setError(null)))
+        .then((r) => active && (setConversation(r.conversation), setError(null), window.dispatchEvent(new Event("ha:chat-read"))))
         .catch((e) => active && setError(e.message || tr("Could not load the chat.")));
     load();
     const timer = setInterval(load, 3500);
@@ -69,13 +76,17 @@ export function ConversationModal({ conversationId, onClose }: { conversationId:
           {!conversation && !error && <div style={{ textAlign: "center", color: "var(--text-muted)", padding: 32 }}>{tr("Loading messages...")}</div>}
           {conversation && messages.length === 0 && <div style={{ textAlign: "center", color: "var(--text-muted)", padding: 32 }}>{tr("No messages have been sent yet.")}</div>}
           {messages.map((m) => {
-            const mine = m.sender?.role === "PLATFORM_ADMIN";
+            const mine = !!m.isMine;
+            const role = String(m.senderRole ?? "");
+            const rs = ROLE_STYLE[role] ?? ROLE_STYLE.PLATFORM;
             return (
               <div key={m.id} style={{ display: "flex", flexDirection: "column", alignItems: mine ? "flex-end" : "flex-start" }}>
-                <span style={{ fontSize: 12, color: "var(--text-muted)", marginBottom: 3 }}>
-                  <strong>{m.sender?.displayName || ROLE_LABEL[m.sender?.role] || tr("Participant")}</strong> · {ROLE_LABEL[m.sender?.role] ?? ""} · {formatDateTime(m.createdAt)}
+                <span style={{ fontSize: 12, color: "var(--text-muted)", marginBottom: 3, display: "flex", alignItems: "center", gap: 6 }}>
+                  <strong>{m.senderName || tr("Participant")}</strong>
+                  <span style={{ padding: "1px 7px", borderRadius: 4, background: rs.bg, color: rs.fg, fontSize: 11, fontWeight: 700 }}>{tr(ROLE_LABEL[role] ?? "Participant")}</span>
+                  <span>{formatDateTime(m.createdAt)}</span>
                 </span>
-                <div style={{ maxWidth: "82%", padding: "10px 14px", borderRadius: 12, background: mine ? "var(--navy)" : "#f1f5f9", color: mine ? "#fff" : "var(--text-main)", fontSize: 13.5, lineHeight: 1.5, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{m.body}</div>
+                <div style={{ maxWidth: "82%", padding: "10px 14px", borderRadius: 12, background: mine ? "var(--navy)" : rs.bg, color: mine ? "#fff" : "var(--text-main)", borderLeft: mine ? undefined : `4px solid ${rs.fg}`, fontSize: 13.5, lineHeight: 1.5, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{m.body}</div>
               </div>
             );
           })}

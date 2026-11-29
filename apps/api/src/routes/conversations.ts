@@ -85,6 +85,7 @@ conversationsRouter.get("/", async (req: Request, res: Response) => {
         },
       },
       orderBy: { updatedAt: "desc" },
+      take: 300, // keeps the list light; newest chats first
     });
 
     const list = conversations.map((c) => {
@@ -138,6 +139,41 @@ conversationsRouter.get("/", async (req: Request, res: Response) => {
   } catch (error) {
     console.error("List conversations error:", error);
     res.status(500).json({ status: "error", message: "Failed to list conversations." });
+  }
+});
+
+// ---------------------------------------------------------------------------
+// GET /api/conversations/unread
+// Real unread counters: messages from other people after my last read. Counts only (no names,
+// no text), limited to chats I take part in (and, for non-admins, that are readable right now).
+// ---------------------------------------------------------------------------
+conversationsRouter.get("/unread", async (req: Request, res: Response) => {
+  try {
+    const user = (req as any).authUser;
+    const mine = await prisma.conversationParticipant.findMany({
+      where: { userId: user.id, ...(user.role === "PLATFORM_ADMIN" ? {} : { conversation: { identityRelease: READABLE_RELEASE } }) },
+      select: { conversationId: true, lastReadAt: true },
+    });
+    const byConversation: Record<string, number> = {};
+    let total = 0;
+    if (mine.length) {
+      const groups = await prisma.message.groupBy({
+        by: ["conversationId"],
+        where: {
+          senderId: { not: user.id },
+          OR: mine.map((p) => ({ conversationId: p.conversationId, ...(p.lastReadAt ? { createdAt: { gt: p.lastReadAt } } : {}) })),
+        },
+        _count: { _all: true },
+      });
+      for (const g of groups) {
+        byConversation[g.conversationId] = g._count._all;
+        total += g._count._all;
+      }
+    }
+    res.json({ status: "success", total, byConversation });
+  } catch (error) {
+    console.error("Unread conversations error:", error);
+    res.status(500).json({ status: "error", message: "Failed to load unread counts." });
   }
 });
 

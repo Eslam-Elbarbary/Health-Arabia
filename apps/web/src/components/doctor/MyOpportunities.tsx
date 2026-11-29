@@ -17,7 +17,7 @@ export interface Opportunity {
   candidateId: string;
   candidateCode: string;
   hireRequestItemId: string | null;
-  job: { id: string; ref: string; title: string; specialty: string | null; employmentType: string | null; location: string };
+  job: { id: string; ref: string; title: string; specialty: string | null; category?: string | null; level?: string | null; employmentType: string | null; location: string };
   hospital: { identityVisible: boolean; name: string; logoUrl: string | null; type: string | null };
   since: string;
   displayStatus: "UNDER_REVIEW" | "OFFER_RECEIVED" | "HIRED" | "NOT_SELECTED" | "WITHDRAWN";
@@ -74,7 +74,8 @@ function nextStepOf(o: Opportunity): string {
   return "Nothing to do now. We will update you here.";
 }
 
-export function MyOpportunities() {
+/** `unreadBy`: unread message count per conversation id (from useUnreadMessages in the page). */
+export function MyOpportunities({ unreadBy = {} }: { unreadBy?: Record<string, number> }) {
   const [items, setItems] = useState<Opportunity[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [stage, setStage] = useState<Stage | null>(null);
@@ -215,6 +216,7 @@ export function MyOpportunities() {
                             )}
                           </span>
                           {" • "}
+                          {(o.job.category || o.job.level) && <>{[o.job.category, o.job.level].filter(Boolean).join(" · ")}{" • "}</>}
                           {o.job.location} • {done ? `Closed ${fmt(o.completedAt ?? o.since)}` : `Since ${fmt(o.since)}`}
                         </span>
                       </div>
@@ -253,6 +255,7 @@ export function MyOpportunities() {
                         <button type="button" className={styles.btnNavy} onClick={() => setChatId(o.conversationId)}>
                           <Messages1 size={18} color="currentColor" variant="Bold" />
                           <span>{canChat ? "Open chat" : "View chat history"}</span>
+                          {(unreadBy[o.conversationId ?? ""] ?? 0) > 0 && <span role="status" aria-label={`${unreadBy[o.conversationId ?? ""]} unread messages`} style={{ marginLeft: 6, minWidth: 20, padding: "0 6px", borderRadius: 10, background: "#dc2626", color: "#fff", fontSize: 12, fontWeight: 700, lineHeight: "20px", textAlign: "center" }}>{unreadBy[o.conversationId ?? ""]}</span>}
                         </button>
                       )}
                       <Link href={`/jobs/${o.job.id}`} className={styles.btnQuiet}>

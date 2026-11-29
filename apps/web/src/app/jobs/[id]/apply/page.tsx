@@ -21,6 +21,9 @@ import styles from "@/components/pages/pages.module.css";
 import portalStyles from "@/components/portal/portal.module.css";
 
 interface ApplicationFormResponse {
+  /** Classification gate: why this professional cannot apply yet (null = can apply) */
+  eligibility?: { code: "CATEGORY_MISMATCH" | "RANK_REQUIRED"; message: string } | null;
+  rankRequestPending?: boolean;
   status: string;
   accountStatus: string;
   isApproved: boolean;
@@ -36,6 +39,8 @@ interface ApplicationFormResponse {
     ref: string;
     title: string;
     specialty: string;
+    category?: string | null;
+    level?: string | null;
     location: string;
     employmentType: string;
     salary: string;
@@ -52,6 +57,9 @@ interface ApplicationFormResponse {
     currentLocation: string;
     currentJobTitle: string;
     specialtyId: string | null;
+    category?: { id: string; name: string } | null;
+    rankId?: string | null;
+    rank?: { id: string; name: string } | null;
     yearsOfExperience: number;
     cv: {
       id: string;
@@ -61,6 +69,7 @@ interface ApplicationFormResponse {
     } | null;
   };
   options: {
+    ranks?: Array<{ id: string; name: string; description?: string | null }>;
     noticePeriods: Array<{ id: string; code: string; name: string }>;
     referralSources: Array<{ id: string; code: string; name: string }>;
     employmentTypes: Array<{ id: string; code: string; name: string }>;
@@ -94,6 +103,8 @@ export default function ApplyJobPage({
   const [currentLocation, setCurrentLocation] = useState("");
   const [currentJobTitle, setCurrentJobTitle] = useState("");
   const [specialtyId, setSpecialtyId] = useState("");
+  // Professional level: prefilled from the approved profile; a different choice goes through profile approval
+  const [rankId, setRankId] = useState("");
   const [yearsOfExperience, setYearsOfExperience] = useState<number>(0);
   const [mainQualification, setMainQualification] = useState("");
   const [qualificationDate, setQualificationDate] = useState("");
@@ -212,6 +223,7 @@ export default function ApplyJobPage({
         setCurrentJobTitle(json.prefill.currentJobTitle || "");
         // Empty falls back to the job specialty on the server; never default to an unrelated id.
         setSpecialtyId(json.prefill.specialtyId || "");
+        setRankId(json.prefill.rankId || "");
         setYearsOfExperience(json.prefill.yearsOfExperience || 0);
 
         if (json.options.noticePeriods.length > 0) {
@@ -290,6 +302,10 @@ export default function ApplyJobPage({
 
   const handleSubmitApplication = async (e: React.FormEvent) => {
     e.preventDefault();
+    if ((data?.options.ranks?.length ?? 0) > 0 && !rankId) {
+      setSubmitError("Please choose your professional rank.");
+      return;
+    }
     if (!termsAccepted) {
       setSubmitError("Please confirm your acceptance of the terms and privacy statement.");
       return;
@@ -310,6 +326,7 @@ export default function ApplyJobPage({
         currentLocation,
         currentJobTitle,
         specialtyId: specialtyId || null,
+        rankId: rankId || null,
         yearsOfExperience: Number(yearsOfExperience) || 0,
         mainQualification,
         qualificationDate: qualificationDate ? new Date(qualificationDate).toISOString() : null,
@@ -542,6 +559,23 @@ export default function ApplyJobPage({
                     </Link>
                   </div>
                 </div>
+              ) : data.eligibility ? (
+                <div role="alert" data-testid="apply-gate" style={{ background: "#fff", border: "1px solid #fed7aa", borderRadius: "16px", padding: "36px", textAlign: "center" }}>
+                  <h2 style={{ fontSize: "24px", color: "#0a2647", marginBottom: "10px" }}>
+                    {data.eligibility.code === "RANK_REQUIRED" ? (data.rankRequestPending ? "Your professional level is waiting for approval" : "Add your professional level first") : "This job is for another professional category"}
+                  </h2>
+                  <p style={{ fontSize: "15px", color: "#5b6e84", maxWidth: "560px", margin: "0 auto 22px", lineHeight: 1.6 }}>
+                    {data.eligibility.code === "RANK_REQUIRED"
+                      ? data.rankRequestPending
+                        ? "You already sent your level for review. You can apply as soon as our team approves it. We will notify you."
+                        : "Your profile does not have a professional level yet. Choose it in your profile; our team approves the change, then you can apply."
+                      : data.eligibility.message}
+                  </p>
+                  {data.eligibility.code === "RANK_REQUIRED" && !data.rankRequestPending && (
+                    <Link href="/profile/doctor?complete=rank" className={styles.btnSolidTeal} style={{ display: "inline-block", padding: "12px 28px", textDecoration: "none", marginRight: 10 }}>Add my level</Link>
+                  )}
+                  <Link href="/jobs" className={styles.btnQuiet} style={{ display: "inline-block", padding: "12px 28px", textDecoration: "none" }}>Browse other jobs</Link>
+                </div>
               ) : (
                 /* Application Form matching Figma 421:6725 */
                 <form onSubmit={handleSubmitApplication} className={styles.applyForm}>
@@ -683,6 +717,38 @@ export default function ApplyJobPage({
                     <legend className={styles.applySectionTitle}>
                       2. Clinical & Professional Credentials
                     </legend>
+                    <div className={styles.applyGrid}>
+                      <div>
+                        <label className={styles.applyLabel}>Professional Category</label>
+                        <input type="text" readOnly value={data.prefill.category?.name ?? "Not set"} className={styles.applyInput} data-testid="apply-category" />
+                        {data.job.category && (
+                          <p style={{ fontSize: 12.5, color: "#5b6e84", margin: "4px 0 0" }}>This job is for: {data.job.category}</p>
+                        )}
+                      </div>
+                      {(data.options.ranks?.length ?? 0) > 0 && (
+                        <div>
+                          <label className={styles.applyLabel}>Professional Rank *</label>
+                          <select value={rankId} onChange={(e) => setRankId(e.target.value)} required className={styles.applyInput} data-testid="apply-rank">
+                            <option value="">Select your rank</option>
+                            {data.options.ranks!.map((r) => (
+                              <option key={r.id} value={r.id}>{r.name}</option>
+                            ))}
+                          </select>
+                          {data.options.ranks!.find((r) => r.id === rankId)?.description && (
+                            <p style={{ fontSize: 12.5, color: "#5b6e84", margin: "4px 0 0" }}>{data.options.ranks!.find((r) => r.id === rankId)?.description}</p>
+                          )}
+                          {data.job.level && (
+                            <p style={{ fontSize: 12.5, color: "#5b6e84", margin: "4px 0 0" }} data-testid="apply-job-level">Rank required by the job: <strong>{data.job.level}</strong></p>
+                          )}
+                          {rankId && rankId !== (data.prefill.rankId ?? "") && (
+                            <p role="status" data-testid="apply-rank-change" style={{ fontSize: 12.5, color: "#9a3412", margin: "4px 0 0" }}>
+                              {data.prefill.rank ? `Your approved rank is ${data.prefill.rank.name}. ` : "Your profile has no approved rank yet. "}
+                              The rank you chose is sent for platform approval with your application; until it is approved your profile keeps its current rank.
+                            </p>
+                          )}
+                        </div>
+                      )}
+                    </div>
                     <div className={styles.applyGrid}>
                       <div>
                         <label className={styles.applyLabel}>

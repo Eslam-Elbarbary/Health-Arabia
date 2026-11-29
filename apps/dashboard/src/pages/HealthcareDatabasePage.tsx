@@ -135,6 +135,13 @@ export function HealthcareDatabasePage() {
     return all.filter((o) => filters.specialty.includes(o.value) || (o.healthcareTypes ?? []).some((t) => filters.healthcareType.includes(t)));
   }, [options, filters.healthcareType, filters.specialty]);
 
+  // Levels of the chosen categories (all levels when no category is chosen); "not set" finds legacy profiles without a level
+  const rankOptions = useMemo(() => {
+    const all = (options?.ranks ?? []).filter((r) => r.active || filters.rank.includes(r.value));
+    const scoped = filters.healthcareType.length ? all.filter((r) => r.healthcareTypes.some((t) => filters.healthcareType.includes(t))) : all;
+    return [{ value: "not-set", label: tr("Level not set") }, ...scoped];
+  }, [options, filters.healthcareType, filters.rank]);
+
   const setArr = (key: keyof HcFilterState) => (v: string[]) => go({ ...filters, [key]: v });
   const clearAll = () => { lastQ.current = ""; setQ(""); go(EMPTY_FILTERS, { saved: null }); };
   const dropChip = (c: FilterChip) => { if (c.key === "q") { lastQ.current = ""; setQ(""); } go(removeChip(filters, c)); };
@@ -166,7 +173,7 @@ export function HealthcareDatabasePage() {
       render: (r) => (
         <div className="appsCell">
           <span className="appsCellText">{r.healthcareType?.name ?? tr("Type not set")}</span>
-          <span className="uiCellSecondary">{r.specialty ?? tr("No specialty")}</span>
+          <span className="uiCellSecondary">{r.rank?.name ?? tr("Level not set")} · {r.specialty ?? tr("No specialty")}</span>
         </div>
       ),
     },
@@ -319,6 +326,7 @@ export function HealthcareDatabasePage() {
               </div>
               <div className="talentChipRow" aria-label={tr("Filters")} role="group">
                 <ChipSelect label={tr("Healthcare type")} options={options?.healthcareTypes ?? []} value={filters.healthcareType} onChange={setArr("healthcareType")} />
+                <ChipSelect label={tr("Level")} options={rankOptions} value={filters.rank} onChange={setArr("rank")} />
                 <ChipSelect label={tr("Specialty")} options={specialtyOptions} value={filters.specialty} onChange={setArr("specialty")} searchable />
                 <ChipSelect label={tr("Destination")} options={options?.destinations ?? []} value={filters.destination} onChange={setArr("destination")} />
                 <ChipSelect label={tr("Availability")} options={AVAILABILITY} value={filters.available ? [filters.available] : []} onChange={(v) => go({ ...filters, available: (v[0] ?? "") as HcFilterState["available"] })} single />

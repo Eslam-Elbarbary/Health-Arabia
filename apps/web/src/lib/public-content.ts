@@ -269,6 +269,8 @@ export type PublicJobItem = {
   minYearsExperience: number | null;
   employmentType: string | null;
   specialty: string | null;
+  category?: string | null;
+  level?: string | null;
   city: string | null;
   country: string | null;
   salary: {
@@ -293,6 +295,7 @@ export type JobsContent = {
   footer: FooterContent | null;
   hero: PageHero | null;
   filterOptions: {
+    categories?: { value: string; label: string; levels: { value: string; label: string }[] }[];
     specialties: { value: string; label: string }[];
     countries: { value: string; label: string }[];
     employmentTypes: { value: string; label: string }[];
@@ -315,6 +318,8 @@ export type JobDetailsContent = {
 };
 
 export async function getJobsContent(searchParams?: {
+  category?: string;
+  level?: string;
   specialty?: string;
   country?: string;
   location?: string;

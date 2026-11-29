@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useUnreadMessages } from "@/lib/useUnreadMessages";
 import { useFacility } from "@/components/facility/FacilityData";
 import { Badge, Empty, Skeleton, timeAgo } from "@/components/facility/ui";
 import s from "@/components/facility/facility.module.css";
@@ -19,6 +20,7 @@ export default function FacilityMessagesPage() {
   const { openChat } = useFacility();
   const [list, setList] = useState<Conversation[] | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const { byConversation, total } = useUnreadMessages();
 
   useEffect(() => {
     fetch("/api/conversations", { credentials: "include" })
@@ -28,10 +30,9 @@ export default function FacilityMessagesPage() {
         setList(json.conversations ?? []);
       })
       .catch((e) => setErr(e.message));
-  }, []);
+  }, [total]); // new/read messages change the total: reload the list preview
 
-  const unread = (c: Conversation) =>
-    !!c.lastMessage && (!c.myLastReadAt || new Date(c.lastMessage.createdAt) > new Date(c.myLastReadAt));
+  const unread = (c: Conversation) => (byConversation[c.id] ?? 0) > 0;
 
   return (
     <>
@@ -79,7 +80,7 @@ export default function FacilityMessagesPage() {
                   </span>
                   <span style={{ display: "grid", justifyItems: "end", gap: 4 }}>
                     {c.lastMessage && <span className={s.hint}>{timeAgo(c.lastMessage.createdAt)}</span>}
-                    {c.readOnlyAt ? <Badge tone="gray">Closed</Badge> : unread(c) ? <Badge tone="blue">New</Badge> : null}
+                    {c.readOnlyAt ? <Badge tone="gray">Closed</Badge> : unread(c) ? <Badge tone="blue">{byConversation[c.id]} new</Badge> : null}
                   </span>
                 </button>
               </li>

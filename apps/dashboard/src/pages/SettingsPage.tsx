@@ -15,10 +15,10 @@ const SERVER_FIELD: Record<string, string> = {
   address: "contact.address", email: "contact.email", phone: "contact.phone", hours: "contact.hours",
 };
 
-type GeneralDraft = Record<"brandName" | "logoUrl" | "faviconUrl" | "tagline" | "copyrightCompany" | "facebook" | "linkedin" | "x" | "address" | "email" | "phone" | "hours", string>;
+type GeneralDraft = Record<"brandName" | "logoUrl" | "faviconUrl" | "tagline" | "facebook" | "linkedin" | "x" | "address" | "email" | "phone" | "hours", string>;
 
 const toDraft = (g: SiteGeneral): GeneralDraft => ({
-  brandName: g.brandName, logoUrl: g.logoUrl, faviconUrl: g.faviconUrl, tagline: g.tagline, copyrightCompany: g.copyrightCompany,
+  brandName: g.brandName, logoUrl: g.logoUrl, faviconUrl: g.faviconUrl, tagline: g.tagline,
   facebook: g.social.facebook, linkedin: g.social.linkedin, x: g.social.x,
   address: g.contact.address, email: g.contact.email, phone: g.contact.phone, hours: g.contact.hours,
 });
@@ -33,7 +33,7 @@ function GeneralForm({ initial }: { initial: SiteGeneral }) {
     validate: (d) => (d.brandName.trim() ? null : { field: "brandName", message: tr("Brand name is required.") }),
     save: (d) =>
       saveSiteGeneral({
-        brandName: d.brandName, logoUrl: d.logoUrl, faviconUrl: d.faviconUrl, tagline: d.tagline, copyrightCompany: d.copyrightCompany,
+        brandName: d.brandName, logoUrl: d.logoUrl, faviconUrl: d.faviconUrl, tagline: d.tagline,
         social: { facebook: d.facebook, linkedin: d.linkedin, x: d.x },
         contact: { address: d.address, email: d.email, phone: d.phone, hours: d.hours },
       }),
@@ -83,12 +83,11 @@ function GeneralForm({ initial }: { initial: SiteGeneral }) {
           <Field label={tr("Footer description")} help={tr("The short paragraph under the logo in the footer.")} error={err("tagline")}>
             <textarea className="cmsInput cmsTextarea" rows={3} value={d.tagline} onChange={set("tagline")} />
           </Field>
-          <Field label={tr("Copyright holder")} help={tr("Shown after “Copyright © 2026”.")} error={err("copyrightCompany")}>{input("copyrightCompany")}</Field>
         </section>
       </div>
 
         <SaveBar dirty={ed.dirty} saving={ed.saving} error={ed.error} onSave={ed.submit} onDiscard={ed.discard} saveLabel={tr("Save settings")}
-          fieldNames={["brandName", "logoUrl", "faviconUrl", "tagline", "copyrightCompany", ...Object.values(SERVER_FIELD)]} />
+          fieldNames={["brandName", "logoUrl", "faviconUrl", "tagline", ...Object.values(SERVER_FIELD)]} />
     </div>
   );
 }

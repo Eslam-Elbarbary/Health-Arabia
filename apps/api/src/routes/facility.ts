@@ -1,5 +1,8 @@
 import { Router, type Request, type Response, type NextFunction } from "express";
 import { prisma } from "../lib/prisma";
+import { loadClassification, validateClassification } from "../lib/classification";
+import { parseTextList, validateJobContent } from "../lib/job-content";
+import { findIdentifyingText } from "../lib/recruitment-privacy";
 import { checkCanPostJob } from "../lib/plans";
 import { FACILITY_ARCHIVED, FACILITY_VISIBLE, facilityCandidateView, transitionCandidates, closeJobAndSweep, lockPublishedJob } from "../lib/candidates";
 import { getAuthenticatedUser } from "./auth";
@@ -64,6 +67,7 @@ facilityRouter.get("/dashboard", async (req: Request, res: Response) => {
               where: { OR: [{ status: { in: FACILITY_VISIBLE } }, { status: { in: FACILITY_ARCHIVED }, forwardedAt: { not: null } }] },
               include: {
                 anonymousSpecialty: { select: { nameEn: true } },
+                doctor: { select: { rankId: true, rank: { select: { nameEn: true } } } },
                 hireRequestItems: {
                   orderBy: { createdAt: "asc" },
                   include: {
@@ -121,7 +125,7 @@ facilityRouter.get("/dashboard", async (req: Request, res: Response) => {
 
           const completed = rec.stage === "COMPLETED";
           return {
-            ...facilityCandidateView(c),
+            ...facilityCandidateView(c, j.rankId),
             // Closed cases show one neutral status: never who closed it or why (admin, hospital, doctor, job).
             ...(isVisible(c) ? {} : { status: "CLOSED" as const }),
             receivedAt: receivedAt(c),
@@ -143,7 +147,7 @@ facilityRouter.get("/dashboard", async (req: Request, res: Response) => {
     // Flat available candidates list matching Figma cards (440:2294) with privacy protection.
     // Every visible candidate (anonymous fields only); the dashboard select-all relies on the complete list.
     const availableApplicants = allCandidates.map(({ c, job }) => ({
-      ...facilityCandidateView(c),
+      ...facilityCandidateView(c, job.rankId),
       jobId: job.id,
       jobTitle: job.title,
       experienceText: `${c.anonymousSpecialty.nameEn} • ${c.anonymousYearsOfExperience} yrs`,
@@ -1101,7 +1105,7 @@ facilityRouter.get("/jobs/meta", async (req: Request, res: Response) => {
   try {
     const user = (req as any).facilityUser;
 
-    const [facility, countries, cities, specialties, employmentTypes, salaryCurrencies, salaryPeriods] =
+    const [facility, countries, cities, specialties, employmentTypes, salaryCurrencies, salaryPeriods, categories] =
       await Promise.all([
         prisma.facility.findUnique({
           where: { userId: user.id },
@@ -1137,10 +1141,13 @@ facilityRouter.get("/jobs/meta", async (req: Request, res: Response) => {
           orderBy: { sortOrder: "asc" },
           select: { id: true, code: true, nameEn: true, nameAr: true },
         }),
+        loadClassification(),
       ]);
 
     res.json({
       status: "success",
+      // Category -> Level -> Specialty: each category lists its own levels and the specialty ids offered to it
+      categories,
       facilityDefaults: facility
         ? {
             facilityId: facility.id,
@@ -1214,6 +1221,8 @@ facilityRouter.post("/jobs", async (req: Request, res: Response) => {
     const {
       title,
       aboutHospital,
+      healthcareTypeId,
+      rankId,
       specialtyId,
       countryId,
       cityId,
@@ -1237,14 +1246,10 @@ facilityRouter.post("/jobs", async (req: Request, res: Response) => {
       return;
     }
 
-    if (!specialtyId || typeof specialtyId !== "string") {
-      res.status(400).json({ status: "error", message: "Specialty selection is required." });
-      return;
-    }
-
-    const specialty = await prisma.specialty.findUnique({ where: { id: specialtyId } });
-    if (!specialty) {
-      res.status(400).json({ status: "error", message: "Invalid specialty selected." });
+    // Category -> Level -> Specialty (API-driven, checked together)
+    const classificationError = await validateClassification({ healthcareTypeId, rankId, specialtyId });
+    if (classificationError) {
+      res.status(400).json({ status: "error", code: classificationError.code, field: classificationError.field, message: classificationError.message });
       return;
     }
 
@@ -1300,19 +1305,7 @@ facilityRouter.post("/jobs", async (req: Request, res: Response) => {
       return;
     }
 
-    // Helper: parse string or string[] into clean string array
-    const parseList = (val: unknown): string[] => {
-      if (Array.isArray(val)) {
-        return val.map((item) => String(item).trim()).filter(Boolean);
-      }
-      if (typeof val === "string") {
-        return val
-          .split("\n")
-          .map((line) => line.replace(/^[-*•\d.)\s]+/, "").trim())
-          .filter(Boolean);
-      }
-      return [];
-    };
+    const parseList = parseTextList;
 
     const parsedResponsibilities = parseList(responsibilities);
     const parsedRequirements = parseList(requirements);
@@ -1351,6 +1344,8 @@ facilityRouter.post("/jobs", async (req: Request, res: Response) => {
         title: title.trim(),
         aboutHospital: aboutHospital ? String(aboutHospital).trim() : null,
         specialtyId,
+        healthcareTypeId,
+        rankId: typeof rankId === "string" && rankId ? rankId : null,
         countryId: targetCountryId,
         cityId: targetCityId,
         employmentTypeId: targetEmploymentTypeId,
@@ -1459,6 +1454,8 @@ facilityRouter.get("/jobs", async (req: Request, res: Response) => {
         employmentType: true,
         salaryCurrency: true,
         salaryPeriod: true,
+        healthcareType: { select: { nameEn: true, nameAr: true } },
+        rank: { select: { nameEn: true, nameAr: true } },
         _count: { select: { candidates: { where: { status: { in: FACILITY_VISIBLE } } } } },
       },
     });
@@ -1478,6 +1475,8 @@ facilityRouter.get("/jobs", async (req: Request, res: Response) => {
         submittedAt: j.submittedAt,
         publishedAt: j.publishedAt,
         specialty: j.specialty.nameEn,
+        category: j.healthcareType?.nameEn ?? null,
+        level: j.rank?.nameEn ?? null,
         location: `${j.city.nameEn}, ${j.country.nameEn}`,
         positions: j.positions,
         minYearsExperience: j.minYearsExperience,
@@ -1516,7 +1515,7 @@ facilityRouter.get("/jobs/:id", async (req: Request, res: Response) => {
         // Hospitals only see FORWARDED / SELECTED / HIRED candidates, anonymised
         candidates: {
           where: { status: { in: FACILITY_VISIBLE } },
-          include: { anonymousSpecialty: { select: { nameEn: true } } },
+          include: { anonymousSpecialty: { select: { nameEn: true } }, doctor: { select: { rankId: true, rank: { select: { nameEn: true } } } } },
           orderBy: [{ forwardedAt: "desc" }, { createdAt: "desc" }],
         },
       },
@@ -1547,13 +1546,15 @@ facilityRouter.get("/jobs/:id", async (req: Request, res: Response) => {
         salaryCurrencyCode: job.salaryCurrencyCode,
         salaryPeriodId: job.salaryPeriodId,
         isUrgent: job.isUrgent,
+        healthcareTypeId: job.healthcareTypeId,
+        rankId: job.rankId,
         specialtyId: job.specialtyId,
         countryId: job.countryId,
         cityId: job.cityId,
         employmentTypeId: job.employmentTypeId,
         moreCandidatesRequestedAt: job.moreCandidatesRequestedAt,
         candidateRequest: (await latestRequestProgress([job.id])).get(job.id) ?? null,
-        candidates: user.status === "APPROVED" ? job.candidates.map(facilityCandidateView) : [],
+        candidates: user.status === "APPROVED" ? job.candidates.map((c) => facilityCandidateView(c, job.rankId)) : [],
       },
     });
   } catch (error) {
@@ -1745,7 +1746,7 @@ facilityRouter.patch("/jobs/:id", async (req: Request, res: Response) => {
     }
 
     const b = req.body ?? {};
-    const bad = (field: string, message: string) => res.status(400).json({ status: "error", code: "INVALID_INPUT", field, message });
+    const bad = (field: string, message: string, code = "INVALID_INPUT") => res.status(400).json({ status: "error", code, field, message });
     const changes: Record<string, unknown> = {};
     const text = (field: string, value: unknown, required: boolean, max: number): string | null | undefined => {
       if (value === undefined) return undefined;
@@ -1754,16 +1755,13 @@ facilityRouter.patch("/jobs/:id", async (req: Request, res: Response) => {
       if (t.length > max) { bad(field, `That text is too long (max ${max} characters).`); return undefined; }
       return t || null;
     };
-    const list = (value: unknown): string[] =>
-      Array.isArray(value) ? value.map((i) => String(i).trim()).filter(Boolean)
-        : typeof value === "string" ? value.split("\n").map((l) => l.replace(/^[-*\u2022\d.)\s]+/, "").trim()).filter(Boolean) : [];
 
     if (b.title !== undefined) { const t = text("title", b.title, true, 200); if (t === undefined) return; changes.title = t; }
     if (b.description !== undefined) { const t = text("description", b.description, true, 10000); if (t === undefined) return; changes.description = t; }
     if (b.aboutHospital !== undefined) { const t = text("aboutHospital", b.aboutHospital, false, 5000); if (t === undefined) return; changes.aboutHospital = t; }
     for (const field of ["responsibilities", "requirements", "benefits"] as const) {
       if (b[field] !== undefined) {
-        const items = list(b[field]);
+        const items = parseTextList(b[field]);
         if (items.length === 0) return void bad(field, "Please keep at least one item.");
         changes[field] = items;
       }
@@ -1782,7 +1780,19 @@ facilityRouter.patch("/jobs/:id", async (req: Request, res: Response) => {
         changes[field] = b[field];
       }
     }
-    if (changes.specialtyId && !(await prisma.specialty.findUnique({ where: { id: String(changes.specialtyId) } }))) return void bad("specialtyId", "Invalid specialty selected.");
+    // Category and level: a category change without a (valid) level is rejected, never silently kept
+    if (b.healthcareTypeId !== undefined) changes.healthcareTypeId = typeof b.healthcareTypeId === "string" && b.healthcareTypeId ? b.healthcareTypeId : null;
+    if (b.rankId !== undefined) changes.rankId = typeof b.rankId === "string" && b.rankId ? b.rankId : null;
+
+    // The job exactly as it would be saved: validate THIS content (not just the fields that were sent)
+    const merged: Record<string, any> = { ...job, salaryMin: job.salaryMin === null ? null : Number(job.salaryMin), salaryMax: job.salaryMax === null ? null : Number(job.salaryMax), ...changes };
+    const contentError = validateJobContent(merged as any);
+    if (contentError) return void bad(contentError.field, contentError.message, "MISSING_FIELDS");
+    const classificationError = await validateClassification(
+      { healthcareTypeId: merged.healthcareTypeId, rankId: merged.rankId, specialtyId: merged.specialtyId },
+      { healthcareTypeId: job.healthcareTypeId, rankId: job.rankId, specialtyId: job.specialtyId },
+    );
+    if (classificationError) return void bad(classificationError.field, classificationError.message, classificationError.code);
 
     // Only fields that actually differ count as changes
     const stored: Record<string, any> = { ...job, salaryMin: job.salaryMin === null ? null : Number(job.salaryMin), salaryMax: job.salaryMax === null ? null : Number(job.salaryMax) };
@@ -1792,12 +1802,20 @@ facilityRouter.patch("/jobs/:id", async (req: Request, res: Response) => {
       return;
     }
 
+    // Privacy review state belongs to the content that was reviewed: re-check the latest text and clear the old review.
+    // Identity hits are recorded for the admin (field + reason only, never the text); an old "reviewed" mark never carries over.
+    const facilityRow = await prisma.facility.findUniqueOrThrow({ where: { id: job.facilityId }, select: { name: true, officerName: true } });
+    const identityHits = findIdentifyingText(
+      { title: merged.title, description: merged.description, aboutHospital: merged.aboutHospital, responsibilities: merged.responsibilities, requirements: merged.requirements, benefits: merged.benefits },
+      facilityRow,
+    );
+
     const now = new Date();
     const previousReason = job.reviewNote;
     await prisma.$transaction(async (tx) => {
       const claimed = await tx.job.updateMany({
         where: { id, status: "CHANGES_REQUESTED", facility: { userId: user.id } },
-        data: { ...(changes as any), status: "PENDING_REVIEW", submittedAt: now, reviewNote: null },
+        data: { ...(changes as any), status: "PENDING_REVIEW", submittedAt: now, reviewNote: null, identityReviewedAt: null, identityReviewedById: null, identityReviewNote: null },
       });
       if (claimed.count === 0) throw Object.assign(new Error("changed"), { code: "STATE_CHANGED" });
       await tx.auditLog.create({
@@ -1806,7 +1824,7 @@ facilityRouter.patch("/jobs/:id", async (req: Request, res: Response) => {
           action: "JOB_RESUBMITTED",
           entityType: "Job",
           entityId: id,
-          metadata: { jobTitle: (changes.title as string) ?? job.title, referenceNumber: job.referenceNumber, facilityId: job.facilityId, changedFields, previousReason },
+          metadata: { jobTitle: (changes.title as string) ?? job.title, referenceNumber: job.referenceNumber, facilityId: job.facilityId, changedFields, previousReason, identityHits: identityHits as any, previousIdentityReview: job.identityReviewedAt ? { at: job.identityReviewedAt, by: job.identityReviewedById } : null },
         },
       });
       await tx.notification.create({
@@ -1823,7 +1841,13 @@ facilityRouter.patch("/jobs/:id", async (req: Request, res: Response) => {
       });
     });
 
-    res.json({ status: "success", message: "Job resubmitted for platform review. It stays private until it is approved.", changedFields });
+    res.json({
+      status: "success",
+      message: "Job resubmitted for platform review. It stays private until it is approved.",
+      changedFields,
+      // Fields only (never the matched text): the job is public after approval, so it must not name the hospital or give contact details
+      privacyWarnings: Array.from(new Set(identityHits.map((h) => h.field))),
+    });
   } catch (error: any) {
     if (error?.code === "STATE_CHANGED") {
       res.status(409).json({ status: "error", code: "INVALID_TRANSITION", message: "This job was updated elsewhere. Reload and try again." });

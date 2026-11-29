@@ -16,6 +16,7 @@ interface AdminShellProps {
   hiringDeskCount?: number;
   recruitmentCount?: number;
   newContactCount?: number;
+  unreadMessages?: number;
   placementsReadyCount?: number;
   deletionOpenCount?: number;
   onLogout: () => void;
@@ -33,6 +34,7 @@ const NAV_GROUPS: NavGroup[] = [
       // Recruitment V2: one workspace for every recruitment case (badge = cases needing the admin).
       // Hiring desk (/hiring) and Hire requests (/hire-requests) still work but are no longer in the sidebar.
       { to: "/recruitment", label: "Recruitment", icon: "M9 11l3 3L22 4M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11", badge: true },
+      { to: "/messages", label: "Messages", icon: "M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z", badge: true },
       { to: "/jobs", label: "Jobs", icon: "M20 7H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2zM16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16" },
     ],
   },
@@ -73,6 +75,7 @@ const NAV_GROUPS: NavGroup[] = [
       { to: "/contact-submissions", label: "Contact messages", icon: "M4 4h16v12H5.2L4 17.2zM8 9h8M8 12h5", badge: true },
       { to: "/deletion-requests", label: "Deletion requests", icon: "M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14M10 11v5M14 11v5", badge: true },
       { to: "/specialties", label: "Specialties", icon: "M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82zM7 7h.01" },
+      { to: "/professional-levels", label: "Professional levels", icon: "M12 2l3 7h7l-5.5 4.5L18 21l-6-4-6 4 1.5-7.5L2 9h7z" },
       { to: "/audit", label: "Activity history", icon: "M12 8v5l3 2M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0z" },
     ],
   },
@@ -131,6 +134,7 @@ export function AdminShell({
   hiringDeskCount = 0,
   recruitmentCount = 0,
   newContactCount = 0,
+  unreadMessages = 0,
   placementsReadyCount = 0,
   deletionOpenCount = 0,
   onLogout,
@@ -152,6 +156,7 @@ export function AdminShell({
     "/hire-requests": pendingHiresCount,
     "/hiring": hiringDeskCount,
     "/recruitment": recruitmentCount,
+    "/messages": unreadMessages,
     "/accounts": pendingHospitalsCount ?? pendingCount,
     "/healthcare-registrations": pendingHealthcareCount ?? 0,
     "/subscriptions": pendingSubscriptionsCount,

@@ -19,6 +19,8 @@ const SLUG = /^[a-z0-9][a-z0-9-]{0,59}$/;
 export type HealthcareFilters = {
   q?: string;
   healthcareType?: string[];
+  /** Level/rank slugs; "not-set" finds legacy profiles whose level was never provided */
+  rank?: string[];
   specialty?: string[];
   residence?: string[];
   nationality?: string[];
@@ -59,12 +61,13 @@ export function parseFilters(input: Record<string, unknown>): HealthcareFilters 
   const q = asText(input.q, 100);
   if (q) f.q = q;
 
-  const slugs = (key: "healthcareType" | "specialty" | "destination") => {
+  const slugs = (key: "healthcareType" | "rank" | "specialty" | "destination") => {
     const list = asList(input[key]);
     if (list.some((s) => !SLUG.test(s)) || list.length > 20) throw new FilterError(`Filter "${key}" is not valid.`);
     if (list.length) f[key] = list;
   };
   slugs("healthcareType");
+  slugs("rank");
   slugs("specialty");
   slugs("destination");
 
@@ -110,6 +113,10 @@ function buildWhere(f: HealthcareFilters): Prisma.DoctorProfileWhereInput {
   const and: Prisma.DoctorProfileWhereInput[] = [{ user: { role: "DOCTOR" } }];
   if (f.status) and.push({ user: { status: { in: f.status } } });
   if (f.healthcareType) and.push({ healthcareType: { slug: { in: f.healthcareType } } });
+  if (f.rank) {
+    const real = f.rank.filter((r) => r !== "not-set");
+    and.push({ OR: [...(real.length ? [{ rank: { slug: { in: real } } }] : []), ...(f.rank.includes("not-set") ? [{ rankId: null }] : [])] });
+  }
   if (f.specialty) {
     and.push({ OR: [{ primarySpecialty: { slug: { in: f.specialty } } }, { additionalSpecialties: { some: { slug: { in: f.specialty } } } }] });
   }
@@ -193,6 +200,7 @@ const rowSelect = {
   updatedAt: true,
   user: { select: { email: true, mobileE164: true, status: true, submittedForReviewAt: true } },
   healthcareType: { select: { slug: true, nameEn: true } },
+  rank: { select: { slug: true, nameEn: true } },
   primarySpecialty: { select: { slug: true, nameEn: true } },
   additionalSpecialties: { select: { slug: true, nameEn: true } },
   residenceWorldCountry: { select: { nameEn: true } },
@@ -215,6 +223,7 @@ function mapRow(p: Row) {
     registrationStatus: p.user.status,
     submittedAt: p.user.submittedForReviewAt ?? p.createdAt,
     healthcareType: p.healthcareType ? { slug: p.healthcareType.slug, name: p.healthcareType.nameEn } : null,
+    rank: p.rank ? { slug: p.rank.slug, name: p.rank.nameEn } : null,
     specialty: p.primarySpecialty?.nameEn ?? null,
     additionalSpecialties: p.additionalSpecialties.map((s) => s.nameEn),
     jobTitle: p.jobTitle,
@@ -274,14 +283,17 @@ async function audit(adminId: string, action: string, entityType: string, entity
 // Filter options
 // ---------------------------------------------------------------------------
 adminHealthcareRouter.get("/options", async (_req, res) => {
-  const [types, specialties, worldCountries, destinations] = await Promise.all([
+  const [types, specialties, worldCountries, destinations, ranks] = await Promise.all([
     prisma.healthcareType.findMany({ where: { isActive: true }, orderBy: [{ sortOrder: "asc" }, { nameEn: "asc" }] }),
     prisma.specialty.findMany({ where: { isActive: true }, orderBy: [{ sortOrder: "asc" }, { nameEn: "asc" }], include: { healthcareTypes: { select: { slug: true } } } }),
     worldCountryOptions(),
     prisma.country.findMany({ where: { isActive: true }, orderBy: [{ sortOrder: "asc" }, { nameEn: "asc" }] }),
+    prisma.professionalRank.findMany({ orderBy: [{ sortOrder: "asc" }, { nameEn: "asc" }], include: { healthcareType: { select: { slug: true } } } }),
   ]);
   res.json({
     status: "success",
+    // Levels/ranks (all, so old profiles stay filterable); the screen narrows them to the chosen categories
+    ranks: ranks.map((r) => ({ value: r.slug, label: r.nameEn, healthcareTypes: [r.healthcareType.slug], active: r.isActive })),
     healthcareTypes: types.map((t) => ({ value: t.slug, label: t.nameEn })),
     // healthcareTypes lets the screen narrow the specialty list to the Healthcare Types chosen in the filters
     specialties: specialties.map((s) => ({ value: s.slug, label: s.nameEn, healthcareTypes: s.healthcareTypes.map((t) => t.slug) })),
@@ -323,6 +335,7 @@ adminHealthcareRouter.get("/profiles/:id", async (req, res) => {
       include: {
         user: { select: { id: true, email: true, mobileE164: true, status: true, submittedForReviewAt: true, reviewedAt: true, reviewNote: true, reviewedBy: { select: { displayName: true, email: true } } } },
         healthcareType: { select: { slug: true, nameEn: true } },
+        rank: { select: { slug: true, nameEn: true, descriptionEn: true } },
         primarySpecialty: { select: { nameEn: true } },
         additionalSpecialties: { select: { nameEn: true } },
         preferredCountries: { select: { nameEn: true } },
@@ -376,6 +389,7 @@ adminHealthcareRouter.get("/profiles/:id", async (req, res) => {
         reviewNote: p.user.reviewNote,
         reviewedBy: p.user.reviewedBy?.displayName ?? p.user.reviewedBy?.email ?? null,
         healthcareType: p.healthcareType ? { slug: p.healthcareType.slug, name: p.healthcareType.nameEn } : null,
+        rank: p.rank ? { slug: p.rank.slug, name: p.rank.nameEn, description: p.rank.descriptionEn } : null,
         specialty: p.primarySpecialty?.nameEn ?? null,
         additionalSpecialties: p.additionalSpecialties.map((s) => s.nameEn),
         jobTitle: p.jobTitle,

@@ -113,8 +113,8 @@ export function JobQueuePage() {
       width: "20%",
       render: (j) => (
         <div className="appsCell">
-          <span className="appsCellText">{j.specialty}</span>
-          <span className="uiCellSecondary">{j.location}</span>
+          <span className="appsCellText">{[j.category?.nameEn, j.level?.nameEn].filter(Boolean).join(" / ") || tr("Category not set")}</span>
+          <span className="uiCellSecondary">{j.specialty} · {j.location}</span>
         </div>
       ),
     },

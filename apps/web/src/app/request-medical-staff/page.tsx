@@ -12,10 +12,12 @@ import { useInFacilityShell } from "@/components/facility/shell-flag";
 import { ChangePlanDialog } from "@/components/plans/ChangePlanDialog";
 import planStyles from "@/components/plans/plans.module.css";
 import styles from "@/components/portal/portal.module.css";
+import { ClassificationFields, type CategoryOption } from "@/components/facility/ClassificationFields";
 
 export const dynamic = "force-dynamic";
 
 interface ReferenceData {
+  categories: CategoryOption[];
   countries: Array<{ id: string; nameEn: string; nameAr: string; isoCode: string; isGcc?: boolean }>;
   cities: Array<{ id: string; countryId: string; nameEn: string; nameAr: string }>;
   specialties: Array<{ id: string; nameEn: string; nameAr: string; slug: string }>;
@@ -61,6 +63,7 @@ export default function RequestMedicalStaffPage() {
   const [officerName, setOfficerName] = useState<string>("");
 
   const [referenceData, setReferenceData] = useState<ReferenceData>({
+    categories: [],
     countries: [],
     cities: [],
     specialties: [],
@@ -79,6 +82,8 @@ export default function RequestMedicalStaffPage() {
   const [formData, setFormData] = useState({
     title: "",
     aboutHospital: "",
+    healthcareTypeId: "",
+    rankId: "",
     specialtyId: "",
     positions: 3,
     minYearsExperience: 3,
@@ -131,7 +136,6 @@ export default function RequestMedicalStaffPage() {
 
           setFormData((prev) => ({
             ...prev,
-            specialtyId: metaJson.specialties[0]?.id ?? "",
             employmentTypeId: metaJson.employmentTypes[0]?.id ?? "",
             countryId: metaJson.facilityDefaults?.countryId || metaJson.countries[0]?.id || "",
             cityId: metaJson.facilityDefaults?.cityId || metaJson.cities[0]?.id || "",
@@ -159,6 +163,16 @@ export default function RequestMedicalStaffPage() {
 
     if (!formData.title.trim()) {
       setErrorMessage("Please enter the Job / Role Title (e.g. Consultant Paediatric ICU).");
+      return;
+    }
+    // Category -> Level -> Specialty (the API re-checks the combination)
+    const chosenCategory = referenceData.categories.find((c) => c.id === formData.healthcareTypeId);
+    if (!chosenCategory) {
+      setErrorMessage("Please select the professional category.");
+      return;
+    }
+    if (chosenCategory.ranks.length > 0 && !formData.rankId) {
+      setErrorMessage("Please select the required level.");
       return;
     }
     if (!formData.specialtyId) {
@@ -201,6 +215,8 @@ export default function RequestMedicalStaffPage() {
         body: JSON.stringify({
           title: formData.title.trim(),
           aboutHospital: formData.aboutHospital.trim() || null,
+          healthcareTypeId: formData.healthcareTypeId,
+          rankId: formData.rankId || null,
           specialtyId: formData.specialtyId,
           countryId: formData.countryId,
           cityId: formData.cityId,
@@ -487,37 +503,31 @@ export default function RequestMedicalStaffPage() {
                   />
                 </div>
 
-                {/* 3. Required Specialty & Number of Positions (2 Columns) */}
+                {/* 3. Category -> Level -> Specialty (API driven) */}
                 <div className={styles.formGrid}>
-                  <div className={styles.formField}>
-                    <label className={styles.formLabel}>Required Specialty *</label>
-                    <select
-                      className={styles.formInput}
-                      value={formData.specialtyId}
-                      onChange={(e) => setFormData({ ...formData, specialtyId: e.target.value })}
-                      required
-                    >
-                      <option value="">Select Specialized Medical Area</option>
-                      {referenceData.specialties.map((s) => (
-                        <option key={s.id} value={s.id}>
-                          {s.nameEn}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div className={styles.formField}>
-                    <label className={styles.formLabel}>Number of Positions *</label>
-                    <input
-                      type="number"
-                      min={1}
-                      max={100}
-                      className={styles.formInput}
-                      value={formData.positions}
-                      onChange={(e) => setFormData({ ...formData, positions: parseInt(e.target.value, 10) || 1 })}
-                      required
-                    />
-                  </div>
+                  <ClassificationFields
+                    categories={referenceData.categories}
+                    specialties={referenceData.specialties}
+                    value={{ healthcareTypeId: formData.healthcareTypeId, rankId: formData.rankId, specialtyId: formData.specialtyId }}
+                    onChange={(v) => setFormData({ ...formData, ...v })}
+                    fieldClass={styles.formField}
+                    labelClass={styles.formLabel}
+                    inputClass={styles.formInput}
+                    after={
+                      <div className={styles.formField}>
+                        <label className={styles.formLabel}>Number of Positions *</label>
+                        <input
+                          type="number"
+                          min={1}
+                          max={100}
+                          className={styles.formInput}
+                          value={formData.positions}
+                          onChange={(e) => setFormData({ ...formData, positions: parseInt(e.target.value, 10) || 1 })}
+                          required
+                        />
+                      </div>
+                    }
+                  />
                 </div>
 
                 {/* 4. Minimum Experience Required & Contract Type (2 Columns) */}

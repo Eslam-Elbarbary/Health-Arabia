@@ -174,8 +174,14 @@ export function facilityCandidateView(c: {
   anonymousYearsOfExperience: number;
   anonymousSpecialty: { nameEn: string };
   status: CandidateStatus;
-}) {
+  // Professional level only (never identifying): shown so the hospital can see how it relates to the level its job asks for
+  doctor?: { rankId: string | null; rank: { nameEn: string } | null } | null;
+}, jobRankId?: string | null) {
+  const level = c.doctor?.rank?.nameEn ?? null;
   return {
+    level,
+    // true = same level as the job requires, false = different, null = unknown (legacy job or profile without a level)
+    levelMatchesJob: jobRankId && c.doctor?.rankId ? jobRankId === c.doctor.rankId : null,
     candidateId: c.id,
     candidateCode: c.candidateCode,
     title: `${c.anonymousSpecialty.nameEn} specialist`,

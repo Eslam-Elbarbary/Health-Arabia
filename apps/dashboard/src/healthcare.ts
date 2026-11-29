@@ -7,6 +7,7 @@ import type { HcFilterState, HcOptions } from "./types";
 export const EMPTY_FILTERS: HcFilterState = {
   q: "",
   healthcareType: [],
+  rank: [],
   specialty: [],
   residence: [],
   nationality: [],
@@ -21,7 +22,7 @@ export const EMPTY_FILTERS: HcFilterState = {
   available: "",
 };
 
-export const ARRAY_KEYS = ["healthcareType", "specialty", "residence", "nationality", "destination", "dataflow", "status"] as const;
+export const ARRAY_KEYS = ["healthcareType", "rank", "specialty", "residence", "nationality", "destination", "dataflow", "status"] as const;
 export const SORTS: { value: string; label: string }[] = [
   { value: "registered", label: tr("Registered") },
   { value: "name", label: tr("Name") },
@@ -37,6 +38,7 @@ export function filtersFromParams(p: URLSearchParams): HcFilterState {
   return {
     q: p.get("q") ?? "",
     healthcareType: csv(p.get("healthcareType")),
+    rank: csv(p.get("rank")),
     specialty: csv(p.get("specialty")),
     residence: csv(p.get("residence")),
     nationality: csv(p.get("nationality")),
@@ -82,6 +84,7 @@ export function filtersFromJson(json: Record<string, unknown> | null | undefined
   return {
     q: typeof j.q === "string" ? j.q : "",
     healthcareType: arr(j.healthcareType),
+    rank: arr(j.rank),
     specialty: arr(j.specialty),
     residence: arr(j.residence),
     nationality: arr(j.nationality),
@@ -119,6 +122,7 @@ export function activeChips(f: HcFilterState, o: HcOptions | null): FilterChip[]
   const chips: FilterChip[] = [];
   if (f.q) chips.push({ key: "q", label: tr("Search: {v}", { v: f.q }) });
   f.healthcareType.forEach((v) => chips.push({ key: "healthcareType", value: v, label: tr("Healthcare Type: {v}", { v: name(o?.healthcareTypes, v) }) }));
+  f.rank.forEach((v) => chips.push({ key: "rank", value: v, label: tr("Level: {v}", { v: v === "not-set" ? tr("Not set") : name(o?.ranks, v) }) }));
   f.specialty.forEach((v) => chips.push({ key: "specialty", value: v, label: tr("Specialty: {v}", { v: name(o?.specialties, v) }) }));
   f.residence.forEach((v) => chips.push({ key: "residence", value: v, label: tr("Residence: {v}", { v: name(o?.worldCountries, v) }) }));
   f.nationality.forEach((v) => chips.push({ key: "nationality", value: v, label: tr("Nationality: {v}", { v: name(o?.worldCountries, v) }) }));

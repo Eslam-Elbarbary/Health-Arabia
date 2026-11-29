@@ -205,6 +205,9 @@ export function CandidatePanel({ candidateId, onClose, onChanged }: { candidateI
               <h3 className="appSubheading">{tr("Details")}</h3>
               <dl className="appFields jobDrawerFields">
                 <Row k={tr("Specialty")} v={c.doctor.specialty} />
+                <Row k={tr("Job category · required rank")} v={[c.job.category, c.job.level].filter(Boolean).join(" · ") || null} />
+                <Row k={tr("Professional rank")} v={c.classification?.professionalLevel ? `${c.classification.professionalLevel}${c.classification.levelPending ? ` (${tr("pending approval; approved rank: {r}", { r: c.classification.approvedLevel ?? tr("not set") })})` : ""}` : tr("Not set")} />
+                <Row k={tr("Rank match")} v={c.classification?.levelMatch?.label ?? null} />
                 <Row k={tr("Experience")} v={c.doctor.yearsOfExperience != null ? tr("{n} years", { n: c.doctor.yearsOfExperience }) : null} />
                 <Row k={tr("Current title")} v={c.doctor.jobTitle} />
                 <Row k={tr("Email")} v={c.doctor.email ? <span dir="ltr">{c.doctor.email}</span> : null} />

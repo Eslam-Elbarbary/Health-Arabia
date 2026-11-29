@@ -31,6 +31,7 @@ interface DoctorProfileData {
   about: string;
   isAvailable: boolean;
   primarySpecialtyName: string;
+  rank?: { id: string; name: string } | null;
   location: string | null;
   photoUrl: string | null;
   cv: {
@@ -117,6 +118,16 @@ export default function DoctorProfilePage() {
   useEffect(() => {
     loadProfile();
   }, [router]);
+
+  // /profile/doctor?complete=rank (from the dashboard banner or a blocked application): open the edit form on the Professional step
+  const [openedForRank, setOpenedForRank] = useState(false);
+  useEffect(() => {
+    if (openedForRank || !profile || typeof window === "undefined") return;
+    if (new URLSearchParams(window.location.search).get("complete") === "rank") {
+      setOpenedForRank(true);
+      setIsEditModalOpen(true);
+    }
+  }, [profile, openedForRank]);
 
   const getInitials = (name: string) => {
     // Ignore titles and bracketed notes such as "Dr." or "(Demo)"; keep letters only.
@@ -231,6 +242,12 @@ export default function DoctorProfilePage() {
                       <div className={styles.profileHeroMetaItem}>
                         <Teacher size={16} color="currentColor" variant="Outline" />
                         <span>{profile.primarySpecialtyName}</span>
+                      </div>
+                    )}
+                    {profile.rank && (
+                      <div className={styles.profileHeroMetaItem}>
+                        <Teacher size={16} color="currentColor" variant="Outline" />
+                        <span>{profile.rank.name}</span>
                       </div>
                     )}
                   </div>
@@ -414,6 +431,7 @@ export default function DoctorProfilePage() {
               }}
               initialData={profile}
               options={options}
+              initialStep={openedForRank ? 2 : 1}
             />
           )}
         </>

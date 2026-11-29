@@ -6,7 +6,7 @@ import { useRouter } from "../router";
 import { Button, DataTable, EmptyState, ErrorState, Pagination, StatusPill, Tabs, type DataColumn } from "./ui";
 import { recommendResultText } from "./JobCandidatesTab";
 import { formatDate } from "../lib/format";
-import { EligibilityPill, MATCH_LABEL, MatchChips, Person, ProfileLink, useSelectAndForward, yearsText } from "./jobMatching";
+import { EligibilityPill, MATCH_LABEL, MatchChips, Person, RankChip, ProfileLink, useSelectAndForward, yearsText } from "./jobMatching";
 
 type Sort = "relevance" | "name" | "updated" | "size";
 
@@ -196,7 +196,12 @@ function ListMembers({ job, listId, onBack, onChanged }: { job: RecruitmentJobSu
     {
       key: "match",
       header: tr("Job match"),
-      render: (i) => (i.matches ? <MatchChips codes={i.matchedOn ?? []} /> : <StatusPill label={tr("Does not match the job specialty")} tone="neutral" />),
+      render: (i) =>
+        i.matches ? (
+          <span className="jobMatchChips"><MatchChips codes={i.matchedOn ?? []} /><RankChip status={i.rankStatus} label={i.rankLabel} /></span>
+        ) : (
+          <StatusPill label={i.rankStatus === "CATEGORY_MISMATCH" ? tr("Different professional category") : tr("Does not match the job specialty")} tone="neutral" />
+        ),
     },
     { key: "state", header: tr("Can be sent"), render: (i) => <EligibilityPill value={i.eligibility} /> },
     { key: "open", header: "", render: (i) => <ProfileLink doctorId={i.doctorId} /> },

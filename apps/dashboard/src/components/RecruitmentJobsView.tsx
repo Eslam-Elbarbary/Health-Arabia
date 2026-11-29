@@ -10,7 +10,7 @@ import { statusLabel } from "../status";
 const LIMIT = 20;
 const JOB_STATUSES = ["PUBLISHED", "PENDING_REVIEW", "CHANGES_REQUESTED", "CLOSED", "REJECTED"] as const;
 
-const nameOf = (n: { nameEn: string; nameAr: string } | null | undefined) => (n ? (getLang() === "ar" && n.nameAr ? n.nameAr : n.nameEn) : "");
+const nameOf = (n: { nameEn: string; nameAr: string | null } | null | undefined) => (n ? (getLang() === "ar" && n.nameAr ? n.nameAr : n.nameEn) : "");
 
 /** A number that reads as zero quietly and as a count otherwise. */
 const Num = ({ n, strong }: { n: number; strong?: boolean }) => (
@@ -27,10 +27,16 @@ export function RecruitmentJobsView() {
   const facilityId = params.get("jhospital") || "";
   const countryId = params.get("jcountry") || "";
   const specialtyId = params.get("jspecialty") || "";
+  const categoryId = params.get("jcategory") || "";
+  const levelId = params.get("jlevel") || "";
   const status = params.get("jstatus") || "";
   const needsCandidates = params.get("jneeds") === "1";
   const newApplicants = params.get("jnew") === "1";
   const outstanding = params.get("jreq") === "1";
+  const attention = params.get("jattn") === "1";
+  const forwarded = params.get("jfwd") === "1";
+  const activeCases = params.get("jactive") === "1";
+  const hired = params.get("jhired") === "1";
   const q = params.get("jq") || "";
   const page = Math.max(1, parseInt(params.get("jpage") || "1", 10) || 1);
 
@@ -51,27 +57,56 @@ export function RecruitmentJobsView() {
     navigate(`/recruitment?${p.toString()}`);
   };
 
+  // Overview tiles are mutually exclusive: a tile replaces the previous tile filter; the active tile clears itself.
+  // (jstatus is shared with the status dropdown; it counts as a tile filter only while it is PUBLISHED.)
+  const TILE_CLEAR: Record<string, string> = { jreq: "", jnew: "", jattn: "", jfwd: "", jactive: "", jhired: "" };
+  const tile = (key: "jstatus" | "jreq" | "jnew" | "jattn" | "jfwd" | "jactive" | "jhired", isOn: boolean) => {
+    const clear: Record<string, string> = { ...TILE_CLEAR };
+    if (status === "PUBLISHED") clear.jstatus = "";
+    if (!isOn) clear[key] = key === "jstatus" ? "PUBLISHED" : "1";
+    setParam(clear);
+  };
+
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      setData(await getRecruitmentJobs({ facilityId, countryId, specialtyId, status, q, needsCandidates, newApplicants, outstanding, page, limit: LIMIT }));
+      setData(await getRecruitmentJobs({ facilityId, countryId, specialtyId, healthcareTypeId: categoryId, rankId: levelId, status, q, needsCandidates, newApplicants, outstanding, attention, forwarded, activeCases, hired, page, limit: LIMIT }));
     } catch (e: any) {
       setError(e.message || tr("Could not load jobs."));
     } finally {
       setLoading(false);
     }
-  }, [facilityId, countryId, specialtyId, status, q, needsCandidates, newApplicants, outstanding, page]);
+  }, [facilityId, countryId, specialtyId, categoryId, levelId, status, q, needsCandidates, newApplicants, outstanding, attention, forwarded, activeCases, hired, page]);
   useEffect(() => { void load(); }, [load]);
   useEffect(() => { getRecruitmentJobFilters().then(setFilters).catch(() => setFilters(null)); }, []);
   useEffect(() => setText(q), [q]);
 
   const open = (jobId: string) => navigate(`/recruitment/jobs/${jobId}`);
-  const hasFilters = !!(facilityId || countryId || specialtyId || status || q || needsCandidates || newApplicants || outstanding);
+  const hasFilters = !!(facilityId || countryId || specialtyId || categoryId || levelId || status || q || needsCandidates || newApplicants || outstanding || attention || forwarded || activeCases || hired);
+  const reset = () => { setText(""); navigate("/recruitment?view=jobs"); };
+  // Active-filter chips: what is applied right now, each removable
+  const chips: Array<{ key: string; label: string; clear: Record<string, string> }> = [
+    ...(q ? [{ key: "q", label: `${tr("Search")}: ${q}`, clear: { jq: "" } }] : []),
+    ...(facilityId ? [{ key: "h", label: (filters?.hospitals ?? []).find((h) => h.id === facilityId)?.name ?? tr("Hospital"), clear: { jhospital: "" } }] : []),
+    ...(countryId ? [{ key: "c", label: nameOf((filters?.countries ?? []).find((c) => c.id === countryId)) || tr("Country"), clear: { jcountry: "" } }] : []),
+    ...(categoryId ? [{ key: "cat", label: nameOf((filters?.categories ?? []).find((c) => c.id === categoryId)) || tr("Category"), clear: { jcategory: "", jlevel: "" } }] : []),
+    ...(levelId ? [{ key: "lvl", label: nameOf((filters?.categories ?? []).flatMap((c) => c.ranks).find((r) => r.id === levelId)) || tr("Level"), clear: { jlevel: "" } }] : []),
+    ...(specialtyId ? [{ key: "s", label: nameOf((filters?.specialties ?? []).find((s) => s.id === specialtyId)) || tr("Specialty"), clear: { jspecialty: "" } }] : []),
+    ...(status ? [{ key: "st", label: statusLabel(status, "job"), clear: { jstatus: "" } }] : []),
+    ...(needsCandidates ? [{ key: "n", label: tr("Needs candidates"), clear: { jneeds: "" } }] : []),
+    ...(newApplicants ? [{ key: "na", label: tr("New applicants"), clear: { jnew: "" } }] : []),
+    ...(outstanding ? [{ key: "o", label: tr("Outstanding requests"), clear: { jreq: "" } }] : []),
+    ...(attention ? [{ key: "a", label: tr("Jobs needing attention"), clear: { jattn: "" } }] : []),
+    ...(forwarded ? [{ key: "f", label: tr("Forwarded candidates"), clear: { jfwd: "" } }] : []),
+    ...(activeCases ? [{ key: "ac", label: tr("Active cases"), clear: { jactive: "" } }] : []),
+    ...(hired ? [{ key: "hi", label: tr("Hires"), clear: { jhired: "" } }] : []),
+  ];
+  const on = (v: unknown) => (v ? " jcFilterOn" : "");
   const ov = data?.overview;
 
   const stat = (label: string, value: number | undefined, onClick?: () => void, active?: boolean) => (
-    <button type="button" className={`rjStat ${active ? "rjStatOn" : ""}`} onClick={onClick} disabled={!onClick} aria-pressed={onClick ? !!active : undefined}>
+    <button type="button" className={`rjStat ${active ? "rjStatOn" : ""}`} onClick={onClick} disabled={!onClick} aria-pressed={onClick ? !!active : undefined} title={tr("Show the matching jobs below")}>
       <span className="rjStatNum">{value ?? "–"}</span>
       <span className="rjStatLabel">{label}</span>
     </button>
@@ -85,6 +120,16 @@ export function RecruitmentJobsView() {
         <div className="appsCell">
           <span className="uiCellPrimary">{j.title}</span>
           <span className="uiCellSecondary"><bdi>{j.ref}</bdi> · {nameOf(j.specialty)}</span>
+        </div>
+      ),
+    },
+    {
+      key: "classification",
+      header: tr("Category / level"),
+      render: (j) => (
+        <div className="appsCell">
+          <span className="uiCellPrimary">{nameOf(j.category) || <span className="uiMuted">{tr("Not set")}</span>}</span>
+          <span className="uiCellSecondary">{nameOf(j.level) || tr("Level not set")}</span>
         </div>
       ),
     },
@@ -132,58 +177,74 @@ export function RecruitmentJobsView() {
   return (
     <>
       <div className="rjStats" role="group" aria-label={tr("Recruitment overview")}>
-        {stat(tr("Published jobs"), ov?.publishedJobs, () => setParam({ jstatus: status === "PUBLISHED" ? "" : "PUBLISHED" }), status === "PUBLISHED")}
-        {stat(tr("Jobs requesting more candidates"), ov?.jobsRequestingCandidates, () => setParam({ jreq: outstanding ? "" : "1" }), outstanding)}
-        {stat(tr("Applications awaiting review"), ov?.applicationsAwaitingReview, () => setParam({ jnew: newApplicants ? "" : "1" }), newApplicants)}
-        {stat(tr("Jobs needing attention"), ov?.jobsNeedingAttention)}
-        {stat(tr("Forwarded candidates"), ov?.forwardedCandidates)}
-        {stat(tr("Active cases"), ov?.activeCases)}
-        {stat(tr("Hires"), ov?.hires)}
+        {stat(tr("Published jobs"), ov?.publishedJobs, () => tile("jstatus", status === "PUBLISHED"), status === "PUBLISHED")}
+        {stat(tr("Jobs requesting more candidates"), ov?.jobsRequestingCandidates, () => tile("jreq", outstanding), outstanding)}
+        {stat(tr("Applications awaiting review"), ov?.applicationsAwaitingReview, () => tile("jnew", newApplicants), newApplicants)}
+        {stat(tr("Jobs needing attention"), ov?.jobsNeedingAttention, () => tile("jattn", attention), attention)}
+        {stat(tr("Forwarded candidates"), ov?.forwardedCandidates, () => tile("jfwd", forwarded), forwarded)}
+        {stat(tr("Active cases"), ov?.activeCases, () => tile("jactive", activeCases), activeCases)}
+        {stat(tr("Hires"), ov?.hires, () => tile("jhired", hired), hired)}
       </div>
 
       <HospitalRequests requests={data?.requests ?? null} onOpen={open} />
 
-      <Card title={tr("Available jobs")} subtitle={tr("Jobs that need attention come first.")}>
+      <Card title={tr("Available jobs")} subtitle={data ? tr("{n} jobs. Jobs that need attention come first.", { n: data.meta.total }) : tr("Jobs that need attention come first.")}>
         <form className="rwFilters" role="search" onSubmit={(e) => { e.preventDefault(); setParam({ jq: text.trim() }); }}>
           <input
             type="search"
-            className="appsSearchInput jcSearch"
+            className={`appsSearchInput jcSearch${on(q)}`}
             placeholder={tr("Search job, reference or hospital")}
             aria-label={tr("Search jobs")}
             value={text}
             onChange={(e) => setText(e.target.value)}
             onBlur={() => text.trim() !== q && setParam({ jq: text.trim() })}
           />
-          <select className="jcFilter" aria-label={tr("Hospital")} value={facilityId} onChange={(e) => setParam({ jhospital: e.target.value })}>
+          <select className={`jcFilter${on(facilityId)}`} aria-label={tr("Hospital")} value={facilityId} onChange={(e) => setParam({ jhospital: e.target.value })}>
             <option value="">{tr("All hospitals")}</option>
             {(filters?.hospitals ?? []).map((h) => <option key={h.id} value={h.id}>{h.name}</option>)}
           </select>
-          <select className="jcFilter" aria-label={tr("Country")} value={countryId} onChange={(e) => setParam({ jcountry: e.target.value })}>
+          <select className={`jcFilter${on(countryId)}`} aria-label={tr("Country")} value={countryId} onChange={(e) => setParam({ jcountry: e.target.value })}>
             <option value="">{tr("All countries")}</option>
             {(filters?.countries ?? []).map((c) => <option key={c.id} value={c.id}>{nameOf(c)}</option>)}
           </select>
-          <select className="jcFilter" aria-label={tr("Specialty")} value={specialtyId} onChange={(e) => setParam({ jspecialty: e.target.value })}>
+          <select className={`jcFilter${on(categoryId)}`} aria-label={tr("Category")} value={categoryId} onChange={(e) => setParam({ jcategory: e.target.value, jlevel: "" })}>
+            <option value="">{tr("All categories")}</option>
+            {(filters?.categories ?? []).map((c) => <option key={c.id} value={c.id}>{nameOf(c)}</option>)}
+          </select>
+          <select className={`jcFilter${on(levelId)}`} aria-label={tr("Level")} value={levelId} onChange={(e) => setParam({ jlevel: e.target.value })} disabled={!categoryId}>
+            <option value="">{categoryId ? tr("All levels") : tr("Choose a category first")}</option>
+            {((filters?.categories ?? []).find((c) => c.id === categoryId)?.ranks ?? []).map((r) => <option key={r.id} value={r.id}>{nameOf(r)}</option>)}
+          </select>
+          <select className={`jcFilter${on(specialtyId)}`} aria-label={tr("Specialty")} value={specialtyId} onChange={(e) => setParam({ jspecialty: e.target.value })}>
             <option value="">{tr("All specialties")}</option>
             {(filters?.specialties ?? []).map((s) => <option key={s.id} value={s.id}>{nameOf(s)}</option>)}
           </select>
-          <select className="jcFilter" aria-label={tr("Job status")} value={status} onChange={(e) => setParam({ jstatus: e.target.value })}>
+          <select className={`jcFilter${on(status)}`} aria-label={tr("Job status")} value={status} onChange={(e) => setParam({ jstatus: e.target.value })}>
             <option value="">{tr("All statuses")}</option>
             {JOB_STATUSES.map((s) => <option key={s} value={s}>{statusLabel(s, "job")}</option>)}
           </select>
-          <label className="rwToggle">
+          <label className={`rwToggle${on(needsCandidates)}`}>
             <input type="checkbox" checked={needsCandidates} onChange={(e) => setParam({ jneeds: e.target.checked ? "1" : "" })} />
             <span>{tr("Needs candidates")}</span>
           </label>
-          <label className="rwToggle">
+          <label className={`rwToggle${on(newApplicants)}`}>
             <input type="checkbox" checked={newApplicants} onChange={(e) => setParam({ jnew: e.target.checked ? "1" : "" })} />
             <span>{tr("New applicants")}</span>
           </label>
-          <label className="rwToggle">
+          <label className={`rwToggle${on(outstanding)}`}>
             <input type="checkbox" checked={outstanding} onChange={(e) => setParam({ jreq: e.target.checked ? "1" : "" })} />
             <span>{tr("Outstanding requests")}</span>
           </label>
-          {hasFilters && <button type="button" className="appsLinkButton" onClick={() => navigate("/recruitment?view=jobs")}>{tr("Clear filters")}</button>}
+          <button type="button" className="rjReset" onClick={reset} disabled={!hasFilters}>{tr("Reset filters")}</button>
         </form>
+        {chips.length > 0 && (
+          <div className="rjChips" role="group" aria-label={tr("Active filters")}>
+            <span className="rjChipsLabel">{tr("Active filters")}:</span>
+            {chips.map((c) => (
+              <button key={c.key} type="button" className="rjChip" onClick={() => { if ("jq" in c.clear) setText(""); setParam(c.clear); }} aria-label={`${tr("Remove filter")}: ${c.label}`}>{c.label} <span aria-hidden="true">×</span></button>
+            ))}
+          </div>
+        )}
 
         {error ? (
           <ErrorState message={error} onRetry={load} />

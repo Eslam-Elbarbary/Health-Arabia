@@ -515,6 +515,8 @@ model DoctorProfile {
   cvId               String?        @db.Uuid
   // Healthcare Type (Doctors, Nurses, ...) is separate from the medical specialty above.
   healthcareTypeId   String?        @db.Uuid
+  // Professional level/rank inside the Healthcare Type. Null for legacy profiles until the professional (or an admin-approved change) sets it; never guessed.
+  rankId             String?        @db.Uuid
   dataflowStatus     DataflowStatus @default(NOT_STARTED)
   // Complete nationality / country-of-residence choices (WorldCountry). Separate from the job-destination Country list;
   // nationalityId / residenceCountryId above are kept in sync only when the choice is also a destination country.
@@ -525,6 +527,7 @@ model DoctorProfile {
 
   user                  User                         @relation(fields: [userId], references: [id], onDelete: Cascade)
   healthcareType        HealthcareType?              @relation(fields: [healthcareTypeId], references: [id], onDelete: Restrict)
+  rank                  ProfessionalRank?            @relation(fields: [rankId], references: [id], onDelete: Restrict)
   documents             DoctorDocument[]
   nationalityCountry    WorldCountry?                @relation("ProfileNationalityIso", fields: [nationalityIso], references: [isoCode], onDelete: Restrict)
   residenceWorldCountry WorldCountry?                @relation("ProfileResidenceIso", fields: [residenceIso], references: [isoCode], onDelete: Restrict)
@@ -561,6 +564,34 @@ model HealthcareType {
   profiles    DoctorProfile[]
   // Specialties offered to this Healthcare Type in registration and profile forms (many-to-many: one specialty can serve several types)
   specialties Specialty[]
+  // Professional levels/ranks that belong to this category (admin managed)
+  ranks       ProfessionalRank[]
+  jobs        Job[]
+}
+
+// Professional level / rank inside one Healthcare Type (category): Doctor -> Consultant, Nurse -> Nurse Specialist, ...
+// Managed reference data: edited or deactivated, never deleted (jobs and profiles refer to it).
+model ProfessionalRank {
+  id               String   @id @default(uuid(7)) @db.Uuid
+  healthcareTypeId String   @db.Uuid
+  slug             String
+  nameEn           String
+  nameAr           String
+  // Qualification description shown to hospitals and professionals choosing this level
+  descriptionEn    String?
+  descriptionAr    String?
+  isActive         Boolean  @default(true)
+  sortOrder        Int      @default(0)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  healthcareType HealthcareType @relation(fields: [healthcareTypeId], references: [id], onDelete: Restrict)
+  jobs           Job[]
+  profiles       DoctorProfile[]
+  submissions    ApplicationSubmission[]
+
+  @@unique([healthcareTypeId, slug])
+  @@index([healthcareTypeId, isActive, sortOrder])
 }
 
 // A private certificate or DataFlow document. Each file is linked once (fileId is unique).
@@ -698,6 +729,9 @@ model Job {
   title                     String
   aboutHospital             String?
   specialtyId               String    @db.Uuid
+  // Category (Healthcare Type) and required level/rank. Null on jobs created before classification existed.
+  healthcareTypeId          String?   @db.Uuid
+  rankId                    String?   @db.Uuid
   countryId                 String    @db.Uuid
   cityId                    String    @db.Uuid
   employmentTypeId          String    @db.Uuid
@@ -730,6 +764,8 @@ model Job {
 
   facility       Facility             @relation(fields: [facilityId], references: [id], onDelete: Restrict)
   specialty      Specialty            @relation(fields: [specialtyId], references: [id], onDelete: Restrict)
+  healthcareType HealthcareType?      @relation(fields: [healthcareTypeId], references: [id], onDelete: Restrict)
+  rank           ProfessionalRank?    @relation(fields: [rankId], references: [id], onDelete: Restrict)
   country        Country              @relation(fields: [countryId], references: [id], onDelete: Restrict)
   city           City                 @relation(fields: [cityId, countryId], references: [id, countryId], onDelete: Restrict)
   employmentType EmploymentTypeOption @relation(fields: [employmentTypeId], references: [id], onDelete: Restrict)
@@ -746,6 +782,7 @@ model Job {
   @@index([status, publishedAt])
   @@index([facilityId, status])
   @@index([specialtyId])
+  @@index([healthcareTypeId, rankId])
   @@index([countryId])
   @@index([cityId])
 }
@@ -871,8 +908,12 @@ model ApplicationSubmission {
   additionalNotes            String?
   cvId                       String?   @db.Uuid
   termsAcceptedAt            DateTime?
+  // Professional level chosen on the application form (prefilled from the approved profile). A level that differs from
+  // the profile is only a claim until the profile change request for it is approved.
+  rankId                     String?   @db.Uuid
   createdAt                  DateTime  @default(now())
 
+  rank                    ProfessionalRank?     @relation(fields: [rankId], references: [id], onDelete: Restrict)
   application             Application           @relation(fields: [applicationId], references: [id], onDelete: Cascade)
   nationality             Country?              @relation(fields: [nationalityId], references: [id], onDelete: Restrict)
   specialty               Specialty?            @relation(fields: [specialtyId], references: [id], onDelete: Restrict)

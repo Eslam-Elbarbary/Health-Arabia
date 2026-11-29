@@ -1,4 +1,5 @@
 import { Router, type Request, type Response } from "express";
+import { candidateRankView, rankMatch } from "../lib/classification";
 import type { CandidateStatus, Prisma } from "../generated/prisma/client";
 import { prisma } from "../lib/prisma";
 import { requirePlatformAdmin } from "./admin-accounts";
@@ -189,13 +190,15 @@ adminApplicationsRouter.get("/:id", async (req: Request, res: Response) => {
       where: { id: String(req.params.id) },
       include: {
         anonymousSpecialty: { select: { nameEn: true } },
-        doctor: { select: { id: true, fullName: true, user: { select: { id: true, email: true, mobileE164: true, status: true } } } },
+        doctor: { select: { id: true, fullName: true, rankId: true, rank: { select: { id: true, nameEn: true } }, healthcareType: { select: { nameEn: true } }, user: { select: { id: true, email: true, mobileE164: true, status: true } } } },
         job: {
           select: {
             id: true,
             referenceNumber: true,
             title: true,
             status: true,
+            healthcareType: { select: { nameEn: true } },
+            rank: { select: { id: true, nameEn: true } },
             facility: {
               select: {
                 id: true,
@@ -219,6 +222,7 @@ adminApplicationsRouter.get("/:id", async (req: Request, res: Response) => {
             noticePeriod: { select: { nameEn: true } },
             referralSource: { select: { nameEn: true } },
             cv: { select: { id: true, originalName: true, mimeType: true, sizeBytes: true } },
+            rank: { select: { id: true, nameEn: true } },
           },
         },
         documents: { include: { file: { select: { id: true, originalName: true, mimeType: true, sizeBytes: true } } } },
@@ -401,6 +405,13 @@ adminApplicationsRouter.get("/:id", async (req: Request, res: Response) => {
         forwardedAt: candidate?.forwardedAt ?? null,
         decidedAt: candidate?.decidedAt ?? null,
         withdrawnAt: application.withdrawnAt,
+        // Category, the level the job asks for, and the level the professional chose on the form (pending = not yet approved on the profile)
+        classification: {
+          category: application.job.healthcareType?.nameEn ?? application.doctor.healthcareType?.nameEn ?? null,
+          jobLevel: application.job.rank?.nameEn ?? null,
+          ...(() => { const v = candidateRankView(application.doctor, sub); return { professionalLevel: v.selected?.name ?? null, approvedLevel: v.approved?.name ?? null, levelPending: v.pending }; })(),
+          levelMatch: rankMatch({ healthcareTypeId: null, rankId: application.job.rank?.id ?? null, rank: application.job.rank }, { healthcareTypeId: null, rankId: sub?.rankId ?? application.doctor.rankId, rank: sub?.rank ?? application.doctor.rank }),
+        },
         submission: sub
           ? {
               firstName: sub.firstName,

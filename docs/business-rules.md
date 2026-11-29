@@ -18,6 +18,17 @@ Code is the final source when in doubt; key files are named per module. Pending 
 - Nationality/residence use `WorldCountry` (249 ISO countries); job destinations use `Country` (6 GCC). Unknown countries are rejected.
 - **PENDING**: per-type required fields, DataFlow status values (now Not started / In progress / Completed), Arabic names, client review of specialty wording.
 
+## 2b. Professional classification: category → level → specialty
+- Category = Healthcare Type. Levels (ranks) are admin-managed per category (`ProfessionalRank`: EN/AR name, qualification description, order, active). Never deleted, only edited or deactivated; the category of a level never changes; every change audited (`RANK_CREATED/UPDATED`). Initial data: Doctors (GP, Medical Resident, Registrar/Specialist, Senior Registrar, Fellow, Consultant) and Nurses (Nurse Technician, Nurse Specialist); other categories have no levels yet.
+- A level is required wherever the category has active levels; a category without levels takes none. All dropdowns are API-driven (`/facility/jobs/meta`, `/public/healthcare/options`, `/doctor/profile`).
+- Hospital job (create and resubmit): category → level → specialty, validated together (`lib/classification.ts`): level must belong to the category, specialty must be offered to the category. Changing the category without a valid level/specialty is rejected (the form clears them). Saved inactive values may be kept on edit.
+- Professional: level chosen at registration (`rank`), changed only through a profile change request (admin approval, re-checked at approval). Legacy profiles keep `rankId = null`: **levels are never guessed**; the next profile edit and any application require choosing one.
+- Legacy professionals are guided, not blocked silently: the dashboard shows a banner and the application form shows a gate ("Add my level" → /profile/doctor?complete=rank opens the profile form on the Professional step); once a level change is pending both say "waiting for approval".
+- Application form (Clinical & Professional Credentials): shows the professional's category (read-only), the rank the job requires and a Professional Rank dropdown (the professional's own category levels, API-driven) prefilled from the approved profile. Required when the category has levels (400 `RANK_REQUIRED` / `RANK_CATEGORY_MISMATCH`, field `rankId`). The chosen rank is stored on the application (`ApplicationSubmission.rankId`). A rank different from the approved one never changes the profile: it opens (or joins) a rank-only profile change request for the existing admin approval and stays a pending claim (flagged "pending approval" in admin application, candidate and tracking views, and used for the match wording) until approved. Hospitals only ever see the verified profile rank. Category must match the job (409 `CATEGORY_MISMATCH`).
+- Matching (suggestions, saved lists, talent pool, recommend): **category is a hard rule** (professional of another category is never suggested and recommend returns NOT_ELIGIBLE / `CATEGORY_MISMATCH`; legacy records without a category are not excluded). **Level is explained, not enforced**: MATCH (ranked first), DIFFERENT (text names both levels), CANDIDATE_RANK_MISSING, JOB_RANK_NOT_SET. Hospitals see only the candidate's level name and whether it matches their job (no identity).
+- Legacy jobs: category back-filled by migration only where the job's specialty belongs to exactly one category; level stays null ("Not set"); a resubmission requires both.
+- Filters: category/level on Jobs & Matching, Recruitment tracking, admin Jobs, Healthcare Database/Talent pool (level incl. "not set"), public jobs.
+
 ## 3. Private documents
 - CV, photo, certificates, DataFlow documents are private. Owner can open own; other professionals 403; signed-out 401.
 - Every admin read of someone else's private document writes `ADMIN_VIEWED_PRIVATE_DOCUMENT` to the audit log.
@@ -57,6 +68,11 @@ Code is the final source when in doubt; key files are named per module. Pending 
 - Old consent routes return 410.
 - Quantity-based "more candidates" requests (1–50 + note, one outstanding request per job, 24 h cooldown): table `CandidateRequest` (migration `20261128100000`, applied 2026-11-28). Progress = candidates forwarded after the request (`forwardedAt`), capped at the quantity; every forwarding source (applicant forward, direct recommend, Saved List, recommend-to-job) counts once per candidate. Old date-only requests stay without a quantity. If the table is missing, quantity/note requests are refused (503), never dropped.
 - Hospital Completed archive: forwarded cases closed without hire show one neutral status (`CLOSED`), never who closed or why; candidates closed before forwarding never appear.
+
+### Job Request Changes → resubmission (root causes fixed 2026-11-29)
+- The admin dialog could not record the identity review the API requires, so a flagged job could never be approved from the UI. It now shows the matched fields (field + reason, never the text) and requires a review note.
+- Resubmission re-validates the whole saved job (same required rules as creation), rejects invalid category/level/specialty, re-checks the latest text for identifying content, clears the old identity review (a stale "reviewed" mark never carries over), and writes `identityHits` + the previous review into the `JOB_RESUBMITTED` audit entry. The hospital response lists only the affected fields.
+- Text lists: only a real list marker is stripped ("- ", "• ", "1. "); lines like "5 years experience" are no longer corrupted on every resubmit (that also made unchanged resubmits look like edits).
 
 ## 7. Hospital plans
 - Starter / Professional / Enterprise with job limit enforced; admin activates/declines/cancels plan requests.

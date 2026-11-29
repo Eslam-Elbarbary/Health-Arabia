@@ -211,6 +211,13 @@ adminDoctorChangesRouter.get("/:id", async (req: Request, res: Response) => {
         curDisplay: cur.primarySpecialtyName,
         propDisplay: prop.primarySpecialtyName,
       },
+      {
+        key: "rankId",
+        label: "Professional Level / Rank",
+        type: "ref",
+        curDisplay: cur.rankName,
+        propDisplay: prop.rankName,
+      },
       { key: "about", label: "Professional Summary / Bio", type: "textarea" },
       { key: "yearsOfExperience", label: "Years of Experience", type: "number" },
       { key: "currentPosition", label: "Current Position / Clinical Role", type: "text" },
@@ -361,6 +368,15 @@ adminDoctorChangesRouter.post("/:id/approve", async (req: Request, res: Response
     const proposed = (changeRequest.proposedValues as Record<string, any>) || {};
     const optionalText = (value: unknown) => (value === null || value === undefined ? null : String(value).trim());
 
+    // A proposed level must still belong to this professional's category and be offered (it may have been deactivated since the request)
+    if (proposed.rankId) {
+      const rank = await prisma.professionalRank.findUnique({ where: { id: String(proposed.rankId) }, select: { healthcareTypeId: true, isActive: true } });
+      if (!rank || rank.healthcareTypeId !== changeRequest.doctor.healthcareTypeId || (!rank.isActive && proposed.rankId !== changeRequest.doctor.rankId)) {
+        res.status(409).json({ status: "error", code: "INVALID_RANK", message: "The level in this request is no longer available for the professional's category. Ask them to submit the change again." });
+        return;
+      }
+    }
+
     // Execute atomic update in a transaction
     await prisma.$transaction(async (tx) => {
       // 1. Claim the request: only one reviewer can move it out of PENDING
@@ -412,6 +428,8 @@ adminDoctorChangesRouter.post("/:id/approve", async (req: Request, res: Response
           ...(proposed.primarySpecialtyId !== undefined
             ? { primarySpecialtyId: proposed.primarySpecialtyId || null }
             : {}),
+          // The level must still belong to this professional's category (an admin may have changed the data meanwhile)
+          ...(proposed.rankId !== undefined ? { rankId: proposed.rankId || null } : {}),
           ...(proposed.about !== undefined ? { about: optionalText(proposed.about) } : {}),
           ...(proposed.yearsOfExperience !== undefined
             ? { yearsOfExperience: Number(proposed.yearsOfExperience) || 0 }

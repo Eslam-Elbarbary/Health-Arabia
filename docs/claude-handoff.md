@@ -22,6 +22,16 @@ Rules: `docs/business-rules.md` · Tasks: `docs/tasks.md` · History: `docs/clie
 - Hospital + officer emails must differ (API + form + profile change).
 - Hospital account: login = hospital email (`User.email`), `Facility.officerEmail` = contact only (migration `20261129200000`, applied to main 2026-11-28 after backup `D:eslambackupsbackup-20261128T164145Z`). Demo hospitals now sign in with `info@…`, `contact@…`, `hello@…` (password unchanged).
 
+- UAT defects (2026-11-29): Jobs & Matching tiles/filters/chips/reset, chat sender+role labels, real unread counters (web hospital/doctor + admin), fixed QeemaTech footer credit. Typecheck clean; browser checks listed in `docs/qa-checklist.md` §6b.
+
+- UAT round 2: exclusive overview tiles, admin Messages page (/messages), copyright holder control removed (fixed QEEMATECH), browser 21/21 (`docs/qa-checklist.md` §6c).
+
+- Classification (2026-11-29): `ProfessionalRank` per category (admin page /professional-levels, API `/admin/ranks`), Job.healthcareTypeId/rankId, DoctorProfile.rankId; rules in `docs/business-rules.md` §2b; helpers `lib/classification.ts`, `lib/job-content.ts`; web `components/facility/ClassificationFields.tsx`. Migration `20261201100000_professional_ranks` applied to main (user approved, backup `healtharabia-pre-classification-2026-11-29.dump`). Resubmission fixes: see business-rules. Tests: `scripts/e2e/classification-api.ts` (71) + `classification-ui.cjs` (58) on isolated stack. Legacy professionals have no level until they set one (apply needs it).
+
+- Gaps round (2026-11-29): legacy guidance added (`applicationGate`/`hasPendingRankRequest` in `lib/classification.ts`, `eligibility` on application-form, `profileNeedsRank` on dashboard, `?complete=rank`). Registration, RTL, contact-details resubmission, filters/matching verified (`scripts/e2e/classification-gaps.cjs` 72/72). No migration.
+
+- Application rank (2026-11-29): `ApplicationSubmission.rankId` (migration `20261201200000`, applied to main), form dropdown, rank-only change request on change, admin views show pending. Rules in business-rules §2b.
+
 ## Open
 - Phase 09 finalized: main DB backed up (`D:eslambackupsbackup-20261128T144001Z`, restore verified), migrations `20261108090000` + `20261129100000` applied to main, Prisma regenerated, API restarted. Reset UI browser-tested (web + admin) with isolated SMTP, 15/15. Main services healthy; recruitment V2 65/65 on clone. Details: `docs/deployment.md`.
 - Pending at deployment: real SMTP (+TLS test), backup scheduling + off-host copies, log shipping, PUBLIC_SITE_URL/PUBLIC_DASHBOARD_URL.

@@ -118,6 +118,12 @@ export function CandidateWorkspace({
                       <div className={s.cellSub}>
                         {c.candidateCode} · {c.specialty}
                       </div>
+                      {c.level && (
+                        <div className={s.cellSub}>
+                          Level: {c.level}
+                          {c.levelMatchesJob === true ? " · matches the job's level" : c.levelMatchesJob === false ? " · different from the job's level" : ""}
+                        </div>
+                      )}
                     </td>
                     {showJob && (
                       <td>

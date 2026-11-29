@@ -4,6 +4,14 @@ Status: DONE (uncommitted unless noted) · CURRENT · PENDING. Details/evidence 
 
 ## Current
 
+### T-13 Professional classification + job resubmission (DONE 2026-11-29, uncommitted)
+- [x] Admin-managed levels per category (EN/AR, qualification text, order, active); initial Doctors/Nurses data via migration + create-only seed.
+- [x] Hospital job create/edit: category → level → specialty, API-driven, invalid selections cleared/rejected.
+- [x] Professional registration/profile/application: level required, verified-profile only, changes via admin approval.
+- [x] Category/level in jobs, admin tables, Healthcare Database/Talent pool/Saved lists, suggestions, matching, tracking, both portals, public jobs; filters; category hard rule, level explained.
+- [x] Job resubmission after Request Changes: root causes fixed; repeated cycles verified (API 71/71, browser 58/58).
+- [ ] Open: set levels for legacy professionals (they choose on next profile edit); Arabic wording of new strings reviewed by client.
+
 ### T-05 Hospital Recruitment Dashboard & Candidate Request Improvements (DONE 2026-11-28, uncommitted)
 Scope: `apps/web` hospital dashboard (`/dashboard/facility`) on the Recruitment V2 API; candidate request improvements.
 Acceptance criteria:
