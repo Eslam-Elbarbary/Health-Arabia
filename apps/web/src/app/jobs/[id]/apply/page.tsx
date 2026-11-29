@@ -1,5 +1,6 @@
 "use client";
 
+import { fetchSessionResponse } from "@/lib/session-client";
 import React, { useEffect, useState, use } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -136,7 +137,7 @@ export default function ApplyJobPage({
         setAccessIssue(null);
 
         // Verify session
-        const authRes = await fetch("/api/auth/me", { credentials: "include" });
+        const authRes = await fetchSessionResponse();
 
         if (authRes.status === 401) {
           // 1. Signed-out visitor: send to /login/doctor preserving returnTo
@@ -512,8 +513,9 @@ export default function ApplyJobPage({
                   </div>
 
                   <p style={{ fontSize: "15px", color: "#5b6e84", maxWidth: "560px", margin: "0 auto 28px", lineHeight: 1.6 }}>
-                    Your clinical application has been sent anonymously to the healthcare facility under your unique candidate ID.
-                    Your personal identity, contact details, and CV remain confidential until you explicitly grant consent.
+                    Your application was sent to the Health Arabia team for review under your candidate ID. Hospitals only see
+                    anonymous profiles that our team recommends. Health Arabia decides when your identity, contact details and CV
+                    are shared with a hospital, and any employment offer is yours alone to accept or decline.
                   </p>
 
                   <div style={{ display: "flex", gap: "16px", justifyContent: "center", flexWrap: "wrap" }}>
@@ -547,8 +549,8 @@ export default function ApplyJobPage({
                     Job Application Form
                   </h2>
                   <p className={styles.applyIntro}>
-                    Please review your prefilled credentials and specify your position preferences. Your identity will remain
-                    strictly anonymous to the healthcare facility until you grant consent.
+                    Please review your prefilled credentials and specify your position preferences. Your application goes to the
+                    Health Arabia team first; hospitals see an anonymous profile until our team shares your details.
                   </p>
 
                   {submitError && (
@@ -955,8 +957,8 @@ export default function ApplyJobPage({
                       />
                       <span>
                         I confirm that all medical qualifications, registration numbers, and clinical details provided are true and accurate.
-                        I understand that my candidate details will be shared anonymously with the healthcare facility, and my personal identity
-                        will only be revealed upon my explicit consent and platform approval.
+                        I understand that Health Arabia reviews my application first, may share my anonymous profile with the hospital, and
+                        decides when my personal identity is shared with it. I answer any employment offer myself.
                       </span>
                     </label>
                   </div>

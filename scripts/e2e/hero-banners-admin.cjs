@@ -11,8 +11,8 @@ const { spawnSync } = require("child_process");
 const { chromium } = require("playwright");
 
 const ROOT = path.resolve(__dirname, "../..");
-const DASH = "http://localhost:5173";
-const API = "http://localhost:4000/api";
+const DASH = process.env.DASH || "http://localhost:5173";
+const API = process.env.API || "http://localhost:4000/api";
 const PHOTO = path.join(ROOT, "apps/web/public/images/home/healthcare-team-desktop.png");
 const DRAFT_ID = "01a1ac35-d926-76fe-ac1d-c05a7a61d254";
 

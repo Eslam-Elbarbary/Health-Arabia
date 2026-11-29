@@ -160,6 +160,14 @@ export function MotionLayer() {
         }
         const text = (el.textContent ?? "").trim();
         if (!text) return;
+        // A headline already on screen (page titles, hero headings) is left as it is, so it is readable at once;
+        // only headlines further down the page get the word-by-word reveal.
+        const rect = el.getBoundingClientRect();
+        if (rect.top < window.innerHeight && rect.bottom > 0) {
+          el.setAttribute("data-split-ready", "");
+          el.classList.add("is-split-in");
+          return;
+        }
         el.setAttribute("data-split-ready", "");
         el.setAttribute("aria-label", text);
         el.textContent = "";

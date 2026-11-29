@@ -5,9 +5,10 @@ import { loginAdmin } from "../api";
 
 interface AdminLoginFormProps {
   onLoginSuccess: (user: AdminUser) => void;
+  onForgotPassword?: () => void;
 }
 
-export function AdminLoginForm({ onLoginSuccess }: AdminLoginFormProps) {
+export function AdminLoginForm({ onLoginSuccess, onForgotPassword }: AdminLoginFormProps) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -111,7 +112,8 @@ export function AdminLoginForm({ onLoginSuccess }: AdminLoginFormProps) {
           )}
 
           {/* Form */}
-          <form onSubmit={handleSubmit} className="loginForm" noValidate>
+          {/* name + autocomplete let the browser offer to save the login and fill it next time */}
+          <form onSubmit={handleSubmit} className="loginForm" method="post" action="/login" noValidate>
             <div className="loginField">
               <label htmlFor="login-email" className="loginLabel">
                 {tr("Administrator Email")}
@@ -133,9 +135,10 @@ export function AdminLoginForm({ onLoginSuccess }: AdminLoginFormProps) {
                 </svg>
                 <input
                   id="login-email"
+                  name="email"
                   type="email"
                   className="loginInput"
-                  placeholder={tr("admin@healtharabia.local")}
+                  placeholder="admin@healtharabia.com"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   disabled={loading}
@@ -166,6 +169,7 @@ export function AdminLoginForm({ onLoginSuccess }: AdminLoginFormProps) {
                 </svg>
                 <input
                   id="login-password"
+                  name="password"
                   type={showPassword ? "text" : "password"}
                   className="loginInput"
                   placeholder="••••••••••••"
@@ -214,6 +218,12 @@ export function AdminLoginForm({ onLoginSuccess }: AdminLoginFormProps) {
                 </button>
               </div>
             </div>
+
+            {onForgotPassword && (
+              <p className="loginSubtitle" style={{ margin: "0 0 12px" }}>
+                <a href="/forgot-password" onClick={(e) => { e.preventDefault(); onForgotPassword(); }}>{tr("Forgot password?")}</a>
+              </p>
+            )}
 
             <button type="submit" className="loginSubmitBtn" disabled={loading}>
               {loading ? (

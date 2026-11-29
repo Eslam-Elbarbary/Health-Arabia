@@ -16,22 +16,25 @@ const STEPS = [
   { id: "review", label: tr("Platform review") },
   { id: "hospital", label: tr("With hospital") },
   { id: "selected", label: tr("Selected") },
-  { id: "consent", label: tr("Doctor consent") },
+  { id: "disclosed", label: tr("Identity disclosed") },
+  { id: "offer", label: tr("Offer") },
   { id: "hired", label: tr("Hired") },
 ];
 
 /** Which step the application is on (or stopped at, for Not selected / Withdrawn). */
 function stepOf(app: App, latest: Latest): string {
-  const consentGranted = latest?.identityRelease?.doctorConsentStatus === "GRANTED";
+  const disclosed = latest?.identityRelease?.status === "APPROVED";
+  const offered = !!latest?.offerStatus && latest.offerStatus !== "WITHDRAWN";
+  const inHire = disclosed ? (offered ? "offer" : "disclosed") : "selected";
   switch (app.status) {
     case "PLATFORM_REVIEW": return "review";
     case "FORWARDED": return "hospital";
-    case "SELECTED": return consentGranted ? "hired" : "consent";
+    case "SELECTED": return inHire;
     case "HIRED": return "hired";
     default:
       if (!app.forwardedAt) return "review";
       if (!latest) return "hospital";
-      return consentGranted ? "hired" : "consent";
+      return inHire;
   }
 }
 
@@ -48,6 +51,11 @@ const ACTION_LABEL: Record<string, { label: string; tone: StatusTone }> = {
   IDENTITY_RELEASE_APPROVED: { label: HISTORY_ACTION.IDENTITY_RELEASE_APPROVED, tone: "success" },
   IDENTITY_RELEASE_REJECTED: { label: HISTORY_ACTION.IDENTITY_RELEASE_REJECTED, tone: "danger" },
   IDENTITY_RELEASE_REVOKED: { label: HISTORY_ACTION.IDENTITY_RELEASE_REVOKED, tone: "danger" },
+  EMPLOYMENT_OFFER_MADE: { label: HISTORY_ACTION.EMPLOYMENT_OFFER_MADE, tone: "info" },
+  EMPLOYMENT_OFFER_WITHDRAWN: { label: HISTORY_ACTION.EMPLOYMENT_OFFER_WITHDRAWN, tone: "neutral" },
+  EMPLOYMENT_OFFER_ACCEPTED: { label: HISTORY_ACTION.EMPLOYMENT_OFFER_ACCEPTED, tone: "success" },
+  EMPLOYMENT_OFFER_DECLINED: { label: HISTORY_ACTION.EMPLOYMENT_OFFER_DECLINED, tone: "danger" },
+  HIRE_ITEM_CLOSED_WITHOUT_HIRE: { label: HISTORY_ACTION.HIRE_ITEM_CLOSED_WITHOUT_HIRE, tone: "neutral" },
   PLACEMENT_COMPLETED: { label: HISTORY_ACTION.PLACEMENT_COMPLETED, tone: "success" },
 };
 
@@ -113,10 +121,14 @@ function waitingText(app: App, latest: Latest): string {
   switch (app.status) {
     case "FORWARDED": return "The hospital is reviewing the anonymous profile. Nothing to do until they ask to hire this doctor.";
     case "SELECTED":
-      if (!release || release.doctorConsentStatus === "PENDING") return "The hospital wants to hire this doctor. Waiting for the doctor to agree to share their identity.";
-      if (release.doctorConsentStatus === "GRANTED" && release.status === "PENDING") return "The doctor agreed. Approve or decline the identity release on the hire request.";
-      if (release.status === "APPROVED") return "Identity released. The doctor and hospital are talking; complete the placement once they agree.";
-      return "The doctor declined to share their identity. No further action.";
+      if (!release || release.status === "PENDING") return "The hospital wants to hire this doctor. Decide on the hire request whether to disclose their identity.";
+      if (release.status === "APPROVED") {
+        if (latest?.offerStatus === "PENDING") return "The hospital made an offer. Waiting for the doctor to accept or decline it from their account.";
+        if (latest?.offerStatus === "ACCEPTED") return "The doctor accepted the offer. Record the hire on the hire request.";
+        if (latest?.offerStatus === "DECLINED") return "The doctor declined the offer. Record the outcome on the hire request.";
+        return "Identity disclosed. Waiting for the hospital to make an offer.";
+      }
+      return "Disclosure was declined or revoked. No further action.";
     case "HIRED": return "Placement completed. Nothing more to do.";
     case "NOT_SELECTED": return app.forwardedAt ? "The hospital did not select this doctor. No further action." : "The platform rejected this application. No further action.";
     case "WITHDRAWN": return "The doctor withdrew this application. No further action.";
@@ -341,8 +353,8 @@ export function ApplicationDetailPage({ applicationId, onActionComplete }: { app
                   [tr("Requested"), formatDateTime(h.requestedAt)],
                   [tr("Hire request"), <StatusPill value={h.requestStatus} kind="hireRequest" />],
                   [tr("This doctor"), <StatusPill value={h.itemStatus} kind="hireRequestItem" />],
-                  [tr("Doctor consent"), h.identityRelease ? <StatusPill value={h.identityRelease.doctorConsentStatus} kind="consent" /> : "Not asked yet"],
-                  [tr("Identity release"), h.identityRelease ? <StatusPill value={h.identityRelease.status} kind="identityRelease" /> : null],
+                  [tr("Identity disclosure"), h.identityRelease ? <StatusPill value={h.identityRelease.status} kind="identityRelease" /> : null],
+                  [tr("Offer (candidate's answer)"), <StatusPill value={h.offerStatus ?? "NONE"} kind="offer" />],
                   [tr("Decided by"), h.identityRelease?.decidedBy ? `${h.identityRelease.decidedBy}, ${formatDateTime(h.identityRelease.decidedAt)}` : null],
                   [tr("Group chat"), h.identityRelease?.conversation ? tr("{n} messages", { n: h.identityRelease.conversation.messageCount }) : null],
                   [tr("Hospital note"), h.facilityNote],

@@ -86,8 +86,9 @@ adminApplicationsRouter.get("/", async (req: Request, res: Response) => {
             select: {
               id: true,
               status: true,
+              offerStatus: true,
               hireRequest: { select: { id: true, status: true, submittedAt: true } },
-              identityRelease: { select: { id: true, status: true, doctorConsentStatus: true } },
+              identityRelease: { select: { id: true, status: true } },
             },
           },
         },
@@ -160,7 +161,7 @@ adminApplicationsRouter.get("/", async (req: Request, res: Response) => {
                 requestStatus: item.hireRequest.status,
                 requestedAt: item.hireRequest.submittedAt,
                 identityReleaseStatus: item.identityRelease?.status ?? null,
-                doctorConsentStatus: item.identityRelease?.doctorConsentStatus ?? null,
+                offerStatus: item.offerStatus ?? null,
               }
             : null,
         };
@@ -269,17 +270,23 @@ adminApplicationsRouter.get("/:id", async (req: Request, res: Response) => {
       !!latest &&
       latest.status === "AGREED" &&
       release?.status === "APPROVED" &&
-      release.doctorConsentStatus === "GRANTED" &&
-      !!release.conversation;
+      latest.offerStatus === "ACCEPTED" &&
+      !latest.closedAt;
     let nextAction = "No action available.";
-    if (canCompletePlacement) nextAction = "Confirm the doctor and facility have connected, then mark the placement completed.";
+    if (canCompletePlacement) nextAction = "The candidate accepted the hospital's offer. Record the hire.";
     else if (candidate?.status === "PLATFORM_REVIEW") nextAction = "Forward this applicant to the facility or reject it.";
     else if (candidate?.status === "FORWARDED") nextAction = "Waiting for the facility to request to hire this candidate.";
     else if (latest?.status === "HIRED") nextAction = "Placement completed.";
-    else if (release?.status === "PENDING" && release.doctorConsentStatus === "PENDING")
-      nextAction = "Waiting for the doctor to grant or decline consent.";
-    else if (release?.status === "PENDING" && release.doctorConsentStatus === "GRANTED")
-      nextAction = "Approve or reject the identity release in Hire Requests.";
+    else if (latest && !latest.closedAt && !release?.doctorIdentityVisible && !latest.offerStatus)
+      nextAction = "The hospital is interested in this candidate. Decide what to share with each side.";
+    else if (latest?.offerStatus === "PENDING" && !latest.closedAt)
+      nextAction = "Waiting for the candidate to accept or decline the hospital's offer.";
+    else if (latest?.offerStatus === "DECLINED" && !latest.closedAt)
+      nextAction = "The candidate declined the offer. Record the outcome.";
+    else if (latest && !latest.closedAt && release?.doctorIdentityVisible && !release?.hospitalIdentityVisible)
+      nextAction = "Share the hospital's identity with the candidate so the hospital can make an offer.";
+    else if (latest && !latest.closedAt && release?.doctorIdentityVisible)
+      nextAction = "Both identities shared. Waiting for the hospital to make an offer.";
 
     // Previous / next application in the To-review queue (same order as the list: newest first).
     // Works from the current candidate's position even after it has left the queue (e.g. just forwarded).
@@ -364,6 +371,7 @@ adminApplicationsRouter.get("/:id", async (req: Request, res: Response) => {
           itemId: it.id,
           itemStatus: it.status,
           itemClosedAt: it.closedAt,
+          offerStatus: it.offerStatus,
           requestId: it.hireRequest.id,
           requestStatus: it.hireRequest.status,
           requestedAt: it.hireRequest.submittedAt,
@@ -373,8 +381,6 @@ adminApplicationsRouter.get("/:id", async (req: Request, res: Response) => {
             ? {
                 id: it.identityRelease.id,
                 status: it.identityRelease.status,
-                doctorConsentStatus: it.identityRelease.doctorConsentStatus,
-                doctorConsentAt: it.identityRelease.doctorConsentAt,
                 decidedAt: it.identityRelease.decidedAt,
                 decidedBy: it.identityRelease.decidedBy?.displayName ?? it.identityRelease.decidedBy?.email ?? null,
                 decisionNote: it.identityRelease.decisionNote,

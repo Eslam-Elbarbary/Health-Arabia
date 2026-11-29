@@ -1,7 +1,7 @@
 import { tr } from "../i18n";
 import { useEffect, useState } from "react";
 import type { AdminHireRequestDetail } from "../types";
-import { approveIdentityRelease, completePlacementForItem, getAdminHireRequestDetail, rejectIdentityRelease, revokeIdentityRelease } from "../api";
+import { approveIdentityRelease, closeItemWithoutHire, completePlacementForItem, getAdminHireRequestDetail, rejectIdentityRelease, revokeIdentityRelease } from "../api";
 import { useRouter } from "../router";
 import { Button, Card, ConfirmDialog, DetailLayout, ErrorState, LoadingState, PageHeader, StatusPill, Timeline, type TimelineItem } from "../components/ui";
 import { ConversationModal } from "../components/ConversationModal";
@@ -10,17 +10,19 @@ import { HISTORY_ACTION, formatDateTime, nextAction } from "../lib/format";
 import { humanize, type StatusTone } from "../status";
 
 type Item = AdminHireRequestDetail["items"][number];
-type Dialog = { kind: "approve" | "reject" | "revoke" | "complete"; item: Item } | null;
+type Dialog = { kind: "approve" | "reject" | "revoke" | "complete" | "notHired"; item: Item } | null;
 
 const DIALOG_COPY = {
-  approve: { title: tr("Approve this identity release?"), confirm: tr("Approve release"), danger: false, label: tr("Note for the record"), required: false,
-    text: tr("The facility will be able to see this doctor's name, contact details and CV, and a three-party chat will open. This is recorded in the activity history.") },
-  reject: { title: tr("Decline this identity release?"), confirm: tr("Decline release"), danger: true, label: tr("Reason"), required: true,
-    text: tr("The facility will not receive the doctor's identity. The reason is saved in the activity history.") },
-  revoke: { title: tr("Revoke this identity release?"), confirm: tr("Revoke release"), danger: true, label: tr("Reason"), required: true,
-    text: tr("The facility loses access to the doctor's identity and documents, and the chat becomes read only. Earlier messages are kept.") },
-  complete: { title: tr("Complete this placement?"), confirm: tr("Complete placement"), danger: false, label: tr("Note for the record"), required: false,
-    text: tr("This marks the doctor as hired for this job. It cannot be undone.") },
+  approve: { title: tr("Disclose this candidate to the hospital?"), confirm: tr("Disclose identity"), danger: false, label: tr("Note for the record"), required: false,
+    text: tr("This is your decision; the doctor is not asked first. The hospital will see the doctor's name, contact details, CV and documents, and a three-party chat opens. It is recorded in the activity history.") },
+  reject: { title: tr("Decline to disclose this candidate?"), confirm: tr("Decline disclosure"), danger: true, label: tr("Reason"), required: true,
+    text: tr("The hospital will not receive the doctor's identity. The reason is saved in the activity history.") },
+  revoke: { title: tr("Revoke this disclosure?"), confirm: tr("Revoke disclosure"), danger: true, label: tr("Reason"), required: true,
+    text: tr("The hospital loses access to the doctor's identity and documents, and the chat becomes read only. Earlier messages are kept.") },
+  complete: { title: tr("Record this hire?"), confirm: tr("Record hire"), danger: false, label: tr("Note for the record"), required: false,
+    text: tr("The candidate accepted the hospital's offer from their own account. This marks the doctor as hired for this job. It cannot be undone.") },
+  notHired: { title: tr("Record as not hired?"), confirm: tr("Record not hired"), danger: true, label: tr("Reason"), required: true,
+    text: tr("Closes this candidate on the hire request. A pending offer is withdrawn; the candidate's own answer is kept as given. The hospital loses access to the identity.") },
 } as const;
 
 function historyTone(action: string): StatusTone {
@@ -31,7 +33,7 @@ function historyTone(action: string): StatusTone {
 
 function itemNext(it: Item) {
   const r = it.identityRelease;
-  return nextAction({ status: it.status, identityRelease: r ? { status: r.status, doctorConsentStatus: r.doctorConsentStatus, conversation: r.conversation } : null });
+  return nextAction({ status: it.status, offer: it.offer, identityRelease: r ? { status: r.status, conversation: r.conversation } : null });
 }
 
 export function HireRequestDetailPage({ requestId, onActionComplete }: { requestId: string; onActionComplete?: (m: string) => void }) {
@@ -61,16 +63,19 @@ export function HireRequestDetailPage({ requestId, onActionComplete }: { request
       if (dialog.kind === "approve" && release) {
         const r = await approveIdentityRelease(release.id, reason.trim() || "Identity release approved by the platform.");
         if (r.conversation?.id) setChatId(r.conversation.id);
-        onActionComplete?.(tr("Identity release approved. The three-party chat is open."));
+        onActionComplete?.(tr("Identity disclosed. The three-party chat is open."));
       } else if (dialog.kind === "reject" && release) {
         await rejectIdentityRelease(release.id, reason.trim());
-        onActionComplete?.(tr("Identity release declined."));
+        onActionComplete?.(tr("Disclosure declined."));
       } else if (dialog.kind === "revoke" && release) {
         await revokeIdentityRelease(release.id, reason.trim());
-        onActionComplete?.(tr("Identity release revoked. The chat is now read only."));
+        onActionComplete?.(tr("Disclosure revoked. The chat is now read only."));
       } else if (dialog.kind === "complete") {
         await completePlacementForItem(dialog.item.id, reason.trim() || undefined);
-        onActionComplete?.(tr("Placement completed."));
+        onActionComplete?.(tr("Hire recorded."));
+      } else if (dialog.kind === "notHired") {
+        await closeItemWithoutHire(dialog.item.id, reason.trim());
+        onActionComplete?.(tr("Recorded as not hired."));
       }
       setDialog(null);
       setReason("");
@@ -89,7 +94,7 @@ export function HireRequestDetailPage({ requestId, onActionComplete }: { request
 
   const actionable = data.items.filter((it) => {
     const k = itemNext(it).kind;
-    return k === "decide" || k === "complete" || (it.identityRelease?.status === "APPROVED" && it.status !== "HIRED");
+    return k === "decide" || k === "complete" || k === "close" || (it.identityRelease?.status === "APPROVED" && !it.closedAt);
   });
 
   const timeline: TimelineItem[] = [
@@ -117,12 +122,13 @@ export function HireRequestDetailPage({ requestId, onActionComplete }: { request
                 <span className="appHint">{next.text}</span>
                 {next.kind === "decide" && (
                   <>
-                    <Button variant="primary" onClick={() => ask("approve", it)}>{tr("Approve release")}</Button>
-                    <Button variant="danger" onClick={() => ask("reject", it)}>{tr("Decline release")}</Button>
+                    <Button variant="primary" onClick={() => ask("approve", it)}>{tr("Disclose identity")}</Button>
+                    <Button variant="danger" onClick={() => ask("reject", it)}>{tr("Decline disclosure")}</Button>
                   </>
                 )}
-                {next.kind === "complete" && <Button variant="primary" onClick={() => ask("complete", it)}>{tr("Complete placement")}</Button>}
-                {r?.status === "APPROVED" && it.status !== "HIRED" && <Button onClick={() => ask("revoke", it)}>{tr("Revoke release")}</Button>}
+                {next.kind === "complete" && <Button variant="primary" onClick={() => ask("complete", it)}>{tr("Record hire")}</Button>}
+                {!it.closedAt && r?.status === "APPROVED" && <Button variant={next.kind === "close" ? "primary" : "secondary"} onClick={() => ask("notHired", it)}>{tr("Record not hired")}</Button>}
+                {r?.status === "APPROVED" && !it.closedAt && <Button onClick={() => ask("revoke", it)}>{tr("Revoke disclosure")}</Button>}
               </div>
             );
           })}
@@ -160,7 +166,7 @@ export function HireRequestDetailPage({ requestId, onActionComplete }: { request
           data.facilityNote ? ["Note from the hospital", <span className="appNote">{data.facilityNote}</span>, "wide"] : null,
         ]} />
       </Card>
-      <Card title={tr("Doctors ({n})", { n: data.items.length })} subtitle={tr("Names and contact details are visible to the platform only. A hospital sees them only after the doctor agrees and you approve the release.")}>
+      <Card title={tr("Doctors ({n})", { n: data.items.length })} subtitle={tr("Names and contact details are visible to the platform only. A hospital sees them only after you disclose them.")}>
         {data.items.length === 0 && <p className="uiMuted">{tr("No doctors on this request.")}</p>}
         {data.items.map((it) => {
           const next = itemNext(it);
@@ -175,18 +181,19 @@ export function HireRequestDetailPage({ requestId, onActionComplete }: { request
                 </div>
                 <div className="p4aPills">
                   <StatusPill value={it.status} kind="hireRequestItem" />
-                  <StatusPill value={r?.doctorConsentStatus ?? "PENDING"} kind="consent" />
                   <StatusPill value={r?.status ?? "PENDING"} kind="identityRelease" />
+                  <StatusPill value={it.offer?.status ?? "NONE"} kind="offer" />
                 </div>
               </div>
               <Fields rows={[
                 [tr("Email"), doc.email],
                 [tr("Phone"), doc.phone],
                 [tr("Nationality"), doc.nationality],
-                r ? ["Doctor decided", formatDateTime(r.doctorConsentAt)] : null,
-                r?.decidedAt ? ["Release decision", `${formatDateTime(r.decidedAt)}${r.decidedBy ? ` by ${r.decidedBy.name}` : " (automatic)"}${r.decisionNote ? ` · ${codeText(r.decisionNote)}` : ""}`] : null,
+                it.offer?.offeredAt ? [tr("Offer made"), `${formatDateTime(it.offer.offeredAt)}${it.offer.note ? ` · ${codeText(it.offer.note)}` : ""}`] : null,
+                it.offer?.respondedAt ? [tr("Candidate's answer"), `${formatDateTime(it.offer.respondedAt)}${it.offer.responseNote ? ` · ${codeText(it.offer.responseNote)}` : ""}`] : null,
+                r?.decidedAt ? [tr("Disclosure decision"), `${formatDateTime(r.decidedAt)}${r.decidedBy ? ` by ${r.decidedBy.name}` : " (automatic)"}${r.decisionNote ? ` · ${codeText(r.decisionNote)}` : ""}`] : null,
                 r?.revokedAt ? ["Revoked", `${formatDateTime(r.revokedAt)}${r.revocationReason ? ` · ${codeText(r.revocationReason)}` : ""}`] : null,
-                [tr("Next step"), <span className={next.kind === "decide" || next.kind === "complete" ? "p4aNextNeeds" : undefined}>{next.text}</span>, "wide"],
+                [tr("Next step"), <span className={next.kind === "decide" || next.kind === "complete" || next.kind === "close" ? "p4aNextNeeds" : undefined}>{next.text}</span>, "wide"],
               ]} />
               <div className="p4aLinks">
                 {r?.conversation && <button type="button" className="appsLinkButton" onClick={() => setChatId(r.conversation!.id)}>{r.conversation.status === "READ_ONLY" ? tr("View chat history") : tr("Open chat")}</button>}

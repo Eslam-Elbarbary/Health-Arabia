@@ -1,5 +1,6 @@
 "use client";
 
+import { fetchSessionResponse } from "@/lib/session-client";
 import React, { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
@@ -15,6 +16,7 @@ import { PortalError, PortalLoading } from "@/components/portal/PortalStates";
 import { defaultFooterContent, portalHeaderContent } from "@/lib/home-content";
 import { SiteFooter } from "@/components/site/SiteFooter";
 import styles from "@/components/portal/portal.module.css";
+import { passwordPolicyError } from "@/lib/password-policy";
 
 interface AccountSettingsData {
   id: string;
@@ -70,7 +72,7 @@ export default function SettingsPage() {
         setError(null);
 
         // Verify active session
-        const sessionRes = await fetch("/api/auth/me", { credentials: "include" });
+        const sessionRes = await fetchSessionResponse();
         if (!sessionRes.ok) {
           router.replace("/join");
           return;
@@ -123,8 +125,8 @@ export default function SettingsPage() {
         if (newPassword !== confirmNewPassword) {
           throw new Error("New password and confirm password do not match.");
         }
-        if (newPassword.length < 8) {
-          throw new Error("New password must be at least 8 characters long.");
+        if (passwordPolicyError(newPassword)) {
+          throw new Error(passwordPolicyError(newPassword) as string);
         }
 
         const passRes = await fetch("/api/account/change-password", {

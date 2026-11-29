@@ -1,7 +1,7 @@
 import { Router, type Request, type Response } from "express";
 import { prisma } from "../lib/prisma";
 import { recordAdminContentChange } from "../lib/admin-audit";
-import { CONTENT_IMAGE_MAX_BYTES, publicImageUrl, verifiedImageType } from "../lib/public-images";
+import { CONTENT_IMAGE_MAX_BYTES, publicImageUrl, validateRasterImage } from "../lib/public-images";
 import { uploadRateLimiter } from "../lib/rate-limit";
 import { savePrivateFile } from "../lib/storage";
 import { requirePlatformAdmin } from "./admin-accounts";
@@ -335,8 +335,10 @@ adminContentRouter.post("/media", uploadRateLimiter, async (req: Request, res: R
     const buffer = Buffer.from(base64Data.replace(/^data:[^;]+;base64,/, ""), "base64");
     if (buffer.length === 0) throw new Invalid("The image file is empty.", "image");
     if (buffer.length > CONTENT_IMAGE_MAX_BYTES) throw new Invalid("The image is larger than 5MB. Choose a smaller file.", "image");
-    const mime = verifiedImageType(buffer, mimeType);
-    if (!mime) throw new Invalid("Use a JPEG, PNG or WebP image.", "image");
+    // Real format, structure and pixel size from the bytes (declared type and name are ignored)
+    const check = validateRasterImage(buffer, CONTENT_IMAGE_MAX_BYTES);
+    if (!check.ok) throw new Invalid(check.message, "image");
+    const mime = check.mime;
     const file = await savePrivateFile({ buffer, originalName: filename.trim().slice(0, 200), mimeType: mime, kind: "CONTENT_IMAGE", ownerId: actor(req) });
     await recordAdminContentChange(prisma, { actorId: actor(req), action: "MEDIA_UPLOADED", entityType: "FileAsset", entityId: file.id, changedFields: [], extra: { name: file.originalName } });
     res.status(201).json({ status: "success", image: mediaRow(file as any), message: "Image uploaded." });
@@ -359,8 +361,10 @@ adminContentRouter.post("/countries/:id/image", uploadRateLimiter, async (req: R
     const buffer = Buffer.from(base64Data.replace(/^data:[^;]+;base64,/, ""), "base64");
     if (buffer.length === 0) throw new Invalid("The image file is empty.", "image");
     if (buffer.length > CONTENT_IMAGE_MAX_BYTES) throw new Invalid("The image is larger than 5MB. Choose a smaller file.", "image");
-    const mime = verifiedImageType(buffer, mimeType);
-    if (!mime) throw new Invalid("Use a JPEG, PNG or WebP image.", "image");
+    // Real format, structure and pixel size from the bytes (declared type and name are ignored)
+    const check = validateRasterImage(buffer, CONTENT_IMAGE_MAX_BYTES);
+    if (!check.ok) throw new Invalid(check.message, "image");
+    const mime = check.mime;
 
     const file = await savePrivateFile({ buffer, originalName: filename.trim().slice(0, 200), mimeType: mime, kind: "CONTENT_IMAGE", ownerId: actor(req) });
     await prisma.$transaction(async (tx) => {

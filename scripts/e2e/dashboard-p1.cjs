@@ -12,8 +12,8 @@ const { spawnSync } = require("child_process");
 const { chromium } = require("playwright");
 
 const ROOT = path.resolve(__dirname, "../..");
-const DASH = "http://localhost:5173";
-const API = "http://localhost:4000/api";
+const DASH = process.env.DASH || "http://localhost:5173";
+const API = process.env.API || "http://localhost:4000/api";
 const SHOTS = process.env.DP1_SHOTS || "C:/Users/qeema/AppData/Local/Temp/claude/592b4bcd2530d7db/9c6d650e-0a63-407c-afb8-77a961bfbd21/scratchpad";
 const RAW_ENUM = /\b[A-Z]{2,}(?:_[A-Z]+)+\b/g;
 
@@ -155,7 +155,7 @@ async function settle(page) {
     await settle(page);
     check((await page.locator("h1").innerText()).includes(fwd.name), "page title is the doctor's name");
     const steps = (await page.locator(".uiStep .uiStepLabel").allInnerTexts()).map((t) => t.trim());
-    check(steps.join(",") === "Applied,Platform review,With hospital,Selected,Doctor consent,Hired", `stepper steps: ${steps.join(", ")}`);
+    check(steps.join(",") === "Applied,Platform review,With hospital,Selected,Identity disclosed,Offer,Hired", `stepper steps: ${steps.join(", ")}`);
     check((await page.locator(".uiStep-current .uiStepLabel").innerText()).trim() === "Platform review", "current step is Platform review");
     check(await page.getByRole("button", { name: "Forward to hospital" }).isVisible(), "Forward to hospital action shown");
     check(await page.getByRole("button", { name: "Reject" }).isVisible(), "Reject action shown");

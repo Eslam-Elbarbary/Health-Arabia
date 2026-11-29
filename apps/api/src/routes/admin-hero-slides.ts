@@ -4,7 +4,7 @@ import { recordAdminContentChange } from "../lib/admin-audit";
 import { requirePlatformAdmin } from "./admin-accounts";
 import { uploadRateLimiter } from "../lib/rate-limit";
 import { savePrivateFile } from "../lib/storage";
-import { CONTENT_IMAGE_MAX_BYTES, publicImageUrl, verifiedImageType } from "../lib/public-images";
+import { CONTENT_IMAGE_MAX_BYTES, publicImageUrl, validateRasterImage } from "../lib/public-images";
 
 // Admin management of the home page hero slides. Images use the same safe storage as other content images
 // (JPEG, PNG or WebP only, 5MB, bytes checked). Deleting a slide or removing an image keeps the files.
@@ -240,8 +240,9 @@ adminHeroSlidesRouter.post("/:id/image", uploadRateLimiter, async (req, res) => 
     const buffer = Buffer.from(b.base64Data.replace(/^data:[^;]+;base64,/, ""), "base64");
     if (buffer.length === 0) throw new Invalid("INVALID_IMAGE", "The image file is empty.", "image");
     if (buffer.length > CONTENT_IMAGE_MAX_BYTES) throw new Invalid("INVALID_IMAGE", "The image is larger than 5MB. Choose a smaller file.", "image");
-    const mime = verifiedImageType(buffer, b.mimeType);
-    if (!mime) throw new Invalid("INVALID_IMAGE", "Use a JPEG, PNG or WebP image.", "image");
+    const check = validateRasterImage(buffer, CONTENT_IMAGE_MAX_BYTES);
+    if (!check.ok) throw new Invalid(check.code, check.message, "image");
+    const mime = check.mime;
 
     const file = await savePrivateFile({ buffer, originalName: b.filename.trim().slice(0, 200), mimeType: mime, kind: "CONTENT_IMAGE", ownerId: actor(req) });
     const field = kind === "desktop" ? "desktopImageId" : "mobileImageId";

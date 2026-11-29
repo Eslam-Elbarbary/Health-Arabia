@@ -1,3 +1,4 @@
+import { ITEM_DISCLOSURE_PENDING, ITEM_OFFER_WAITING, ITEM_READY_TO_RECORD_HIRE, ITEM_OFFER_DECLINED_OPEN } from "../lib/hiring";
 import { Router, type Request, type Response } from "express";
 import { prisma } from "../lib/prisma";
 import { requirePlatformAdmin } from "./admin-accounts";
@@ -50,23 +51,23 @@ adminHiringRouter.get("/desk", async (_req: Request, res: Response) => {
         select: { ...jobSelect, publishedAt: true, _count: { select: { candidates: { where: { status: "PLATFORM_REVIEW" } } } } },
       }),
 
-      prisma.hireRequest.count({ where: { items: { some: { identityRelease: { status: "PENDING", doctorConsentStatus: "GRANTED" } } } } }),
+      prisma.hireRequest.count({ where: { items: { some: ITEM_DISCLOSURE_PENDING } } }),
       prisma.hireRequest.findMany({
-        where: { items: { some: { identityRelease: { status: "PENDING", doctorConsentStatus: "GRANTED" } } } },
+        where: { items: { some: ITEM_DISCLOSURE_PENDING } },
         orderBy: { submittedAt: "asc" },
         take: TOP,
         select: { id: true, submittedAt: true, job: { select: jobSelect } },
       }),
 
-      prisma.hireRequest.count({ where: { items: { some: { status: "AGREED", identityRelease: { status: "APPROVED", doctorConsentStatus: "GRANTED", conversation: { isNot: null } } } } } }),
+      prisma.hireRequest.count({ where: { items: { some: { OR: [ITEM_READY_TO_RECORD_HIRE, ITEM_OFFER_DECLINED_OPEN] } } } }),
       prisma.hireRequest.findMany({
-        where: { items: { some: { status: "AGREED", identityRelease: { status: "APPROVED", doctorConsentStatus: "GRANTED", conversation: { isNot: null } } } } },
+        where: { items: { some: { OR: [ITEM_READY_TO_RECORD_HIRE, ITEM_OFFER_DECLINED_OPEN] } } },
         orderBy: { submittedAt: "asc" },
         take: TOP,
         select: { id: true, submittedAt: true, job: { select: jobSelect } },
       }),
 
-      prisma.hireRequest.count({ where: { items: { some: { identityRelease: { status: "PENDING", doctorConsentStatus: "PENDING" } } } } }),
+      prisma.hireRequest.count({ where: { items: { some: ITEM_OFFER_WAITING } } }),
     ]);
 
     const moreOpen = moreAsked.filter((j) => {
@@ -97,7 +98,7 @@ adminHiringRouter.get("/desk", async (_req: Request, res: Response) => {
         releaseDecisions: { count: decisionCount, items: decisions.map((h) => ({ id: h.id, job: job(h.job), since: h.submittedAt })) },
         readyToComplete: { count: completeCount, items: completes.map((h) => ({ id: h.id, job: job(h.job), since: h.submittedAt })) },
       },
-      waitingForDoctorConsent: consentCount,
+      waitingForCandidateAnswer: consentCount,
     });
   } catch (error) {
     console.error("Hiring desk error:", error);

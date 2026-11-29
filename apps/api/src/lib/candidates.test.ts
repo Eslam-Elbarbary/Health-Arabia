@@ -11,7 +11,7 @@ test("canTransition", () => {
 test("doctorFacingStatus", () => {
   assert.equal(doctorFacingStatus({ status: "FORWARDED", source: "RECOMMENDED" }, false), null);
   assert.equal(doctorFacingStatus({ status: "FORWARDED", source: "APPLIED" }, false), "UNDER_REVIEW");
-  assert.equal(doctorFacingStatus({ status: "SELECTED", source: "RECOMMENDED" }, true), "CONSENT_NEEDED");
+  assert.equal(doctorFacingStatus({ status: "SELECTED", source: "RECOMMENDED" }, true), "OFFER_RECEIVED");
   assert.equal(doctorFacingStatus({ status: "SELECTED", source: "APPLIED" }, false), "UNDER_REVIEW");
   assert.equal(doctorFacingStatus({ status: "NOT_SELECTED", source: "RECOMMENDED" }, false), null);
   assert.equal(doctorFacingStatus({ status: "NOT_SELECTED", source: "RECOMMENDED" }, false, true), "NOT_SELECTED");
@@ -36,6 +36,7 @@ test("facilityCandidateView exposes only the anonymous keys", () => {
   const view = facilityCandidateView(row);
   assert.deepEqual(Object.keys(view), ["candidateId", "candidateCode", "title", "specialty", "yearsOfExperience", "status"]);
   assert.equal(view.specialty, "ICU");
+  assert.equal(view.title, "ICU specialist", "title is structured, never the free text");
 });
 
 test("generateCandidateCode uses the shared CAND-XXXXXX format", () => {

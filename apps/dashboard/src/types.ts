@@ -163,6 +163,7 @@ export interface FacilityDetailProfile {
   hospitalEmail: string | null;
   inquiryMessage: string | null;
   officerName: string;
+  officerEmail?: string | null;
   officerPhoneCountryCode: string | null;
   officerPhone: string | null;
   city?: string | null;
@@ -479,12 +480,21 @@ export interface JobSubmissionDetail {
 export interface AdminReleaseSummary {
   id: string;
   status: "PENDING" | "APPROVED" | "REJECTED" | "REVOKED";
-  doctorConsentStatus: "PENDING" | "GRANTED" | "DECLINED" | "REVOKED";
-  doctorConsentAt: string | null;
   decidedAt: string | null;
   revokedAt: string | null;
   conversationId: string | null;
   conversationStatus: string | null;
+}
+
+/** Employment offer: made by the hospital, answered only by the candidate. */
+export type OfferStatus = "PENDING" | "ACCEPTED" | "DECLINED" | "WITHDRAWN";
+export type HireItemStage = "DISCLOSURE_PENDING" | "DISCLOSED" | "OFFER_PENDING" | "OFFER_ACCEPTED" | "OFFER_DECLINED" | "HIRED" | "CLOSED";
+export interface AdminOffer {
+  status: OfferStatus | null;
+  offeredAt: string | null;
+  respondedAt: string | null;
+  note?: string | null;
+  responseNote?: string | null;
 }
 
 export interface AdminHireRequestItem {
@@ -495,6 +505,8 @@ export interface AdminHireRequestItem {
   specialty: string;
   yearsOfExperience: number;
   status: string;
+  stage: HireItemStage;
+  offer: AdminOffer;
   identityRelease: AdminReleaseSummary | null;
 }
 
@@ -516,7 +528,7 @@ export interface AdminHireRequestsResponse {
     limit: number;
     total: number;
     totalPages: number;
-    pendingConsentCount: number;
+    offerWaitingCount: number;
     pendingReleaseCount: number;
     placementsReadyCount: number;
     tabs?: { action: number; waiting: number; done: number };
@@ -537,6 +549,8 @@ export interface AdminHireRequestDetail {
   items: Array<{
     id: string;
     status: string;
+    stage: HireItemStage;
+    offer: AdminOffer;
     createdAt: string | null;
     closedAt: string | null;
     application: {
@@ -552,9 +566,6 @@ export interface AdminHireRequestDetail {
     identityRelease: null | {
       id: string;
       status: AdminReleaseSummary["status"];
-      doctorConsentStatus: AdminReleaseSummary["doctorConsentStatus"];
-      doctorConsentAt: string | null;
-      doctorConsentRevokedAt: string | null;
       decidedAt: string | null;
       decisionNote: string | null;
       decidedBy: { id: string; name: string } | null;
@@ -604,7 +615,100 @@ export interface AdminCandidate {
   decisionNote: string | null;
   createdAt: string;
   /** Latest hire-request item (selected candidates): coordination stage. */
-  hire?: { hireRequestId: string; itemStatus: string; consent: string | null; release: string | null; hasChat: boolean } | null;
+  hire?: {
+    hireRequestId: string;
+    itemId: string;
+    itemStatus: string;
+    stage: HireItemStage;
+    releaseId: string | null;
+    offer: OfferStatus | null;
+    release: string | null;
+    hasChat: boolean;
+  } | null;
+}
+
+// ---------------------------------------------------------------------------
+// Recruitment V2: four visible stages, three independent permissions (all derived by the API)
+// ---------------------------------------------------------------------------
+export type RecruitmentStage = "MATCHING" | "DISCUSSION" | "OFFER" | "COMPLETED";
+export type RecruitmentOutcome = "HIRED" | "CLOSED_WITHOUT_HIRE" | null;
+export interface RecruitmentPermissions { doctorIdentityVisible: boolean; hospitalIdentityVisible: boolean; communicationEnabled: boolean }
+export interface RecruitmentState {
+  stage: RecruitmentStage;
+  outcome: RecruitmentOutcome;
+  permissions: RecruitmentPermissions;
+  waitingFor: "ADMIN" | "HOSPITAL" | "DOCTOR" | null;
+  nextAction: string | null;
+  availableActions: string[];
+  anomaly?: string | null;
+}
+/** GET /api/admin/recruitment — one recruitment case (candidate on a job). */
+export interface RecruitmentCase extends RecruitmentState {
+  id: string;
+  candidateCode: string;
+  source: "APPLIED" | "RECOMMENDED";
+  status: CandidateStatus;
+  applicationId: string | null;
+  decisionNote: string | null;
+  doctor: { id: string; fullName: string; specialty: string };
+  job: { id: string; title: string; status: string; ref: string };
+  hospital: { id: string; name: string };
+  hire: null | {
+    hireRequestId: string;
+    itemId: string;
+    itemStatus: string;
+    releaseId: string | null;
+    offer: { status: OfferStatus | null; offeredAt: string | null; respondedAt: string | null };
+    conversation: { id: string; status: string } | null;
+  };
+  latestActivityAt: string;
+}
+export interface RecruitmentListResponse {
+  items: RecruitmentCase[];
+  meta: { page: number; limit: number; total: number; totalPages: number; stages: Record<RecruitmentStage, number>; needsAction: number };
+}
+export interface RecruitmentFilterOptions {
+  hospitals: Array<{ id: string; name: string }>;
+  jobs: Array<{ id: string; title: string; ref: string; hospitalId: string; status: string }>;
+  specialties: Array<{ id: string; nameEn: string; nameAr: string | null }>;
+}
+
+/** GET /api/admin/candidates/:id — one candidate on one job, for the admin side panel. */
+export interface AdminCandidateDetail extends RecruitmentState {
+  id: string;
+  candidateCode: string;
+  source: "APPLIED" | "RECOMMENDED";
+  status: CandidateStatus;
+  applicationId: string | null;
+  appliedAt: string | null;
+  createdAt: string;
+  forwardedAt: string | null;
+  decisionNote: string | null;
+  job: { id: string; title: string; status: string; hospital: string };
+  doctor: {
+    id: string;
+    fullName: string;
+    jobTitle: string | null;
+    specialty: string;
+    yearsOfExperience: number | null;
+    email: string | null;
+    phone: string | null;
+    accountStatus: string;
+    nationality: string | null;
+    residence: string | null;
+  };
+  documents: Array<{ id: string; label: string; name: string; sizeBytes: number | null; url: string; category: string; sharedWithHospitalAfterDisclosure: boolean }>;
+  licenses: Array<{ licenseType: string | null; issuingAuthority: string | null; registrationNumber: string | null; expiryDate: string | null }>;
+  hire: null | {
+    hireRequestId: string;
+    itemId: string;
+    itemStatus: string;
+    stage: HireItemStage;
+    closedAt: string | null;
+    disclosure: null | { id: string; status: string; doctorIdentityVisible: boolean; hospitalIdentityVisible: boolean; communicationEnabled: boolean; decidedAt: string | null; decisionNote: string | null; conversationId: string | null; conversationStatus: string | null };
+    offer: AdminOffer;
+  };
+  timeline: Array<{ action: string; at: string; actor: string; actorRole: string | null; note: string | null; changes?: string[] }>;
 }
 
 // GET /api/admin/jobs/:jobId/candidate-suggestions
@@ -614,6 +718,79 @@ export interface CandidateSuggestion {
   specialty: string | null;
   yearsOfExperience: number | null;
   matchedOn: Array<"primary" | "additional" | "experience" | "country">;
+  jobTitle?: string | null;
+  isAvailable?: boolean;
+  qualifications?: number;
+  licenses?: number;
+  documents?: number;
+}
+
+// GET /api/admin/recruitment/jobs (job-centric overview; counts are real, rule-based only)
+type Named = { id: string; nameEn: string; nameAr: string };
+export interface RecruitmentJobRow {
+  id: string;
+  title: string;
+  ref: string;
+  status: JobModerationStatus;
+  hospital: { id: string; name: string };
+  country: Named;
+  city: { nameEn: string; nameAr: string };
+  specialty: Named;
+  vacancies: number;
+  publishedAt: string | null;
+  applicants: number;
+  awaitingReview: number;
+  recommendations: number;
+  forwarded: number;
+  active: number;
+  hired: number;
+  moreCandidatesRequestedAt: string | null;
+  outstandingRequest: boolean;
+  needsCandidates: boolean;
+  needsAttention: boolean;
+}
+export interface HospitalCandidateRequest {
+  jobId: string;
+  jobTitle: string;
+  ref: string;
+  jobStatus: JobModerationStatus;
+  hospital: { id: string; name: string };
+  requestedAt: string;
+  vacancies: number;
+  forwardedSince: number;
+  outstanding: boolean;
+  /** Quantity-based request (null while the prepared migration is not applied). */
+  requestedQuantity?: number | null;
+  requestNote?: string | null;
+  delivered?: number | null;
+}
+export interface CandidateRequestProgress {
+  id: string;
+  quantity: number;
+  note: string | null;
+  requestedAt: string;
+  delivered: number;
+  fulfilled: boolean;
+}
+export interface RecruitmentJobsResponse {
+  items: RecruitmentJobRow[];
+  requests: HospitalCandidateRequest[];
+  overview: {
+    publishedJobs: number; jobsRequestingCandidates: number; applicationsAwaitingReview: number; jobsNeedingAttention: number;
+    forwardedCandidates: number; activeCases: number; hires: number;
+  };
+  meta: { page: number; limit: number; total: number; totalPages: number };
+}
+export interface RecruitmentJobFilterOptions {
+  hospitals: Array<{ id: string; name: string }>;
+  countries: Named[];
+  specialties: Array<Named & { slug: string }>;
+}
+export interface RecruitmentJobSummary extends Omit<RecruitmentJobRow, "country" | "specialty" | "needsCandidates" | "needsAttention"> {
+  minYearsExperience: number | null;
+  candidateRequest?: CandidateRequestProgress | null;
+  country: Named & { isoCode: string; slug: string };
+  specialty: Named & { slug: string };
 }
 
 // GET /api/admin/jobs/:jobId/candidates/list-preview
@@ -625,12 +802,37 @@ export interface ListPreviewItem {
   jobTitle: string | null;
   yearsOfExperience: number | null;
   eligibility: RecommendEligibility;
+  // Job matching (same rule as the suggestions) and profile facts; present on current API responses.
+  matches?: boolean;
+  matchedOn?: Array<"primary" | "additional" | "experience" | "country">;
+  residence?: string | null;
+  hasCv?: boolean;
+  qualifications?: number;
+  licenses?: number;
+  documents?: number;
 }
 export interface ListPreview {
-  list: { id: string; name: string; memberCount: number };
+  list: { id: string; name: string; memberCount: number; description?: string | null };
   jobOpen: boolean;
   eligibleCount: number;
+  matchingCount?: number;
+  eligibleMatchingCount?: number;
+  alreadyCount?: number;
   items: ListPreviewItem[];
+  meta?: { page: number; limit: number; total: number; totalPages: number };
+}
+// GET /api/admin/jobs/:jobId/candidates/lists (saved Healthcare lists ranked for one job)
+export interface JobSavedList {
+  id: string;
+  name: string;
+  description: string | null;
+  memberCount: number;
+  matchingCount: number;
+  eligibleMatchingCount: number;
+  eligibleCount: number;
+  alreadyCount: number;
+  reasons: Record<"primary" | "additional" | "experience" | "country", number>;
+  lastUpdatedAt: string;
 }
 // POST /api/admin/jobs/:jobId/candidates/recommend-list
 export interface RecommendListResult {
@@ -663,7 +865,7 @@ export interface AdminApplicationItem {
     requestStatus: string;
     requestedAt: string;
     identityReleaseStatus: string | null;
-    doctorConsentStatus: string | null;
+    offerStatus: OfferStatus | null;
   } | null;
 }
 
@@ -679,6 +881,7 @@ export interface AdminApplicationDetail extends Omit<AdminApplicationItem, "hire
     itemId: string;
     itemStatus: string;
     itemClosedAt: string | null;
+    offerStatus: OfferStatus | null;
     requestId: string;
     requestStatus: string;
     requestedAt: string;
@@ -687,8 +890,6 @@ export interface AdminApplicationDetail extends Omit<AdminApplicationItem, "hire
     identityRelease: {
       id: string;
       status: string;
-      doctorConsentStatus: string;
-      doctorConsentAt: string | null;
       decidedAt: string | null;
       decidedBy: string | null;
       decisionNote: string | null;
@@ -744,7 +945,7 @@ export interface AdminOverview {
   jobs: { pendingReview: number; published: number };
   // keys are CandidateStatus values of APPLIED candidates
   applications: { byStatus: Partial<Record<CandidateStatus, number>>; withoutHireRequest: number };
-  hireRequests: { byStatus: Record<string, number>; releasesAwaitingConsent: number; releasesAwaitingDecision: number; placementsReadyToComplete: number };
+  hireRequests: { byStatus: Record<string, number>; offersAwaitingCandidate: number; releasesAwaitingDecision: number; placementsReadyToComplete: number };
   profileChanges: { doctorPending: number; facilityPending: number };
   directory: { listed: number; approvedUnlisted: number };
   contact: { new: number; inReview: number };
@@ -756,7 +957,7 @@ export interface OverviewTrends {
   rangeDays: number;
   since: string;
   applicationsPerDay: Array<{ date: string; count: number }>;
-  funnel: { applied: number; hireRequested: number; consentGranted: number; identityReleased: number; hired: number };
+  funnel: { applied: number; hireRequested: number; identityReleased: number; offered: number; hired: number };
   placementsCompleted: number;
   placementsPerWeek: Array<{ weekStarting: string; count: number }>;
   applicationsBySpecialty: Array<{ name: string; count: number }>;
@@ -817,7 +1018,7 @@ export interface AuditLogsResponse {
   meta: { page: number; limit: number; total: number; totalPages: number };
 }
 
-export interface BadgeCounts { pendingAccounts: number; pendingHealthcare?: number; pendingHospitals?: number; pendingSubscriptions?: number; doctorChanges: number; facilityChanges: number; jobsPending: number; releasesToDecide: number; placementsReady: number; contactNew: number; deletionOpen: number; applicantsToReview?: number }
+export interface BadgeCounts { pendingAccounts: number; pendingHealthcare?: number; pendingHospitals?: number; pendingSubscriptions?: number; doctorChanges: number; facilityChanges: number; jobsPending: number; releasesToDecide: number; placementsReady: number; contactNew: number; deletionOpen: number; applicantsToReview?: number; recruitmentNeedsAction?: number }
 
 export interface HiringDeskItem {
   id?: string | null;
@@ -833,7 +1034,7 @@ export interface HiringDeskItem {
 type HiringDeskSection = { count: number; items: HiringDeskItem[] };
 export interface HiringDesk {
   sections: Record<"jobsToApprove" | "applicationsToReview" | "moreCandidates" | "jobsWithoutCandidates" | "releaseDecisions" | "readyToComplete", HiringDeskSection>;
-  waitingForDoctorConsent: number;
+  waitingForCandidateAnswer: number;
 }
 
 export type DeletionAction = "review" | "reject" | "complete";

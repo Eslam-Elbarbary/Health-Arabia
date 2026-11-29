@@ -153,6 +153,7 @@ adminAccountsRouter.get("/", async (req: Request, res: Response) => {
               name: true,
               type: true,
               officerName: true,
+              officerEmail: true,
               officerPhone: true,
               hospitalEmail: true,
               cityId: true,
@@ -242,6 +243,7 @@ adminAccountsRouter.get("/", async (req: Request, res: Response) => {
               : {
                   type: acc.facility?.type,
                   officerName: acc.facility?.officerName,
+                  officerEmail: acc.facility?.officerEmail,
                   hospitalEmail: acc.facility?.hospitalEmail,
                 },
         };
@@ -478,6 +480,7 @@ adminAccountsRouter.get("/:id", async (req: Request, res: Response) => {
               hospitalEmail: account.facility.hospitalEmail,
               inquiryMessage: account.facility.inquiryMessage,
               officerName: account.facility.officerName,
+              officerEmail: account.facility.officerEmail,
               officerPhoneCountryCode: account.facility.officerPhoneCountryCode,
               officerPhone: account.facility.officerPhone,
               city: account.facility.city?.nameEn,

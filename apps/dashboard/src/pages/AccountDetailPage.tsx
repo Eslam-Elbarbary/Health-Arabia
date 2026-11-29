@@ -294,8 +294,8 @@ export function AccountDetailPage({ accountId, onActionComplete }: AccountDetail
         </div>
         <div className="officerContacts">
           <div className="officerContact">
-            <span className="officerLabel">{tr("Officer email (login)")}</span>
-            {account.email ? <a className="officerValue" href={`mailto:${account.email}`}>{account.email}</a> : <span className="officerValue officerMuted">{tr("Not provided")}</span>}
+            <span className="officerLabel">{tr("Officer email (contact)")}</span>
+            {f.officerEmail ? <a className="officerValue" href={`mailto:${f.officerEmail}`}>{f.officerEmail}</a> : <span className="officerValue officerMuted">{tr("Not provided")}</span>}
           </div>
           <div className="officerContact">
             <span className="officerLabel">{tr("Officer phone")}</span>
@@ -303,7 +303,7 @@ export function AccountDetailPage({ accountId, onActionComplete }: AccountDetail
           </div>
         </div>
         <div className="officerActions">
-          {account.email && <a className="officerBtn" href={`mailto:${account.email}`}>{tr("Email officer")}</a>}
+          {f.officerEmail && <a className="officerBtn" href={`mailto:${f.officerEmail}`}>{tr("Email officer")}</a>}
           {officerPhone && <a className="officerBtn" href={`tel:${officerPhone.replace(/\s+/g, "")}`}>{tr("Call")}</a>}
         </div>
       </section>
@@ -313,7 +313,7 @@ export function AccountDetailPage({ accountId, onActionComplete }: AccountDetail
           [tr("Hospital / clinic name"), f.name],
           [tr("Organization type"), codeText(f.type) || tr("Not set")],
           [tr("No. of employees"), f.employeeCount ? String(f.employeeCount) : null],
-          [tr("Hospital email"), f.hospitalEmail || "Not provided"],
+          [tr("Hospital email (login)"), account.email || f.hospitalEmail || "Not provided"],
           [tr("City"), [f.city, f.country].filter(Boolean).join(", ")],
           [tr("Location"), f.address, "wide"],
           f.locationUrl ? ["Location URL", <a className="appLink" href={f.locationUrl} target="_blank" rel="noreferrer noopener">{f.locationUrl}</a>, "wide"] : null,

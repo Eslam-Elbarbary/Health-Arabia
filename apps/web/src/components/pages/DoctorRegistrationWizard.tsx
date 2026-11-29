@@ -4,6 +4,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Eye, EyeSlash, ArrowRight2 } from "iconsax-react";
 import styles from "./pages.module.css";
+import { passwordPolicyError } from "@/lib/password-policy";
+import { PasswordRules } from "./PasswordRules";
 
 // Healthcare professional registration for all eight Healthcare Types (the account role stays DOCTOR in the API).
 // Steps 1-5 and 7 follow Figma Doctor Step 1-6 (384:2057, 386:2338, 386:2534, 389:2716, 392:3087, 395:3255).
@@ -69,7 +71,6 @@ const STEPS = [
 ];
 const LAST_STEP = STEPS.length;
 
-const GCC_COUNTRIES = ["Saudi Arabia", "United Arab Emirates", "Qatar", "Bahrain", "Kuwait", "Oman"];
 
 const IMAGE_TYPES = ["image/jpeg", "image/png"];
 const DOC_TYPES = [
@@ -110,11 +111,13 @@ const FIELD_STEP: Record<string, number> = {
   CV: 7,
 };
 
+const todayIso = new Date().toISOString().slice(0, 10); // upper limit for dates that must already have happened
+
 function formatSize(bytes: number) {
   return bytes >= MB ? `${(bytes / MB).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`;
 }
 
-// DD / MM / YYYY (spaces optional) or YYYY-MM-DD. Returns null when empty, undefined when not a real date.
+// Date inputs give YYYY-MM-DD (older DD / MM / YYYY text is still understood). Returns null when empty, undefined when not a real date.
 function parseDate(value: string): Date | null | undefined {
   const text = value.trim();
   if (!text) return null;
@@ -245,14 +248,18 @@ export function DoctorRegistrationWizard() {
   const [dataflowStatus, setDataflowStatus] = useState("NOT_STARTED");
   const [dataflowDocs, setDataflowDocs] = useState<UploadedFile[]>([]);
 
+  const [destinationCountries, setDestinationCountries] = useState<string[]>([]);
   // Step 7
   const [cv, setCv] = useState<UploadedFile | null>(null);
 
   const loadOptions = useCallback(async () => {
     setOptionsState("loading");
     try {
-      const res = await fetch("/api/public/healthcare/options");
-      if (!res.ok) throw new Error("options");
+      const [res, countriesRes] = await Promise.all([fetch("/api/public/healthcare/options"), fetch("/api/public/countries")]);
+      if (!res.ok || !countriesRes.ok) throw new Error("options");
+      // Destination countries are managed by admins (Countries page), not hardcoded
+      const countriesJson = (await countriesRes.json()) as { countries?: Array<{ name: string }> };
+      setDestinationCountries((countriesJson.countries ?? []).map((c) => c.name));
       setOptions((await res.json()) as OptionsResponse);
       setOptionsState("ready");
     } catch {
@@ -388,11 +395,11 @@ export function DoctorRegistrationWizard() {
     if (!nationality) e.nationality = "Choose your nationality.";
     if (!residenceCountry) e.residenceCountry = "Choose your country of residence.";
     if (!password) e.password = "Enter a password.";
-    else if (password.length < 8) e.password = "Password must be at least 8 characters.";
+    else if (passwordPolicyError(password)) e.password = passwordPolicyError(password) as string;
     if (password && password !== confirmPassword) e.confirmPassword = "Passwords do not match.";
     const dob = parseDate(dateOfBirth);
-    if (dob === null) e.dateOfBirth = "Enter your date of birth as DD / MM / YYYY.";
-    else if (dob === undefined) e.dateOfBirth = "Enter a real date as DD / MM / YYYY.";
+    if (dob === null) e.dateOfBirth = "Choose your date of birth.";
+    else if (dob === undefined) e.dateOfBirth = "Choose a real date of birth.";
     else if (dob && (dob.getTime() > Date.now() || dob.getUTCFullYear() < 1900)) e.dateOfBirth = "Date of birth must be in the past.";
     return e;
   };
@@ -429,7 +436,7 @@ export function DoctorRegistrationWizard() {
     if (!newLicType.trim() || !newLicNumber.trim() || !newLicAuthority.trim()) {
       return { error: "Enter the licence type, number and issuing authority, or clear them." };
     }
-    if (parseDate(newLicExpiry) === undefined) return { error: "Enter the expiry date as DD / MM / YYYY." };
+    if (parseDate(newLicExpiry) === undefined) return { error: "Choose a valid expiry date." };
     return {
       entry: {
         licenseType: newLicType.trim(),
@@ -443,9 +450,9 @@ export function DoctorRegistrationWizard() {
     if (!newOrg.trim() && !newPos.trim() && !newStartDate.trim() && !newEndDate.trim() && !newResp.trim()) return {};
     if (!newOrg.trim() || !newPos.trim()) return { error: "Enter the organization and position, or clear them." };
     const start = parseDate(newStartDate);
-    if (!start) return { error: "Enter the start date as DD / MM / YYYY." };
+    if (!start) return { error: "Choose the start date." };
     const end = parseDate(newEndDate);
-    if (end === undefined) return { error: "Enter the end date as DD / MM / YYYY." };
+    if (end === undefined) return { error: "Choose a valid end date." };
     if (end && end.getTime() < start.getTime()) return { error: "The end date cannot be before the start date." };
     return {
       entry: {
@@ -462,7 +469,7 @@ export function DoctorRegistrationWizard() {
     if (!certTitle.trim()) return { error: "Enter a title for the certificate, or clear it." };
     if (!certFile) return { error: "Upload the certificate file, or clear the entry." };
     if (parseDate(certIssueDate) === undefined || parseDate(certExpiryDate) === undefined) {
-      return { error: "Enter certificate dates as DD / MM / YYYY." };
+      return { error: "Choose valid certificate dates." };
     }
     return {
       entry: {
@@ -853,12 +860,11 @@ export function DoctorRegistrationWizard() {
                   <Field id="reg-dob" label="Date of Birth" error={errors.dateOfBirth}>
                     <input
                       id="reg-dob"
-                      type="text"
-                      inputMode="numeric"
+                      type="date"
                       className={`${styles.wizardInput} ${inv("dateOfBirth")}`}
                       value={dateOfBirth}
                       onChange={(e) => setDateOfBirth(e.target.value)}
-                      placeholder="DD / MM / YYYY"
+                      min="1920-01-01" max={todayIso}
                       autoComplete="bday"
                       {...aria("dateOfBirth", "reg-dob")}
                     />
@@ -952,7 +958,7 @@ export function DoctorRegistrationWizard() {
                         className={`${styles.wizardInput} ${inv("password")}`}
                         value={password}
                         onChange={(e) => setPassword(e.target.value)}
-                        placeholder="At least 8 characters"
+                        placeholder="Create a strong password"
                         autoComplete="new-password"
                         {...aria("password", "reg-password")}
                       />
@@ -965,6 +971,7 @@ export function DoctorRegistrationWizard() {
                         {showPassword ? <EyeSlash color="currentColor" size={18} /> : <Eye color="currentColor" size={18} />}
                       </button>
                     </div>
+                    <PasswordRules value={password} />
                   </Field>
                   <Field id="reg-confirm" label="Confirm Password" error={errors.confirmPassword}>
                     <div style={{ position: "relative" }}>
@@ -1161,7 +1168,7 @@ export function DoctorRegistrationWizard() {
                     </div>
                   ) : null}
                   <div className={styles.countryPillsWrap} role="group" aria-labelledby="reg-dest-label">
-                    {GCC_COUNTRIES.map((country) => {
+                    {destinationCountries.map((country) => {
                       const selected = preferredCountries.includes(country);
                       return (
                         <button
@@ -1324,12 +1331,10 @@ export function DoctorRegistrationWizard() {
                   <Field id="reg-licexp" label="Expiry Date" optional>
                     <input
                       id="reg-licexp"
-                      type="text"
-                      inputMode="numeric"
+                      type="date"
                       className={styles.wizardInput}
                       value={newLicExpiry}
                       onChange={(e) => setNewLicExpiry(e.target.value)}
-                      placeholder="DD / MM / YYYY"
                     />
                   </Field>
                 </div>
@@ -1401,23 +1406,21 @@ export function DoctorRegistrationWizard() {
                   <Field id="reg-start" label="Start Date" optional>
                     <input
                       id="reg-start"
-                      type="text"
-                      inputMode="numeric"
+                      type="date"
                       className={styles.wizardInput}
                       value={newStartDate}
                       onChange={(e) => setNewStartDate(e.target.value)}
-                      placeholder="DD / MM / YYYY"
+                      max={todayIso}
                     />
                   </Field>
                   <Field id="reg-end" label="End Date" optional>
                     <input
                       id="reg-end"
-                      type="text"
-                      inputMode="numeric"
+                      type="date"
                       className={styles.wizardInput}
                       value={newEndDate}
                       onChange={(e) => setNewEndDate(e.target.value)}
-                      placeholder="DD / MM / YYYY (leave empty if current)"
+                      min={newStartDate || undefined}
                     />
                   </Field>
                 </div>
@@ -1505,23 +1508,20 @@ export function DoctorRegistrationWizard() {
                     <Field id="reg-certissue" label="Issue Date" optional>
                       <input
                         id="reg-certissue"
-                        type="text"
-                        inputMode="numeric"
+                        type="date"
                         className={styles.wizardInput}
                         value={certIssueDate}
                         onChange={(e) => setCertIssueDate(e.target.value)}
-                        placeholder="DD / MM / YYYY"
+                      max={todayIso}
                       />
                     </Field>
                     <Field id="reg-certexp" label="Expiry Date" optional>
                       <input
                         id="reg-certexp"
-                        type="text"
-                        inputMode="numeric"
+                        type="date"
                         className={styles.wizardInput}
                         value={certExpiryDate}
                         onChange={(e) => setCertExpiryDate(e.target.value)}
-                        placeholder="DD / MM / YYYY"
                       />
                     </Field>
                   </div>

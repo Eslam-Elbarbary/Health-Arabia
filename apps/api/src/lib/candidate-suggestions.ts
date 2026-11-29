@@ -10,9 +10,54 @@ export type Suggestion = {
   specialty: string | null;
   yearsOfExperience: number | null;
   matchedOn: SuggestionMatch[];
+  jobTitle?: string | null;
+  isAvailable?: boolean;
+  qualifications?: number;
+  licenses?: number;
+  documents?: number;
 };
 
-export type SuggestionPage = { items: Suggestion[]; page: number; hasMore: boolean };
+export type SuggestionPage = { items: Suggestion[]; page: number; hasMore: boolean; total: number };
+
+/** The same eligibility rule as getCandidateSuggestions, for counting (one query per job). */
+export function suggestionWhere(job: { id: string; specialtyId: string }) {
+  return {
+    isAvailable: true,
+    user: { status: "APPROVED" as const, role: "DOCTOR" as const },
+    candidacies: { none: { jobId: job.id } },
+    OR: [{ primarySpecialtyId: job.specialtyId }, { additionalSpecialties: { some: { id: job.specialtyId } } }],
+  };
+}
+
+export type MatchJob = { specialtyId: string; countryId: string; minYearsExperience: number | null };
+export type MatchProfile = {
+  primarySpecialtyId: string | null;
+  additionalSpecialtyIds: string[];
+  yearsOfExperience: number | null;
+  preferredCountryIds: string[];
+};
+export type JobMatch = { matches: boolean; primary: boolean; expRank: number; country: boolean; matchedOn: SuggestionMatch[] };
+
+/**
+ * The suggestion engine's rule for one profile against one job (rule-based, no score).
+ * A profile matches when the job specialty is its main or an additional specialty; "experience" and "country"
+ * are extra reasons. Used by the suggestions list and by saved-list relevance so both always agree.
+ */
+export function matchAgainstJob(p: MatchProfile, job: MatchJob): JobMatch {
+  const primary = p.primarySpecialtyId === job.specialtyId;
+  const additional = !primary && p.additionalSpecialtyIds.includes(job.specialtyId);
+  const min = job.minYearsExperience ?? 0;
+  // 0 = meets the minimum, 1 = below it, 2 = unknown
+  const expRank = p.yearsOfExperience == null ? 2 : p.yearsOfExperience >= min ? 0 : 1;
+  const country = p.preferredCountryIds.includes(job.countryId);
+  const matches = primary || additional;
+  const matchedOn: SuggestionMatch[] = [];
+  if (primary) matchedOn.push("primary");
+  else if (additional) matchedOn.push("additional");
+  if (expRank === 0) matchedOn.push("experience");
+  if (country) matchedOn.push("country");
+  return { matches, primary, expRank, country, matchedOn };
+}
 
 function notFound() {
   return Object.assign(new Error("Job not found."), { statusCode: 404, code: "NOT_FOUND" });
@@ -32,16 +77,14 @@ export async function getCandidateSuggestions(jobId: string, page: number): Prom
   if (!job) throw notFound();
 
   const profiles = await prisma.doctorProfile.findMany({
-    where: {
-      isAvailable: true,
-      user: { status: "APPROVED", role: "DOCTOR" },
-      candidacies: { none: { jobId: job.id } },
-      OR: [{ primarySpecialtyId: job.specialtyId }, { additionalSpecialties: { some: { id: job.specialtyId } } }],
-    },
+    where: suggestionWhere(job),
     select: {
       id: true,
       fullName: true,
+      jobTitle: true,
+      isAvailable: true,
       yearsOfExperience: true,
+      _count: { select: { educations: true, licenses: true, documents: true } },
       primarySpecialtyId: true,
       updatedAt: true,
       primarySpecialty: { select: { nameEn: true } },
@@ -49,16 +92,13 @@ export async function getCandidateSuggestions(jobId: string, page: number): Prom
     },
   });
 
-  const min = job.minYearsExperience ?? 0;
   const ranked = profiles.map((p) => {
-    const primary = p.primarySpecialtyId === job.specialtyId;
-    // 0 = meets the minimum, 1 = below it, 2 = unknown
-    const expRank = p.yearsOfExperience == null ? 2 : p.yearsOfExperience >= min ? 0 : 1;
-    const country = p.preferredCountries.length > 0;
-    const matchedOn: SuggestionMatch[] = [primary ? "primary" : "additional"];
-    if (expRank === 0) matchedOn.push("experience");
-    if (country) matchedOn.push("country");
-    return { p, primary, expRank, country, matchedOn };
+    // Every profile here already matches the specialty (suggestionWhere), so "additional" covers the non-primary case.
+    const m = matchAgainstJob(
+      { primarySpecialtyId: p.primarySpecialtyId, additionalSpecialtyIds: p.primarySpecialtyId === job.specialtyId ? [] : [job.specialtyId], yearsOfExperience: p.yearsOfExperience, preferredCountryIds: p.preferredCountries.map((c) => c.id) },
+      job,
+    );
+    return { p, ...m };
   });
 
   ranked.sort(
@@ -79,9 +119,15 @@ export async function getCandidateSuggestions(jobId: string, page: number): Prom
       fullName: p.fullName,
       specialty: p.primarySpecialty?.nameEn ?? null,
       yearsOfExperience: p.yearsOfExperience,
+      jobTitle: p.jobTitle,
+      isAvailable: p.isAvailable,
+      qualifications: p._count.educations,
+      licenses: p._count.licenses,
+      documents: p._count.documents,
       matchedOn,
     })),
     page: safePage,
     hasMore: ranked.length > start + SUGGESTIONS_PAGE_SIZE,
+    total: ranked.length,
   };
 }

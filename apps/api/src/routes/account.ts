@@ -2,6 +2,7 @@ import { Router, type Request, type Response, type NextFunction } from "express"
 import { prisma } from "../lib/prisma";
 import { getAuthenticatedUser } from "./auth";
 import { hashPassword, verifyPassword } from "../lib/security";
+import { passwordPolicyError } from "../lib/password-policy";
 
 export const accountRouter = Router();
 
@@ -168,8 +169,8 @@ accountRouter.post("/change-password", async (req: Request, res: Response) => {
       return;
     }
 
-    if (newPassword.length < 8) {
-      res.status(400).json({ status: "error", message: "Password must be at least 8 characters long." });
+    if (passwordPolicyError(newPassword)) {
+      res.status(400).json({ status: "error", message: passwordPolicyError(newPassword), code: "WEAK_PASSWORD" });
       return;
     }
 

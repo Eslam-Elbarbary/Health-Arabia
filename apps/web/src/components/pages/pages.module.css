@@ -2317,8 +2317,9 @@
   animation: settle-in 1.8s var(--ease-out) var(--enter-delay) both;
 }
 
+/* Above the fold: visible from the first frame, with a short settle (no fade from opacity 0) */
 .pageHeroContent > * {
-  animation: rise-in 0.8s var(--ease-out) var(--enter-delay) both;
+  animation: enter-settle 0.8s var(--ease-out) var(--enter-delay) both;
 }
 
 .pageHeroContent > :nth-child(2) {

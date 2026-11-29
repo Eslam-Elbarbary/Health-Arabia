@@ -4,7 +4,9 @@ import { prisma } from "../lib/prisma";
 import { requirePlatformAdmin } from "./admin-accounts";
 import { recordAdminIdentityRead } from "../lib/admin-audit";
 import { generateCandidateCode, lockPublishedJob, transitionCandidates, withCandidateCodeRetry } from "../lib/candidates";
-import { getCandidateSuggestions } from "../lib/candidate-suggestions";
+import { getCandidateSuggestions, matchAgainstJob, type SuggestionMatch } from "../lib/candidate-suggestions";
+import { itemStage } from "../lib/hiring";
+import { recruitmentFields } from "../lib/recruitment";
 
 // Platform screening of job candidates (spec "Flow" 2-3):
 //   /admin/jobs/:jobId/...   list, suggestions, recommend
@@ -109,9 +111,14 @@ adminJobCandidatesRouter.get("/candidates", async (req: Request, res: Response) 
           orderBy: { createdAt: "desc" },
           take: 1,
           select: {
+            id: true,
             status: true,
+            closedAt: true,
+            offerStatus: true,
             hireRequestId: true,
-            identityRelease: { select: { status: true, doctorConsentStatus: true, conversation: { select: { id: true } } } },
+            identityRelease: {
+              select: { id: true, status: true, doctorIdentityVisible: true, hospitalIdentityVisible: true, communicationEnabled: true, conversation: { select: { id: true } } },
+            },
           },
         },
       },
@@ -142,11 +149,15 @@ adminJobCandidatesRouter.get("/candidates", async (req: Request, res: Response) 
         forwardedAt: c.forwardedAt,
         decisionNote: c.decisionNote,
         createdAt: c.createdAt,
+        ...recruitmentFields({ status: c.status }, c.hireRequestItems[0] ?? null, "ADMIN"),
         hire: c.hireRequestItems[0]
           ? {
               hireRequestId: c.hireRequestItems[0].hireRequestId,
+              itemId: c.hireRequestItems[0].id,
               itemStatus: c.hireRequestItems[0].status,
-              consent: c.hireRequestItems[0].identityRelease?.doctorConsentStatus ?? null,
+              stage: itemStage(c.hireRequestItems[0]),
+              releaseId: c.hireRequestItems[0].identityRelease?.id ?? null,
+              offer: c.hireRequestItems[0].offerStatus ?? null,
               release: c.hireRequestItems[0].identityRelease?.status ?? null,
               hasChat: !!c.hireRequestItems[0].identityRelease?.conversation,
             }
@@ -210,7 +221,10 @@ async function loadRecommendJob(jobId: string): Promise<RecommendJob> {
   return job;
 }
 
-function recommendEligibility(p: RecommendProfile, existing: Set<string>): RecommendEligibility {
+function recommendEligibility(
+  p: Pick<RecommendProfile, "id" | "isAvailable" | "yearsOfExperience"> & { user: { status: string } },
+  existing: Set<string>,
+): RecommendEligibility {
   if (existing.has(p.id)) return "ALREADY_CANDIDATE";
   if (p.user.status !== "APPROVED") return "NOT_APPROVED";
   if (!p.isAvailable) return "NOT_AVAILABLE";
@@ -233,6 +247,7 @@ async function recommendProfessionals(
   job: RecommendJob,
   eligible: RecommendProfile[],
   onExisting: "fail" | "skip",
+  auditContext: Record<string, string> = {},
 ): Promise<{ created: number; alreadyCandidate: string[] }> {
   if (eligible.length === 0) return { created: 0, alreadyCandidate: [] };
   const jobId = job.id;
@@ -281,7 +296,7 @@ async function recommendProfessionals(
           action: "CANDIDATE_RECOMMENDED",
           entityType: "JobCandidate",
           entityId: c.id,
-          metadata: { jobId, facilityId: job.facilityId, doctorId: c.doctorId },
+          metadata: { jobId, facilityId: job.facilityId, doctorId: c.doctorId, ...auditContext },
         })),
       });
       await notifyFacilities(tx, rows.map(() => ({ facilityUserId: job.facility.userId, jobId, jobTitle: job.title })));
@@ -321,7 +336,13 @@ type RecommendSkip = { doctorId: string; name: string | null; reason: RecommendE
  * Skip mode shared by recommend-list and recommend-to-job: ineligible profiles are pushed onto `skipped`
  * with their reason; the eligible ones go through recommendProfessionals(..., "skip").
  */
-async function recommendSkipping(adminId: string, job: RecommendJob, profiles: RecommendProfile[], skipped: RecommendSkip[]): Promise<{ created: number }> {
+async function recommendSkipping(
+  adminId: string,
+  job: RecommendJob,
+  profiles: RecommendProfile[],
+  skipped: RecommendSkip[],
+  auditContext: Record<string, string> = {},
+): Promise<{ created: number }> {
   const existing = await existingCandidateIds(job.id, profiles.map((p) => p.id));
   const eligible: RecommendProfile[] = [];
   for (const p of profiles) {
@@ -330,7 +351,7 @@ async function recommendSkipping(adminId: string, job: RecommendJob, profiles: R
     else skipped.push({ doctorId: p.id, name: p.fullName, reason });
   }
   if (eligible.length > LIST_MAX) throw httpError(400, "INVALID_INPUT", `At most ${LIST_MAX} professionals per request. Select fewer.`);
-  const { created, alreadyCandidate } = await recommendProfessionals(adminId, job, eligible, "skip");
+  const { created, alreadyCandidate } = await recommendProfessionals(adminId, job, eligible, "skip", auditContext);
   for (const id of alreadyCandidate) {
     const p = eligible.find((e) => e.id === id);
     skipped.push({ doctorId: id, name: p?.fullName ?? null, reason: "ALREADY_CANDIDATE" });
@@ -338,13 +359,22 @@ async function recommendSkipping(adminId: string, job: RecommendJob, profiles: R
   return { created };
 }
 
+const listMemberSelect = {
+  ...recommendProfileSelect,
+  cvId: true,
+  additionalSpecialties: { select: { id: true } },
+  preferredCountries: { select: { id: true } },
+  residenceWorldCountry: { select: { nameEn: true } },
+  _count: { select: { educations: true, licenses: true, documents: true } },
+} as const;
+
 async function loadListMembers(listId: unknown) {
   if (typeof listId !== "string" || !UUID_RE.test(listId)) throw httpError(400, "INVALID_INPUT", "listId must be a list id.");
-  const list = await prisma.healthcareList.findUnique({ where: { id: listId }, select: { id: true, name: true } });
+  const list = await prisma.healthcareList.findUnique({ where: { id: listId }, select: { id: true, name: true, description: true } });
   if (!list) throw httpError(404, "NOT_FOUND", "List not found.");
   const members = await prisma.healthcareListMember.findMany({
     where: { listId },
-    select: { doctor: { select: recommendProfileSelect } },
+    select: { doctor: { select: listMemberSelect } },
   });
   const profiles = members.map((m) => m.doctor).sort((a, b) => a.fullName.localeCompare(b.fullName));
   return { list, profiles };
@@ -354,36 +384,175 @@ async function loadListMembers(listId: unknown) {
 // GET /api/admin/jobs/:jobId/candidates/list-preview?listId=
 // Members of a Healthcare list with their eligibility for this job.
 // ---------------------------------------------------------------------------
+// Optional filters (all backward compatible: without them the response is the full list sorted by name):
+//   q (name / job title), show=matching|all, eligibleOnly=1, page + limit (paged, ranked for the job).
 adminJobCandidatesRouter.get("/candidates/list-preview", async (req: Request, res: Response) => {
   try {
     const jobId = String(req.params.jobId);
-    const job = await prisma.job.findUnique({ where: { id: jobId }, select: { id: true, status: true } });
+    const job = await prisma.job.findUnique({ where: { id: jobId }, select: { id: true, status: true, specialtyId: true, countryId: true, minYearsExperience: true } });
     if (!job) throw httpError(404, "NOT_FOUND", "Job not found.");
     const { list, profiles } = await loadListMembers(req.query.listId);
     const existing = await existingCandidateIds(jobId, profiles.map((p) => p.id));
-    const items = profiles.map((p) => ({
-      doctorId: p.id,
-      name: p.fullName,
-      specialty: p.primarySpecialty?.nameEn ?? null,
-      jobTitle: p.jobTitle,
-      yearsOfExperience: p.yearsOfExperience,
-      eligibility: recommendEligibility(p, existing),
-    }));
+    const all = profiles.map((p) => {
+      const m = matchAgainstJob(
+        {
+          primarySpecialtyId: p.primarySpecialtyId,
+          additionalSpecialtyIds: p.additionalSpecialties.map((x) => x.id),
+          yearsOfExperience: p.yearsOfExperience,
+          preferredCountryIds: p.preferredCountries.map((x) => x.id),
+        },
+        job,
+      );
+      return {
+        doctorId: p.id,
+        userId: p.userId,
+        name: p.fullName,
+        specialty: p.primarySpecialty?.nameEn ?? null,
+        jobTitle: p.jobTitle,
+        yearsOfExperience: p.yearsOfExperience,
+        eligibility: recommendEligibility(p, existing),
+        matches: m.matches,
+        matchedOn: m.matchedOn,
+        rank: m,
+        residence: p.residenceWorldCountry?.nameEn ?? null,
+        hasCv: !!p.cvId,
+        qualifications: p._count.educations,
+        licenses: p._count.licenses,
+        documents: p._count.documents,
+      };
+    });
+
+    const q = typeof req.query.q === "string" ? req.query.q.trim().toLowerCase().slice(0, 100) : "";
+    const matchingOnly = req.query.show === "matching";
+    const eligibleOnly = req.query.eligibleOnly === "1";
+    const paged = req.query.page !== undefined;
+    let rows = all.filter(
+      (i) =>
+        (!q || i.name.toLowerCase().includes(q) || (i.jobTitle ?? "").toLowerCase().includes(q)) &&
+        (!matchingOnly || i.matches) &&
+        (!eligibleOnly || i.eligibility === "ELIGIBLE"),
+    );
+    if (paged) {
+      // Eligible matching members first (same order as the suggestions), then other eligible, then the rest.
+      const tier = (i: (typeof rows)[number]) => (i.eligibility === "ELIGIBLE" ? (i.matches ? 0 : 1) : i.matches ? 2 : 3);
+      rows = [...rows].sort(
+        (a, b) =>
+          tier(a) - tier(b) ||
+          Number(b.rank.primary) - Number(a.rank.primary) ||
+          a.rank.expRank - b.rank.expRank ||
+          Number(b.rank.country) - Number(a.rank.country) ||
+          a.name.localeCompare(b.name),
+      );
+    }
+    const limit = Math.min(50, Math.max(1, parseInt(String(req.query.limit ?? "20"), 10) || 20));
+    const page = Math.max(1, parseInt(String(req.query.page ?? "1"), 10) || 1);
+    const visible = paged ? rows.slice((page - 1) * limit, page * limit) : rows;
+
     await recordAdminIdentityRead({
       actorId: (req as any).adminUser.id,
       entityType: "User",
-      entityIds: profiles.map((p) => p.userId),
+      entityIds: visible.map((p) => p.userId),
       context: "GET /api/admin/jobs/:jobId/candidates/list-preview",
     });
     res.json({
       status: "success",
-      list: { id: list.id, name: list.name, memberCount: items.length },
+      list: { id: list.id, name: list.name, description: list.description, memberCount: all.length },
       jobOpen: job.status === "PUBLISHED",
-      eligibleCount: items.filter((i) => i.eligibility === "ELIGIBLE").length,
-      items,
+      eligibleCount: all.filter((i) => i.eligibility === "ELIGIBLE").length,
+      matchingCount: all.filter((i) => i.matches).length,
+      eligibleMatchingCount: all.filter((i) => i.matches && i.eligibility === "ELIGIBLE").length,
+      alreadyCount: all.filter((i) => i.eligibility === "ALREADY_CANDIDATE").length,
+      items: visible.map(({ userId, rank, ...i }) => i),
+      meta: { page: paged ? page : 1, limit: paged ? limit : rows.length, total: rows.length, totalPages: paged ? Math.max(1, Math.ceil(rows.length / limit)) : 1 },
     });
   } catch (error) {
     sendError(res, error, "Failed to load the list.");
+  }
+});
+
+// ---------------------------------------------------------------------------
+// GET /api/admin/jobs/:jobId/candidates/lists
+// Every saved Healthcare list (lists are shared between admins) with its relevance for this job:
+// members, members matching the job (suggestion rule), eligible matching members not yet on the job,
+// members already on the job, and the matching reasons. Two queries in total (lists+members, existing candidates).
+// Ranked by eligible matching members, then matching members, then eligible members, then latest update.
+// Saved searches (dynamic filters) are not lists and are not included here.
+// ---------------------------------------------------------------------------
+adminJobCandidatesRouter.get("/candidates/lists", async (req: Request, res: Response) => {
+  try {
+    const jobId = String(req.params.jobId);
+    if (!UUID_RE.test(jobId)) throw httpError(404, "NOT_FOUND", "Job not found.");
+    const job = await prisma.job.findUnique({ where: { id: jobId }, select: { id: true, status: true, specialtyId: true, countryId: true, minYearsExperience: true } });
+    if (!job) throw httpError(404, "NOT_FOUND", "Job not found.");
+    const lists = await prisma.healthcareList.findMany({
+      select: {
+        id: true,
+        name: true,
+        description: true,
+        updatedAt: true,
+        members: {
+          select: {
+            addedAt: true,
+            doctor: {
+              select: {
+                id: true,
+                primarySpecialtyId: true,
+                yearsOfExperience: true,
+                isAvailable: true,
+                user: { select: { status: true } },
+                additionalSpecialties: { where: { id: job.specialtyId }, select: { id: true } },
+                preferredCountries: { where: { id: job.countryId }, select: { id: true } },
+              },
+            },
+          },
+        },
+      },
+    });
+    const doctorIds = [...new Set(lists.flatMap((l) => l.members.map((m) => m.doctor.id)))];
+    const existing = doctorIds.length ? await existingCandidateIds(job.id, doctorIds) : new Set<string>();
+
+    const items = lists.map((l) => {
+      const reasons: Record<SuggestionMatch, number> = { primary: 0, additional: 0, experience: 0, country: 0 };
+      let matching = 0, eligible = 0, eligibleMatching = 0, already = 0;
+      let last = l.updatedAt.getTime();
+      for (const { addedAt, doctor: d } of l.members) {
+        last = Math.max(last, addedAt.getTime());
+        const m = matchAgainstJob(
+          { primarySpecialtyId: d.primarySpecialtyId, additionalSpecialtyIds: d.additionalSpecialties.map((x) => x.id), yearsOfExperience: d.yearsOfExperience, preferredCountryIds: d.preferredCountries.map((x) => x.id) },
+          job,
+        );
+        const e = recommendEligibility(d, existing);
+        if (m.matches) matching++;
+        if (e === "ALREADY_CANDIDATE") already++;
+        if (e === "ELIGIBLE") eligible++;
+        if (e === "ELIGIBLE" && m.matches) {
+          eligibleMatching++;
+          for (const r of m.matchedOn) reasons[r]++;
+        }
+      }
+      return {
+        id: l.id,
+        name: l.name,
+        description: l.description,
+        memberCount: l.members.length,
+        matchingCount: matching,
+        eligibleMatchingCount: eligibleMatching,
+        eligibleCount: eligible,
+        alreadyCount: already,
+        reasons,
+        lastUpdatedAt: new Date(last).toISOString(),
+      };
+    });
+    items.sort(
+      (a, b) =>
+        b.eligibleMatchingCount - a.eligibleMatchingCount ||
+        b.matchingCount - a.matchingCount ||
+        b.eligibleCount - a.eligibleCount ||
+        b.lastUpdatedAt.localeCompare(a.lastUpdatedAt),
+    );
+    res.json({ status: "success", jobOpen: job.status === "PUBLISHED", items });
+  } catch (error) {
+    sendError(res, error, "Failed to load the saved lists.");
   }
 });
 
@@ -408,10 +577,163 @@ adminJobCandidatesRouter.post("/candidates/recommend-list", async (req: Request,
       profiles = members.filter((m) => wanted.has(m.id));
     }
 
-    const { created } = await recommendSkipping(adminUser.id, job, profiles, skipped);
+    // The list id is kept in the admin audit log only; the candidate row and everything hospitals see stay source-neutral.
+    const { created } = await recommendSkipping(adminUser.id, job, profiles, skipped, { via: "HEALTHCARE_LIST", listId: String(req.body.listId) });
     res.json({ status: "success", created, skipped });
   } catch (error) {
     sendError(res, error, "Failed to recommend professionals.");
+  }
+});
+
+// ---------------------------------------------------------------------------
+// GET /api/admin/candidates/:id
+// Everything the admin needs about one candidate on one job: contact, documents, source, hire stage
+// (disclosure + offer, tracked separately) and a timeline. Admin only; the source never leaves this API.
+// ---------------------------------------------------------------------------
+adminCandidatesRouter.get("/:id", async (req: Request, res: Response) => {
+  try {
+    const id = String(req.params.id);
+    if (!/^[0-9a-f-]{36}$/i.test(id)) {
+      res.status(404).json({ status: "error", code: "NOT_FOUND", message: "Candidate not found." });
+      return;
+    }
+    const c = await prisma.jobCandidate.findUnique({
+      where: { id },
+      include: {
+        anonymousSpecialty: { select: { nameEn: true } },
+        job: { select: { id: true, title: true, status: true, facility: { select: { name: true } } } },
+        application: { select: { id: true, submittedAt: true, documents: { include: { file: true } }, submission: { include: { cv: true } } } },
+        doctor: {
+          include: {
+            user: { select: { email: true, mobileE164: true, status: true } },
+            primarySpecialty: { select: { nameEn: true } },
+            nationalityCountry: { select: { nameEn: true } },
+            residenceWorldCountry: { select: { nameEn: true } },
+            cv: true,
+            documents: { include: { file: true }, orderBy: { createdAt: "asc" } },
+            licenses: { select: { licenseType: true, issuingAuthority: true, registrationNumber: true, expiryDate: true } },
+          },
+        },
+        hireRequestItems: {
+          orderBy: { createdAt: "desc" },
+          include: { identityRelease: { include: { conversation: { select: { id: true, status: true } } } } },
+        },
+      },
+    });
+    if (!c) {
+      res.status(404).json({ status: "error", code: "NOT_FOUND", message: "Candidate not found." });
+      return;
+    }
+    const item = c.hireRequestItems[0] ?? null;
+    const relatedIds = [c.id, ...c.hireRequestItems.map((i) => i.id), ...c.hireRequestItems.flatMap((i) => (i.identityRelease ? [i.identityRelease.id] : []))];
+    if (c.applicationId) relatedIds.push(c.applicationId);
+    const history = await prisma.auditLog.findMany({
+      where: { entityId: { in: relatedIds }, action: { notIn: ["ADMIN_VIEWED_DOCTOR_IDENTITY", "VIEW_REVEALED_IDENTITY", "DOWNLOAD_REVEALED_CV"] } },
+      orderBy: { createdAt: "asc" },
+      include: { actor: { select: { displayName: true, email: true, role: true } } },
+    });
+    await recordAdminIdentityRead({
+      actorId: (req as any).adminUser.id,
+      entityType: "JobCandidate",
+      entityIds: [c.id],
+      context: "GET /api/admin/candidates/:id",
+    });
+    // category: CV / CERTIFICATE / DATAFLOW (shared with the hospital after doctor disclosure) or APPLICATION (admin only)
+    const fileRow = (f: { id: string; originalName: string; sizeBytes: number | bigint | null }, label: string, category: string) => ({
+      id: f.id,
+      label,
+      category,
+      sharedWithHospitalAfterDisclosure: category !== "APPLICATION",
+      name: f.originalName,
+      sizeBytes: f.sizeBytes == null ? null : Number(f.sizeBytes),
+      url: `/api/files/${f.id}/download`,
+    });
+    const appCv = c.application?.submission?.cv ?? null;
+    const documents = [
+      ...(c.doctor.cv ? [fileRow(c.doctor.cv, "CV", "CV")] : []),
+      ...(appCv && appCv.id !== c.doctor.cv?.id ? [fileRow(appCv, "CV submitted with the application", "APPLICATION")] : []),
+      ...c.doctor.documents.map((d) => fileRow(d.file, d.title, d.type)),
+      ...(c.application?.documents ?? []).filter((d) => !c.doctor.documents.some((x) => x.fileId === d.fileId)).map((d) => fileRow(d.file, "Application document", "APPLICATION")),
+    ];
+    // Hospital interest is the creation of a hire-request item: show it in the timeline too.
+    const interestEvents = c.hireRequestItems.map((i) => ({ action: "HOSPITAL_INTERESTED", at: i.createdAt, actor: c.job.facility.name, actorRole: "FACILITY", note: null as string | null, changes: [] as string[] }));
+    res.json({
+      status: "success",
+      candidate: {
+        id: c.id,
+        candidateCode: c.candidateCode,
+        source: c.source,
+        status: c.status,
+        applicationId: c.applicationId,
+        appliedAt: c.application?.submittedAt ?? null,
+        createdAt: c.createdAt,
+        forwardedAt: c.forwardedAt,
+        decisionNote: c.decisionNote,
+        job: { id: c.job.id, title: c.job.title, status: c.job.status, hospital: c.job.facility.name },
+        doctor: {
+          id: c.doctor.id,
+          fullName: c.doctor.fullName,
+          jobTitle: c.doctor.jobTitle,
+          specialty: c.doctor.primarySpecialty?.nameEn ?? c.anonymousSpecialty.nameEn,
+          yearsOfExperience: c.doctor.yearsOfExperience,
+          email: c.doctor.user.email,
+          phone: c.doctor.user.mobileE164,
+          accountStatus: c.doctor.user.status,
+          nationality: c.doctor.nationalityCountry?.nameEn ?? null,
+          residence: c.doctor.residenceWorldCountry?.nameEn ?? null,
+        },
+        documents,
+        licenses: c.doctor.licenses,
+        hire: item
+          ? {
+              hireRequestId: item.hireRequestId,
+              itemId: item.id,
+              itemStatus: item.status,
+              stage: itemStage(item),
+              closedAt: item.closedAt,
+              disclosure: item.identityRelease
+                ? {
+                    id: item.identityRelease.id,
+                    status: item.identityRelease.status,
+                    doctorIdentityVisible: item.identityRelease.doctorIdentityVisible,
+                    hospitalIdentityVisible: item.identityRelease.hospitalIdentityVisible,
+                    communicationEnabled: item.identityRelease.communicationEnabled,
+                    decidedAt: item.identityRelease.decidedAt,
+                    decisionNote: item.identityRelease.decisionNote,
+                    conversationId: item.identityRelease.conversation?.id ?? null,
+                    conversationStatus: item.identityRelease.conversation?.status ?? null,
+                  }
+                : null,
+              offer: {
+                status: item.offerStatus,
+                offeredAt: item.offeredAt,
+                note: item.offerNote,
+                respondedAt: item.offerRespondedAt,
+                responseNote: item.offerResponseNote,
+              },
+            }
+          : null,
+        ...recruitmentFields({ status: c.status, jobStatus: c.job.status }, item, "ADMIN"),
+        timeline: [
+          ...history.map((h) => {
+            const m = (h.metadata ?? {}) as Record<string, any>;
+            const v = [m.note, m.decisionNote, m.reason, m.reasonNote].find((x) => typeof x === "string" && x.trim());
+            // Permission changes: which switch moved, e.g. "doctorIdentityVisible:on".
+            const changes: string[] = [];
+            if (h.action === "RECRUITMENT_PERMISSIONS_CHANGED" && m.before && m.after) {
+              for (const k of ["doctorIdentityVisible", "hospitalIdentityVisible", "communicationEnabled"]) {
+                if (m.before[k] !== m.after[k]) changes.push(`${k}:${m.after[k] ? "on" : "off"}`);
+              }
+              if (m.offerWithdrawn) changes.push("offerWithdrawn");
+            }
+            return { action: h.action, at: h.createdAt, actor: h.actor ? (h.actor.displayName ?? h.actor.email) : "System", actorRole: h.actor?.role ?? null, note: (v as string | undefined) ?? null, changes };
+          }),
+          ...interestEvents,
+        ].sort((x, y) => new Date(x.at).getTime() - new Date(y.at).getTime()),
+      },
+    });
+  } catch (error) {
+    sendError(res, error, "Failed to load the candidate.");
   }
 });
 

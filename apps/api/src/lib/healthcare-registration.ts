@@ -59,6 +59,10 @@ type FileClaimTx = {
  * Takes ownership of an uploaded private file for a new account. Registration uploads are anonymous until this
  * point, so a file may only be claimed when it is unowned and of the expected kind. A file already owned by someone
  * else, of another kind, or missing is rejected (never silently ignored).
+ *
+ * `uploaderId` is the signed-in user (if any) whose browser made the upload: the upload endpoint records the signed-in
+ * user as the owner, so a registration started from a browser that already has a session (for example an admin
+ * registering a test doctor) still owns its own files and may claim them. Files of anyone else stay unclaimable.
  */
 export async function claimUploadedFile(
   tx: FileClaimTx,
@@ -66,6 +70,7 @@ export async function claimUploadedFile(
   kinds: FileKind[],
   ownerId: string,
   field: string,
+  uploaderId: string | null = null,
 ): Promise<{ id: string; originalName: string }> {
   if (typeof fileId !== "string" || !fileId) {
     throw new RegistrationInputError(`A file is required for ${field}.`, "MISSING_FILE", field);
@@ -73,7 +78,9 @@ export async function claimUploadedFile(
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(fileId)) {
     throw new RegistrationInputError(`The uploaded file for ${field} is not available. Please upload it again.`, "INVALID_FILE", field);
   }
-  const file = await tx.fileAsset.findFirst({ where: { id: fileId, ownerId: null, kind: { in: kinds } } });
+  const file = await tx.fileAsset.findFirst({
+    where: { id: fileId, kind: { in: kinds }, OR: uploaderId ? [{ ownerId: null }, { ownerId: uploaderId }] : [{ ownerId: null }] },
+  });
   if (!file) {
     throw new RegistrationInputError(`The uploaded file for ${field} is not available. Please upload it again.`, "INVALID_FILE", field);
   }

@@ -1,6 +1,8 @@
 import { tr } from "./i18n";
 import { useState, useEffect } from "react";
 import { HiringDeskPage } from "./pages/HiringDeskPage";
+import { RecruitmentPage } from "./pages/RecruitmentPage";
+import { RecruitmentJobPage } from "./pages/RecruitmentJobPage";
 import { MediaPage } from "./components/MediaPicker";
 import type { AdminUser } from "./types";
 import { getCurrentAdmin, logoutAdmin, getBadgeCounts } from "./api";
@@ -10,6 +12,7 @@ import { CountriesListPage, CountryCreatePage, CountryDetailPage } from "./pages
 import { SettingsPage } from "./pages/SettingsPage";
 import { AdminShell } from "./components/AdminShell";
 import { AdminLoginForm } from "./components/AdminLoginForm";
+import { AdminPasswordReset } from "./components/AdminPasswordReset";
 import { ReviewQueuePage } from "./pages/ReviewQueuePage";
 import { AccountDetailPage } from "./pages/AccountDetailPage";
 import { FacilityChangeQueuePage } from "./pages/FacilityChangeQueuePage";
@@ -49,6 +52,7 @@ function DashboardContent() {
   const [pendingJobsCount, setPendingJobsCount] = useState<number>(0);
   const [pendingHiresCount, setPendingHiresCount] = useState<number>(0);
   const [hiringDeskCount, setHiringDeskCount] = useState<number>(0);
+  const [recruitmentCount, setRecruitmentCount] = useState<number>(0);
   const [newContactCount, setNewContactCount] = useState<number>(0);
   const [placementsReadyCount, setPlacementsReadyCount] = useState<number>(0);
   const [deletionOpenCount, setDeletionOpenCount] = useState<number>(0);
@@ -90,6 +94,7 @@ function DashboardContent() {
       setPendingJobsCount(c.jobsPending);
       setPendingHiresCount(c.releasesToDecide);
       setHiringDeskCount(c.jobsPending + (c.applicantsToReview ?? 0) + c.releasesToDecide + c.placementsReady);
+      setRecruitmentCount(c.recruitmentNeedsAction ?? 0);
       setNewContactCount(c.contactNew);
       setPlacementsReadyCount(c.placementsReady);
       setDeletionOpenCount(c.deletionOpen);
@@ -140,8 +145,12 @@ function DashboardContent() {
   }
 
   if (!currentUser) {
+    if (path === "/forgot-password" || path === "/reset-password") {
+      return <AdminPasswordReset mode={path === "/reset-password" ? "confirm" : "request"} onBackToLogin={() => navigate("/login", { replace: true })} />;
+    }
     return (
       <AdminLoginForm
+        onForgotPassword={() => navigate("/forgot-password")}
         onLoginSuccess={(user) => {
           setCurrentUser(user);
           navigate("/overview", { replace: true });
@@ -162,6 +171,7 @@ function DashboardContent() {
       pendingJobsCount={pendingJobsCount}
       pendingHiresCount={pendingHiresCount}
       hiringDeskCount={hiringDeskCount}
+      recruitmentCount={recruitmentCount}
       newContactCount={newContactCount}
       placementsReadyCount={placementsReadyCount}
       deletionOpenCount={deletionOpenCount}
@@ -229,6 +239,10 @@ function DashboardContent() {
         <OverviewPage />
       ) : path === "/hiring" ? (
         <HiringDeskPage />
+      ) : path === "/recruitment/jobs/:id" && params.id ? (
+        <RecruitmentJobPage jobId={params.id} />
+      ) : path === "/recruitment" ? (
+        <RecruitmentPage />
       ) : path === "/media" ? (
         <MediaPage />
       ) : path === "/directory" ? (

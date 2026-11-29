@@ -1,3 +1,5 @@
+import { ITEM_DISCLOSURE_PENDING, ITEM_OFFER_WAITING, ITEM_READY_TO_RECORD_HIRE, ITEM_OFFER_DECLINED_OPEN } from "../lib/hiring";
+import { NEEDS_ADMIN } from "./admin-recruitment";
 import { Router, type Request, type Response } from "express";
 import type { ContactSubmissionStatus } from "../generated/prisma/client";
 import { prisma } from "../lib/prisma";
@@ -17,7 +19,7 @@ const limitOf = (req: Request, max = 100, def = 25) => Math.min(max, Math.max(1,
 // ---------------------------------------------------------------------------
 adminPlatformRouter.get("/badge-counts", async (_req: Request, res: Response) => {
   try {
-    const [pendingAccounts, pendingHealthcare, pendingHospitals, pendingSubscriptions, doctorChanges, facilityChanges, jobsPending, releasesToDecide, placementsReady, contactNew, deletionOpen, applicantsToReview] = await Promise.all([
+    const [pendingAccounts, pendingHealthcare, pendingHospitals, pendingSubscriptions, doctorChanges, facilityChanges, jobsPending, releasesToDecide, placementsReady, contactNew, deletionOpen, applicantsToReview, recruitmentNeedsAction] = await Promise.all([
       prisma.user.count({ where: { role: { in: ["DOCTOR", "FACILITY"] }, status: "PENDING_REVIEW" } }),
       prisma.user.count({ where: { role: "DOCTOR", status: "PENDING_REVIEW" } }),
       prisma.user.count({ where: { role: "FACILITY", status: "PENDING_REVIEW" } }),
@@ -25,15 +27,14 @@ adminPlatformRouter.get("/badge-counts", async (_req: Request, res: Response) =>
       prisma.doctorProfileChangeRequest.count({ where: { status: "PENDING" } }),
       prisma.facilityProfileChangeRequest.count({ where: { status: "PENDING" } }),
       prisma.job.count({ where: { status: "PENDING_REVIEW" } }),
-      prisma.identityRelease.count({ where: { status: "PENDING", doctorConsentStatus: "GRANTED" } }),
-      prisma.hireRequestItem.count({
-        where: { status: "AGREED", identityRelease: { status: "APPROVED", doctorConsentStatus: "GRANTED", conversation: { isNot: null } } },
-      }),
+      prisma.hireRequestItem.count({ where: ITEM_DISCLOSURE_PENDING }),
+      prisma.hireRequestItem.count({ where: { OR: [ITEM_READY_TO_RECORD_HIRE, ITEM_OFFER_DECLINED_OPEN] } }),
       prisma.contactSubmission.count({ where: { status: "NEW" } }),
       prisma.accountDeletionRequest.count({ where: { status: { in: ["REQUESTED", "IN_REVIEW"] } } }),
       prisma.jobCandidate.count({ where: { status: "PLATFORM_REVIEW" } }),
+      prisma.jobCandidate.count({ where: NEEDS_ADMIN }),
     ]);
-    res.json({ status: "success", counts: { pendingAccounts, pendingHealthcare, pendingHospitals, pendingSubscriptions, doctorChanges, facilityChanges, jobsPending, releasesToDecide, placementsReady, contactNew, deletionOpen, applicantsToReview } });
+    res.json({ status: "success", counts: { pendingAccounts, pendingHealthcare, pendingHospitals, pendingSubscriptions, doctorChanges, facilityChanges, jobsPending, releasesToDecide, placementsReady, contactNew, deletionOpen, applicantsToReview, recruitmentNeedsAction } });
   } catch (error) {
     console.error("Admin badge counts error:", error);
     res.status(500).json({ status: "error", message: "Failed to load counts." });
@@ -60,7 +61,7 @@ adminPlatformRouter.get("/overview", async (req: Request, res: Response) => {
       applicationsByStatus,
       applicationsWithoutHireRequest,
       hireRequestsByStatus,
-      releasesAwaitingConsent,
+      offersAwaitingCandidate,
       releasesAwaitingDecision,
       placementsReadyToComplete,
       doctorChangesPending,
@@ -80,11 +81,10 @@ adminPlatformRouter.get("/overview", async (req: Request, res: Response) => {
       prisma.jobCandidate.groupBy({ by: ["status"], where: { source: "APPLIED" }, _count: { _all: true } }),
       prisma.application.count({ where: { NOT: { candidate: { hireRequestItems: { some: {} } } } } }),
       prisma.hireRequest.groupBy({ by: ["status"], _count: { _all: true } }),
-      prisma.identityRelease.count({ where: { status: "PENDING", doctorConsentStatus: "PENDING" } }),
-      prisma.identityRelease.count({ where: { status: "PENDING", doctorConsentStatus: "GRANTED" } }),
-      prisma.hireRequestItem.count({
-        where: { status: "AGREED", identityRelease: { status: "APPROVED", doctorConsentStatus: "GRANTED", conversation: { isNot: null } } },
-      }),
+      // Offers waiting for the candidate's own answer (was: releases waiting for doctor consent).
+      prisma.hireRequestItem.count({ where: ITEM_OFFER_WAITING }),
+      prisma.hireRequestItem.count({ where: ITEM_DISCLOSURE_PENDING }),
+      prisma.hireRequestItem.count({ where: { OR: [ITEM_READY_TO_RECORD_HIRE, ITEM_OFFER_DECLINED_OPEN] } }),
       prisma.doctorProfileChangeRequest.count({ where: { status: "PENDING" } }),
       prisma.facilityProfileChangeRequest.count({ where: { status: "PENDING" } }),
       prisma.facility.count({ where: { isListedPublicly: true, publicListingEnabledAt: { not: null }, user: { status: "APPROVED" } } }),
@@ -97,13 +97,13 @@ adminPlatformRouter.get("/overview", async (req: Request, res: Response) => {
       Object.fromEntries(rows.map((r) => [r.status, r._count._all]));
 
     // ---- Trends, all calculated from real records in the selected range
-    const [dayRows, weekRows, applied, hireRequested, consentGranted, released, hired, specialtyRows, countryRows] = await Promise.all([
+    const [dayRows, weekRows, applied, hireRequested, released, offered, hired, specialtyRows, countryRows] = await Promise.all([
       prisma.$queryRaw<Array<{ day: string; n: bigint }>>`SELECT to_char(date_trunc('day', "submittedAt"), 'YYYY-MM-DD') AS day, count(*)::bigint AS n FROM "Application" WHERE "submittedAt" >= ${since} GROUP BY 1`,
       prisma.$queryRaw<Array<{ week: string; n: bigint }>>`SELECT to_char(date_trunc('week', "createdAt"), 'YYYY-MM-DD') AS week, count(*)::bigint AS n FROM "AuditLog" WHERE action = 'PLACEMENT_COMPLETED' AND "createdAt" >= ${since} GROUP BY 1`,
       prisma.application.count({ where: { submittedAt: { gte: since } } }),
       prisma.application.count({ where: { submittedAt: { gte: since }, candidate: { hireRequestItems: { some: {} } } } }),
-      prisma.application.count({ where: { submittedAt: { gte: since }, candidate: { hireRequestItems: { some: { identityRelease: { doctorConsentStatus: "GRANTED" } } } } } }),
       prisma.application.count({ where: { submittedAt: { gte: since }, candidate: { hireRequestItems: { some: { identityRelease: { status: "APPROVED" } } } } } }),
+      prisma.application.count({ where: { submittedAt: { gte: since }, candidate: { hireRequestItems: { some: { offerStatus: { not: null } } } } } }),
       prisma.application.count({ where: { submittedAt: { gte: since }, candidate: { status: "HIRED" } } }),
       prisma.application.groupBy({ by: ["anonymousSpecialtyId"], where: { submittedAt: { gte: since } }, _count: { _all: true }, orderBy: { _count: { anonymousSpecialtyId: "desc" } }, take: 6 }),
       prisma.job.groupBy({ by: ["countryId"], where: { status: "PUBLISHED" }, _count: { _all: true }, orderBy: { _count: { countryId: "desc" } }, take: 6 }),
@@ -122,7 +122,7 @@ adminPlatformRouter.get("/overview", async (req: Request, res: Response) => {
       rangeDays: days,
       since: since.toISOString(),
       applicationsPerDay,
-      funnel: { applied, hireRequested, consentGranted, identityReleased: released, hired },
+      funnel: { applied, hireRequested, identityReleased: released, offered, hired },
       placementsCompleted: placementsPerWeek.reduce((sum, w) => sum + w.count, 0),
       placementsPerWeek,
       applicationsBySpecialty: specialtyRows.map((r) => ({ name: specialtyNames.find((s) => s.id === r.anonymousSpecialtyId)?.nameEn ?? "Unknown", count: r._count._all })),
@@ -137,7 +137,7 @@ adminPlatformRouter.get("/overview", async (req: Request, res: Response) => {
         applications: { byStatus: byStatus(applicationsByStatus), withoutHireRequest: applicationsWithoutHireRequest },
         hireRequests: {
           byStatus: byStatus(hireRequestsByStatus),
-          releasesAwaitingConsent,
+          offersAwaitingCandidate,
           releasesAwaitingDecision,
           placementsReadyToComplete,
         },

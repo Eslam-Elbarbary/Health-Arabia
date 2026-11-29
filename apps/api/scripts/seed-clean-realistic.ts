@@ -120,7 +120,7 @@ async function createFacilities(adminId: string) {
     const created = daysAgo(f.registeredDaysAgo);
     const user = await prisma.user.create({
       data: {
-        email: f.email, passwordHash: hash, displayName: f.name, role: "FACILITY", status: f.status, createdAt: created,
+        email: f.hospitalEmail, passwordHash: hash, displayName: f.name, role: "FACILITY", status: f.status, createdAt: created,
         submittedForReviewAt: created, ...(f.status === "APPROVED" ? { reviewedAt: daysAgo(f.registeredDaysAgo - 1), reviewedById: adminId } : {}),
       },
     });
@@ -128,7 +128,7 @@ async function createFacilities(adminId: string) {
     const facility = await prisma.facility.create({
       data: {
         userId: user.id, name: f.name, type: f.type, description: f.description, countryId: country.id, cityId: city.id, address: f.address,
-        employeeCount: f.employees, hospitalEmail: f.hospitalEmail, officerName: f.officer, officerPhoneCountryCode: code, officerPhone: rest.join(" "),
+        employeeCount: f.employees, hospitalEmail: f.hospitalEmail, officerName: f.officer, officerEmail: f.email, officerPhoneCountryCode: code, officerPhone: rest.join(" "),
         inquiryMessage: f.status === "PENDING_REVIEW" ? "We need emergency physicians and nurses for our new emergency wing opening next quarter." : null,
         slug: f.key, createdAt: created,
         ...(f.listed ? { isListedPublicly: true, publicListingEnabledAt: daysAgo(f.registeredDaysAgo - 2), publicListingEnabledById: adminId } : {}),
@@ -292,7 +292,7 @@ async function main() {
   const cardio = await createJob(fac.alnoor.facilityId, admin.id, {
     title: "Consultant Cardiologist", type: "doctors", specialty: "Cardiology", iso: "SA", city: "Riyadh", employment: "PERMANENT", positions: 1, minYears: 10,
     salary: [42000, 55000, "SAR"], urgent: true, status: "PUBLISHED", postedDaysAgo: 14,
-    description: "Al Noor Specialist Hospital is expanding its cardiac centre and is looking for a consultant cardiologist to lead outpatient clinics and the coronary care unit.",
+    description: "A leading private specialist hospital in Riyadh is expanding its cardiac centre and is looking for a consultant cardiologist to lead outpatient clinics and the coronary care unit.",
     requirements: ["Board certification in cardiology", "At least 10 years of experience, 4 as consultant", "Eligible for SCFHS classification"],
     responsibilities: ["Run cardiology clinics and inpatient rounds", "Supervise the coronary care unit", "Teach residents"], ...common,
   });
@@ -343,29 +343,31 @@ async function main() {
   const physioApp = await apply("tarek", physio.id, 7);
   await forward([await candOf(physioApp)]);
   const [physioItem] = await hire("alnoor", physio.id, [await candOf(physioApp)], "Strong orthopaedic background. We would like to interview.");
-  await call(pro.tarek.token, "POST", `/doctor/consent/${physioItem.identityRelease!.id}/grant`);
-  await call(adminToken, "POST", `/admin/hire-requests/releases/${physioItem.identityRelease!.id}/approve`, { decisionNote: "Consent confirmed by phone." });
+  // Disclosure is the admin's decision; the hospital makes an offer; only the professional answers it.
+  await call(adminToken, "POST", `/admin/hire-requests/releases/${physioItem.identityRelease!.id}/approve`, { decisionNote: "Strong match for the orthopaedic unit." });
+  await call(fac.alnoor.token!, "POST", `/facility/hire-requests/items/${physioItem.id}/offer`, { note: "Full-time, start 1 January, SAR 18,000 per month." });
+  await call(pro.tarek.token, "POST", `/doctor/offers/${physioItem.id}/accept`);
   await call(adminToken, "POST", `/admin/hire-requests/items/${physioItem.id}/complete-placement`, { note: "Contract signed, starts next month." });
   await call(adminToken, "POST", `/admin/jobs/${physio.id}/close`);
 
-  // ICU nurse: Maria ready to be marked hired; Reem rejected by the platform; Joseph recommended and with the hospital
+  // ICU nurse: Maria accepted the offer, ready to be recorded as hired; Reem rejected by the platform; Joseph recommended and with the hospital
   const mariaApp = await apply("maria", icu.id, 7);
   const reemApp = await apply("reem", icu.id, 2);
   await forward([await candOf(mariaApp)]);
   await call(adminToken, "POST", `/admin/candidates/${await candOf(reemApp)}/reject`, { note: "Less than the 3 years of ICU experience required." });
   await recommend(icu.id, ["joseph"]);
   const [mariaItem] = await hire("alnoor", icu.id, [await candOf(mariaApp)]);
-  await call(pro.maria.token, "POST", `/doctor/consent/${mariaItem.identityRelease!.id}/grant`);
   await call(adminToken, "POST", `/admin/hire-requests/releases/${mariaItem.identityRelease!.id}/approve`, { decisionNote: "Hospital interview scheduled." });
+  await call(fac.alnoor.token!, "POST", `/facility/hire-requests/items/${mariaItem.id}/offer`, { note: "ICU staff nurse, night rotation, housing included." });
+  await call(pro.maria.token, "POST", `/doctor/offers/${mariaItem.id}/accept`);
 
-  // Paediatrician: Layla agreed, waiting for the admin to approve the identity release; Youssef with the hospital
+  // Paediatrician: the hospital asked to hire Layla, waiting for the admin's disclosure decision; Youssef with the hospital
   const laylaApp = await apply("layla", paed.id, 9);
   const youssefApp = await apply("youssef", paed.id, 6);
   await forward([await candOf(laylaApp), await candOf(youssefApp)]);
-  const [laylaItem] = await hire("gulfcare", paed.id, [await candOf(laylaApp)], "Please share her availability for an interview next week.");
-  await call(pro.layla.token, "POST", `/doctor/consent/${laylaItem.identityRelease!.id}/grant`);
+  await hire("gulfcare", paed.id, [await candOf(laylaApp)], "Please share her availability for an interview next week.");
 
-  // Cardiologist: Ahmed waiting for review; Omar sent; Sara recommended and selected (waiting for her consent);
+  // Cardiologist: Ahmed waiting for review; Omar sent; Sara added from the database and selected (waiting for the admin's disclosure decision);
   // the hospital then asked for more candidates
   await apply("ahmed", cardio.id, 12);
   const omarApp = await apply("omar", cardio.id, 15);

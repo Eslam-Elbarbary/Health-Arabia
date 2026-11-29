@@ -112,7 +112,7 @@ async function main() {
     const mob = await api(adminToken, "POST", `${BASE}/${A}/image`, png("mobile"));
     assert(mob.status === 201 && mob.json.slide.mobileImage?.url, "mobile PNG upload -> 201");
     uploadedFiles.add(mob.json.slide.mobileImage.id);
-    const served = await fetch(`http://localhost:4000${mob.json.slide.mobileImage.url}`);
+    const served = await fetch(`${new URL(API_BASE).origin}${mob.json.slide.mobileImage.url}`);
     assert(served.status === 200, "uploaded image is served publicly");
 
     logStep("Publish + public payload");

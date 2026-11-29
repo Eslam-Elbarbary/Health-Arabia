@@ -1,4 +1,5 @@
 import { ArrowDown2, ArrowRight, Briefcase, Export, Health, Hospital, People, Profile2User, SearchNormal1, ShieldTick, Verify } from "iconsax-react";
+import { OptimizedImg } from "@/components/site/OptimizedImg";
 import Link from "next/link";
 import type {
   CtaData,
@@ -316,7 +317,7 @@ export function Partners({ section }: { section: Section<PartnersData> }) {
               <Link href={item.href ?? "#"} className={styles.partnerCard}>
                 {item.image ? (
                   <>
-                    <img src={item.image} alt="" className={styles.partnerCardImg} aria-hidden="true" />
+                    <OptimizedImg src={item.image} alt="" sizes="(max-width: 640px) 100vw, (max-width: 1100px) 50vw, 400px" className={styles.partnerCardImg} aria-hidden="true" />
                     <div className={styles.partnerCardOverlay} aria-hidden="true" />
                   </>
                 ) : null}
@@ -386,7 +387,7 @@ export function PartnerWithUs({ section }: { section: Section<PartnerWithUsData>
             <article key={card.title} className={styles.solutionCard}>
               {card.image ? (
                 <div className={styles.solutionImageWrap}>
-                  <img src={card.image} alt={card.title} className={styles.solutionImage} />
+                  <OptimizedImg src={card.image} alt={card.title} sizes="(max-width: 900px) 100vw, 600px" className={styles.solutionImage} />
                 </div>
               ) : (
                 <div className={styles.solutionImage} aria-hidden="true" />

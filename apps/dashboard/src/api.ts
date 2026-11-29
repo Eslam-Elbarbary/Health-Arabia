@@ -379,10 +379,62 @@ export async function completePlacementForItem(itemId: string, note?: string): P
   return request(`/admin/hire-requests/items/${itemId}/complete-placement`, { method: "POST", body: JSON.stringify({ note }) });
 }
 
+// ---- Recruitment V2 workspace ----
+export interface RecruitmentQuery {
+  stage?: string; outcome?: string; jobId?: string; facilityId?: string; specialtyId?: string;
+  source?: string; q?: string; needsAction?: boolean; forwarded?: boolean; page?: number; limit?: number;
+}
+export async function getRecruitment(query: RecruitmentQuery): Promise<RecruitmentListResponse> {
+  const p = new URLSearchParams();
+  for (const [k, v] of Object.entries(query)) {
+    if (v === undefined || v === "" || v === false) continue;
+    p.set(k, v === true ? "1" : String(v));
+  }
+  return request(`/admin/recruitment?${p.toString()}`);
+}
+export interface RecruitmentJobsQuery {
+  facilityId?: string; countryId?: string; specialtyId?: string; status?: string; q?: string;
+  needsCandidates?: boolean; newApplicants?: boolean; outstanding?: boolean; page?: number; limit?: number;
+}
+export async function getRecruitmentJobs(query: RecruitmentJobsQuery): Promise<import("./types").RecruitmentJobsResponse> {
+  const p = new URLSearchParams();
+  for (const [k, v] of Object.entries(query)) {
+    if (v === undefined || v === "" || v === false) continue;
+    p.set(k, v === true ? "1" : String(v));
+  }
+  return request(`/admin/recruitment/jobs?${p.toString()}`);
+}
+export async function getRecruitmentJobFilters(): Promise<import("./types").RecruitmentJobFilterOptions> {
+  return request("/admin/recruitment/jobs/filters");
+}
+export async function getRecruitmentJob(id: string): Promise<import("./types").RecruitmentJobSummary> {
+  return (await request<{ job: import("./types").RecruitmentJobSummary }>(`/admin/recruitment/jobs/${id}`)).job;
+}
+export async function getRecruitmentFilters(): Promise<RecruitmentFilterOptions> {
+  return request("/admin/recruitment/filters");
+}
+/** Change any of the three case permissions (the API enforces every rule and never closes the case). */
+export async function setRecruitmentPermissions(
+  releaseId: string,
+  changes: { doctorIdentity?: boolean; hospitalIdentity?: boolean; communication?: boolean; note?: string },
+): Promise<{ permissions: RecruitmentPermissions; previous: RecruitmentPermissions; conversationId: string | null; offerWithdrawn: boolean }> {
+  return request(`/admin/hire-requests/releases/${releaseId}/permissions`, { method: "POST", body: JSON.stringify(changes) });
+}
+
+export async function getAdminCandidate(candidateId: string): Promise<AdminCandidateDetail> {
+  const r = await request<{ candidate: AdminCandidateDetail }>(`/admin/candidates/${candidateId}`);
+  return r.candidate;
+}
+
+/** Record "not hired" (e.g. the candidate declined the offer). Never answers the offer for the candidate. */
+export async function closeItemWithoutHire(itemId: string, note: string): Promise<{ message: string }> {
+  return request(`/admin/hire-requests/items/${itemId}/close-without-hire`, { method: "POST", body: JSON.stringify({ note }) });
+}
+
 // ---------------------------------------------------------------------------
 // Candidate pipeline: platform screening, recommendations, close job
 // ---------------------------------------------------------------------------
-import type { AdminCandidate, CandidateStatus, CandidateSuggestion } from "./types";
+import type { AdminCandidate, AdminCandidateDetail, CandidateStatus, CandidateSuggestion, RecruitmentFilterOptions, RecruitmentListResponse, RecruitmentPermissions } from "./types";
 
 export async function getJobCandidates(
   jobId: string,
@@ -396,15 +448,31 @@ export async function getJobCandidates(
 export async function getCandidateSuggestions(
   jobId: string,
   page = 1,
-): Promise<{ items: CandidateSuggestion[]; page: number; hasMore: boolean }> {
-  const data = await request<{ items: CandidateSuggestion[]; page: number; hasMore: boolean }>(`/admin/jobs/${jobId}/candidate-suggestions?page=${page}`);
-  return { items: data.items, page: data.page, hasMore: data.hasMore };
+): Promise<{ items: CandidateSuggestion[]; page: number; hasMore: boolean; total?: number }> {
+  const data = await request<{ items: CandidateSuggestion[]; page: number; hasMore: boolean; total?: number }>(`/admin/jobs/${jobId}/candidate-suggestions?page=${page}`);
+  return { items: data.items, page: data.page, hasMore: data.hasMore, total: data.total };
 }
 
 export async function recommendCandidates(jobId: string, doctorIds: string[]): Promise<{ created: number }> {
   return request(`/admin/jobs/${jobId}/candidates/recommend`, { method: "POST", body: JSON.stringify({ doctorIds }) });
 }
 
+/** Saved Healthcare lists ranked for this job (counts use the suggestion matching rule). */
+export async function getJobSavedLists(jobId: string): Promise<{ jobOpen: boolean; items: import("./types").JobSavedList[] }> {
+  return request(`/admin/jobs/${jobId}/candidates/lists`);
+}
+/** One list's members for this job: paged, ranked, with optional search and "matching only". */
+export async function getListMembersForJob(
+  jobId: string,
+  listId: string,
+  opts: { q?: string; matchingOnly?: boolean; eligibleOnly?: boolean; page: number; limit?: number },
+): Promise<import("./types").ListPreview> {
+  const qs = new URLSearchParams({ listId, page: String(opts.page), limit: String(opts.limit ?? 20) });
+  if (opts.q) qs.set("q", opts.q);
+  if (opts.matchingOnly) qs.set("show", "matching");
+  if (opts.eligibleOnly) qs.set("eligibleOnly", "1");
+  return request(`/admin/jobs/${jobId}/candidates/list-preview?${qs.toString()}`);
+}
 export async function getListPreview(jobId: string, listId: string): Promise<import("./types").ListPreview> {
   return request(`/admin/jobs/${jobId}/candidates/list-preview?listId=${encodeURIComponent(listId)}`);
 }
@@ -682,4 +750,14 @@ export const removeHeroSlideImage = (id: string, kind: "desktop" | "mobile") =>
 /** Talent pool: recommend selected professionals to one live job. Ineligible ones come back in `skipped`. */
 export async function recommendToJob(jobId: string, doctorIds: string[]): Promise<import("./types").RecommendListResult> {
   return request(`/admin/candidates/recommend-to-job`, { method: "POST", body: JSON.stringify({ jobId, doctorIds }) });
+}
+
+export async function requestPasswordReset(email: string): Promise<string> {
+  const data = await request<{ message: string }>("/auth/password-reset/request", { method: "POST", body: JSON.stringify({ email }) });
+  return data.message;
+}
+
+export async function confirmPasswordReset(token: string, newPassword: string): Promise<string> {
+  const data = await request<{ message: string }>("/auth/password-reset/confirm", { method: "POST", body: JSON.stringify({ token, newPassword }) });
+  return data.message;
 }

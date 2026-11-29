@@ -132,12 +132,12 @@ export async function sweepClosedJob(tx: Tx, jobId: string): Promise<string[]> {
   return [...new Set(rows.filter((r) => r.source === "APPLIED" || r._count.hireRequestItems > 0).map((r) => r.doctorId))];
 }
 
-export type DoctorFacingStatus = "UNDER_REVIEW" | "CONSENT_NEEDED" | "HIRED" | "NOT_SELECTED" | "WITHDRAWN";
+export type DoctorFacingStatus = "UNDER_REVIEW" | "OFFER_RECEIVED" | "HIRED" | "NOT_SELECTED" | "WITHDRAWN";
 
 /** null = hide from the professional (RECOMMENDED candidates before SELECTED). */
 export function doctorFacingStatus(
   c: { status: CandidateStatus; source: CandidateSource },
-  consentPending: boolean,
+  offerPending: boolean,
   everSelected = false,
 ): DoctorFacingStatus | null {
   if (c.source === "RECOMMENDED" && !everSelected && c.status !== "SELECTED" && c.status !== "HIRED") return null;
@@ -148,7 +148,7 @@ export function doctorFacingStatus(
       // Reached only by APPLIED, or by RECOMMENDED once ever selected (then it behaves like APPLIED).
       return "UNDER_REVIEW";
     case "SELECTED":
-      return consentPending ? "CONSENT_NEEDED" : "UNDER_REVIEW";
+      return offerPending ? "OFFER_RECEIVED" : "UNDER_REVIEW";
     case "HIRED":
       return "HIRED";
     case "NOT_SELECTED":
@@ -159,8 +159,14 @@ export function doctorFacingStatus(
 }
 
 export const FACILITY_VISIBLE: CandidateStatus[] = ["FORWARDED", "SELECTED", "HIRED"];
+/** Closed without hire. Shown to the hospital only as a read-only archive, and only if it was forwarded. */
+export const FACILITY_ARCHIVED: CandidateStatus[] = ["NOT_SELECTED", "WITHDRAWN"];
 
-/** The only candidate shape hospital routes may return. */
+/**
+ * The only candidate shape hospital routes may return.
+ * The title is structured from the approved specialty, never the doctor's free-text job title (which could
+ * carry a name, contact details or an identifying employer). The free text stays admin-only.
+ */
 export function facilityCandidateView(c: {
   id: string;
   candidateCode: string;
@@ -172,7 +178,7 @@ export function facilityCandidateView(c: {
   return {
     candidateId: c.id,
     candidateCode: c.candidateCode,
-    title: c.anonymousJobTitle,
+    title: `${c.anonymousSpecialty.nameEn} specialist`,
     specialty: c.anonymousSpecialty.nameEn,
     yearsOfExperience: c.anonymousYearsOfExperience,
     status: c.status,

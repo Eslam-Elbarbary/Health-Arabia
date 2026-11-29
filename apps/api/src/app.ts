@@ -3,6 +3,8 @@ import cors from "cors";
 import express, { type ErrorRequestHandler, Router } from "express";
 import { env } from "./config/env";
 import { authRouter } from "./routes/auth";
+import { passwordResetRouter } from "./routes/password-reset";
+import { requestLogger, logger } from "./lib/logger";
 import { healthRouter } from "./routes/health";
 import { publicAboutRouter } from "./routes/public-about";
 import { publicContactRouter } from "./routes/public-contact";
@@ -26,6 +28,7 @@ import { adminDoctorChangesRouter } from "./routes/admin-doctor-changes";
 import { adminJobsRouter } from "./routes/admin-jobs";
 import { adminHireRequestsRouter } from "./routes/admin-hire-requests";
 import { adminHiringRouter } from "./routes/admin-hiring";
+import { adminRecruitmentRouter } from "./routes/admin-recruitment";
 import { adminApplicationsRouter } from "./routes/admin-applications";
 import { adminJobCandidatesRouter, adminCandidatesRouter } from "./routes/admin-candidates";
 import { adminPlatformRouter } from "./routes/admin-platform";
@@ -44,6 +47,7 @@ export function createApp() {
   const app = express();
 
   app.disable("x-powered-by");
+  app.use(requestLogger);
   app.set("trust proxy", env.trustProxy);
   app.use((_req, res, next) => {
     res.setHeader("X-Content-Type-Options", "nosniff");
@@ -66,6 +70,7 @@ export function createApp() {
 
   const api = Router();
   api.use("/health", healthRouter);
+  api.use("/auth/password-reset", passwordResetRouter);
   api.use("/auth", authRouter);
   api.use("/files", filesRouter);
   api.use("/admin/accounts", adminAccountsRouter);
@@ -80,6 +85,7 @@ export function createApp() {
   api.use("/admin/jobs", adminJobsRouter);
   api.use("/admin/hire-requests", adminHireRequestsRouter);
   api.use("/admin/hiring", adminHiringRouter);
+  api.use("/admin/recruitment", adminRecruitmentRouter);
   api.use("/admin/applications", adminApplicationsRouter);
   api.use("/admin/content/countries", adminCountryGalleryRouter);
   api.use("/admin/content/hero-slides", adminHeroSlidesRouter);
@@ -118,7 +124,7 @@ export function createApp() {
       res.status(status).json({ status: "error", message: status === 413 ? "Request body is too large." : "Invalid request." });
       return;
     }
-    console.error(err);
+    logger.error("unhandled_error", { requestId: (res.locals as { requestId?: string }).requestId, err });
     res.status(500).json({ status: "error", message: "Internal server error" });
   };
   app.use(errorHandler);

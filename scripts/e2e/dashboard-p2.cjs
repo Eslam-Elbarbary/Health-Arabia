@@ -12,8 +12,8 @@ const { spawnSync } = require("child_process");
 const { chromium } = require("playwright");
 
 const ROOT = path.resolve(__dirname, "../..");
-const DASH = "http://localhost:5173";
-const API = "http://localhost:4000/api";
+const DASH = process.env.DASH || "http://localhost:5173";
+const API = process.env.API || "http://localhost:4000/api";
 const SHOTS = process.env.DP2_SHOTS || "C:/Users/qeema/AppData/Local/Temp/claude/592b4bcd2530d7db/9c6d650e-0a63-407c-afb8-77a961bfbd21/scratchpad";
 
 let failed = 0;
@@ -90,8 +90,10 @@ async function atWidths(page, label, shot, fn) {
 
 const card = (page, title) => page.locator(".uiCard", { has: page.locator(".uiCardTitle", { hasText: title }) });
 // Candidate pipeline board (job page): one column per stage, one card per candidate
-const col = (page, title) => page.locator(".pbCol", { has: page.locator(".pbColTitle", { hasText: title }) });
-const colCounts = async (page) => (await page.locator(".pbColCount").allInnerTexts()).map((t) => t.trim()).join(",");
+// Candidates workspace: pipeline strip counts, tab switch, table row by name
+const pipeCounts = async (page) => (await page.locator(".rwStageNum").allInnerTexts()).map((t) => t.trim()).join(",");
+const tab = (page, name) => page.locator('.jcTabs [role="tab"]', { hasText: name }).click();
+const row = (page, name) => page.locator(".jobCandidates tbody tr", { hasText: name });
 
 (async () => {
   const token = lineWith(tsx("admin-token.ts", []), "TOKEN ");
@@ -162,19 +164,22 @@ const colCounts = async (page) => (await page.locator(".pbColCount").allInnerTex
     check(approved.json?.job?.status === "PUBLISHED", `API: pending job approved (got ${approved.json?.job?.status})`);
     check((await page.locator('.jobTabs [role="tab"][aria-selected="true"]').innerText()).startsWith("Candidates"), "after approval the Candidates tab opens");
 
-    // ---- Live job: candidates tab ----
+    // ---- Live job: candidates workspace ----
     await page.goto(`${DASH}/jobs/${seed.liveJobId}`);
-    await page.waitForSelector(".pbBoard");
+    await page.waitForSelector(".rwStages");
+    await page.waitForFunction(() => !document.querySelector(".rwStageNum")?.textContent?.includes("–"));
     await settle(page);
     check((await page.locator('.jobTabs [role="tab"][aria-selected="true"]').innerText()).startsWith("Candidates"), "Candidates is the default tab for a live job");
     check((await page.locator(".jobBanner").innerText()).includes("asked for more candidates"), "banner: hospital asked for more");
-    const counts1 = await colCounts(page);
-    check(counts1 === "1,0,0,0", `pipeline columns: ${counts1}`);
-    check((await col(page, "To review").innerText()).includes(seed.applicant.name), "applicant in To review");
-    check((await col(page, "With the hospital").innerText()).includes("Nobody sent yet"), "With the hospital empty");
+    const counts1 = await pipeCounts(page);
+    check(counts1 === "1,0,0,0", `four stages: ${counts1}`);
+    check((await row(page, seed.applicant.name).innerText()).includes("Review candidate"), "applicant listed under Applicants, next step Review candidate");
+    await tab(page, "Database matches");
+    check(await page.getByText("No database matches yet").waitFor({ timeout: 10000 }).then(() => true, () => false), "Database matches empty");
     check((await page.locator('.pageHeaderSection a', { hasText: "View on website" }).count()) === 1, "View on website for a live job");
 
-    // Recommend from suggestions
+    // Recommend from suggestions (Find in database tab)
+    await tab(page, "Find in database");
     const rec = page.locator(".jobRecommendCard");
     await rec.locator(`tr:has-text("${seed.suggest.name}")`).waitFor();
     check((await rec.locator(`tr:has-text("${seed.suggest.name}")`).innerText()).includes("Same specialty"), "suggestion shows match chips");
@@ -184,18 +189,22 @@ const colCounts = async (page) => (await page.locator(".pbColCount").allInnerTex
     check((await dlg.locator(".modalTitle").innerText()).includes(`Send 1 professional to ${seed.hospitalName}?`), "confirm step names the count and hospital");
     check((await dlg.innerText()).includes("anonymously"), "confirm says they appear anonymously");
     await dlg.getByRole("button", { name: "Send 1" }).click();
-    await rec.locator(".jobNotice").waitFor();
-    check((await rec.locator(".jobNotice").innerText()).includes("1 sent"), "suggestions result: 1 sent");
-    await col(page, "With the hospital").locator(`.pbCard:has-text("${seed.suggest.name}")`).waitFor();
-    check((await col(page, "With the hospital").locator(`.pbCard:has-text("${seed.suggest.name}")`).innerText()).includes("Recommended"), "recommended professional with the hospital, marked Recommended");
+    await page.locator(".jobNotice").first().waitFor();
+    check((await page.locator(".jobNotice").first().innerText()).includes("1 sent"), "suggestions result: 1 sent");
+    await tab(page, "Database matches");
+    await row(page, seed.suggest.name).waitFor();
+    check((await row(page, seed.suggest.name).innerText()).includes("Waiting for the hospital"), "database match with the hospital, on its own tab");
 
-    // Side detail for a recommended professional
-    await col(page, "With the hospital").locator(`.pbCard:has-text("${seed.suggest.name}") .pbName`).click();
-    await page.waitForSelector(".jobDrawer");
-    check((await page.locator(".jobDrawer").innerText()).includes("Recommended by the platform"), "recommended row opens a side detail");
-    await page.locator(".jobDrawer").getByRole("button", { name: "Close" }).click();
+    // Side panel for a database match
+    await row(page, seed.suggest.name).click();
+    await page.waitForSelector(".rpPanel");
+    await page.locator(".rpPanel").getByText("Privacy", { exact: true }).or(page.locator(".rpPanel").getByText("Documents", { exact: true })).first().waitFor();
+    const panelText = await page.locator(".rpPanel").innerText();
+    check(panelText.includes("Database match") && panelText.includes("Added from the database"), "database match opens the side panel with its source (admin only)");
+    await page.locator(".rpPanel").getByRole("button", { name: "Close" }).first().click();
 
     // From a list (one ineligible member)
+    await tab(page, "Find in database");
     await rec.locator('[role="tab"]', { hasText: "From a list" }).click();
     await rec.locator("#recommendList option", { hasText: seed.listName }).waitFor({ state: "attached" });
     await rec.locator("#recommendList").selectOption({ label: `${seed.listName} (2)` });
@@ -208,31 +217,34 @@ const colCounts = async (page) => (await page.locator(".pbColCount").allInnerTex
     await rec.getByRole("button", { name: "Recommend all eligible (1)" }).click();
     dlg = page.locator('[role="alertdialog"]');
     await dlg.getByRole("button", { name: "Send 1" }).click();
-    await page.waitForFunction(() => /1 sent, 1 skipped/.test(document.querySelector(".jobRecommendCard .jobNotice")?.textContent || ""));
-    const listMsg = await rec.locator(".jobNotice").innerText();
+    await page.waitForFunction(() => /1 sent, 1 skipped/.test(document.querySelector(".jobNotice")?.textContent || ""));
+    const listMsg = await page.locator(".jobNotice").first().innerText();
     check(listMsg.includes("1 sent, 1 skipped (1 not available)"), `list result message: ${listMsg.trim()}`);
     const listOkCand = await apiJson(token, "GET", `/admin/jobs/${seed.liveJobId}/candidates`);
     const ids = (listOkCand.json?.items || []).map((c) => c.doctor.id);
     check(ids.includes(seed.listOk.doctorId) && !ids.includes(seed.listAway.doctorId), "API: eligible member recommended, unavailable one skipped");
 
-    // Forward one applicant
-    await col(page, "To review").locator(`.pbCard:has-text("${seed.applicant.name}") input[type=checkbox]`).check();
-    await page.locator(".uiActionBar").getByRole("button", { name: "Forward selected (1)" }).click();
+    // Send one applicant to the hospital
+    await tab(page, "Applicants");
+    await row(page, seed.applicant.name).locator("input[type=checkbox]").check();
+    await page.locator(".uiActionBar").getByRole("button", { name: "Send to hospital (1)" }).click();
     await page.waitForFunction(() => /sent to/.test(document.querySelector(".jobCandidates > .jobNotice")?.textContent || ""));
     const fwd = await apiJson(token, "GET", `/admin/jobs/${seed.liveJobId}/candidates`);
     const appCand = (fwd.json?.items || []).find((c) => c.id === seed.applicant.candidateId);
     check(appCand?.status === "FORWARDED", `API: applicant forwarded (got ${appCand?.status})`);
-    await page.waitForFunction(() => document.querySelector(".pbColCount")?.textContent?.trim() === "0");
-    const counts2 = (await colCounts(page)).split(",");
-    check(counts2[0] === "0" && counts2[1] === "3", `columns after actions: ${counts2.join(",")}`);
-    check((await col(page, "With the hospital").locator(`.pbCard:has-text("${seed.applicant.name}")`).innerText()).includes("Applied"), "applicant with the hospital, marked Applied");
+    await row(page, seed.applicant.name).getByText("Waiting for the hospital").waitFor({ timeout: 15000 }); // stage counts follow the tab (Applicants = applied candidates only)
+    const counts2 = (await pipeCounts(page)).split(",");
+    check(counts2.join(",") === "1,0,0,0", `stages on the Applicants tab after the forward (stays in Matching; recommended candidates are counted on the Database matches tab): ${counts2.join(",")}`);
+    check((await row(page, seed.applicant.name).innerText()).includes("Waiting for the hospital"), "applicant with the hospital, on the Applicants tab");
 
-    // Applicant row opens the application page
-    await col(page, "With the hospital").locator(`.pbCard:has-text("${seed.applicant.name}") .pbName`).click();
+    // Applicant row opens the side panel, which links to the application page
+    await row(page, seed.applicant.name).click();
+    await page.waitForSelector(".rpPanel");
+    await page.locator(".rpPanel").getByRole("button", { name: "Open application" }).click();
     await page.waitForURL(new RegExp(`/applications/${seed.applicant.applicationId}`));
-    check(true, "applicant row opens the application page");
+    check(true, "applicant panel opens the application page");
     await page.goBack();
-    await page.waitForSelector(".pbBoard");
+    await page.waitForSelector(".rwStages");
 
     // History
     await page.locator('.jobTabs [role="tab"]', { hasText: "History" }).click();
@@ -250,6 +262,7 @@ const colCounts = async (page) => (await page.locator(".pbColCount").allInnerTex
     await page.waitForFunction(() => document.querySelector(".pageHeaderSection .uiPill")?.textContent === "Closed");
     const closed = await apiJson(token, "GET", `/admin/jobs/${seed.liveJobId}`);
     check(closed.json?.job?.status === "CLOSED", `API: job closed (got ${closed.json?.job?.status})`);
+    await tab(page, "Find in database");
     check((await page.locator(".jobRecommendCard").innerText()).includes("opens when the job is live"), "recommend card disabled on a closed job");
     await noRawEnums(page, "closed job");
 

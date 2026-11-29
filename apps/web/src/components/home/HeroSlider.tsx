@@ -1,5 +1,8 @@
 "use client";
 
+import { getImageProps } from "next/image";
+import { optimizableSrc } from "@/components/site/OptimizedImg";
+
 import { ArrowLeft2, ArrowRight, ArrowRight2, Pause, Play, ShieldTick } from "iconsax-react";
 import Link from "next/link";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
@@ -115,14 +118,15 @@ function Slide({
             {slide.mobileImageUrl ? (
               <source
                 media="(max-width: 640px)"
-                srcSet={slide.mobileImageUrl}
+                srcSet={optimizedSrcSet(slide.mobileImageUrl, "100vw")}
+                sizes="100vw"
                 width={slide.mobileSize?.width}
                 height={slide.mobileSize?.height}
               />
             ) : null}
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
-              src={slide.desktopImageUrl}
+              {...optimizedDesktop(slide.desktopImageUrl)}
               alt=""
               width={slide.desktopSize?.width}
               height={slide.desktopSize?.height}
@@ -365,4 +369,18 @@ export function HeroSlider({ slides, label = "Featured" }: { slides: HeroSlideVi
       ) : null}
     </div>
   );
+}
+
+// Slides are uploaded originals (often 1.5-2 MB PNG). The optimizer serves a resized WebP close to the displayed
+// size (the photo takes about two thirds of a desktop screen, the full width on phones). Unknown sources stay as they are.
+const SLIDE_SIZES = "(max-width: 640px) 100vw, (max-width: 1100px) 90vw, 66vw";
+function optimizedDesktop(url: string): { src: string; srcSet?: string; sizes?: string } {
+  const local = optimizableSrc(url);
+  if (!local) return { src: url };
+  const { props } = getImageProps({ src: local, alt: "", fill: true, sizes: SLIDE_SIZES });
+  return { src: props.src, srcSet: props.srcSet, sizes: props.sizes };
+}
+function optimizedSrcSet(url: string, sizes: string): string {
+  const local = optimizableSrc(url);
+  return local ? getImageProps({ src: local, alt: "", fill: true, sizes }).props.srcSet ?? url : url;
 }

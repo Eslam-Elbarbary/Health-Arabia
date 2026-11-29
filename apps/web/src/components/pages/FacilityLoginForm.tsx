@@ -1,5 +1,6 @@
 "use client";
 
+import { clearSessionCache } from "@/lib/session-client";
 import { useState } from "react";
 import Link from "next/link";
 import { Eye, EyeSlash } from "iconsax-react";
@@ -59,11 +60,9 @@ export function FacilityLoginForm() {
       });
 
       setTimeout(() => {
-        if (data.user.isPendingReview) {
-          window.location.href = "/login/facility?status=pending_review";
-        } else {
-          window.location.href = readReturnTo() || "/dashboard/facility";
-        }
+        // A pending hospital also goes to its dashboard, which shows the "under review" notice
+        clearSessionCache();
+        window.location.href = (!data.user.isPendingReview && readReturnTo()) || "/dashboard/facility";
       }, 1000);
     } catch {
       setError("A connection error occurred. Please try again.");
@@ -83,7 +82,7 @@ export function FacilityLoginForm() {
         <div className={styles.authSuccessBanner}>
           Welcome, {successInfo.displayName}!{" "}
           {successInfo.isPendingReview
-            ? "Your facility verification is currently pending review by platform administrators."
+            ? "Your account is under review. Opening your dashboard..."
             : "Sign in successful. Redirecting..."}
         </div>
       )}
@@ -111,9 +110,9 @@ export function FacilityLoginForm() {
             <label htmlFor="facility-password" className={styles.authLabel}>
               Password
             </label>
-            <span className={styles.authForgotLink} title="Contact support to reset password">
+            <Link href="/forgot-password" className={styles.authForgotLink}>
               Forgot Password?
-            </span>
+            </Link>
           </div>
           <div className={styles.authPasswordWrap}>
             <input

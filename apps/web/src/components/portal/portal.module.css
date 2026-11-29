@@ -1509,6 +1509,12 @@
   gap: 12px;
 }
 
+/* While a portal page loads, reserve roughly the space its content will take, so the footer starts below the fold
+   instead of jumping down when the data arrives (that jump measured CLS 0.395 on the doctor dashboard). */
+.loadingStateWrap {
+  min-height: max(420px, calc(100vh - 220px));
+}
+
 .spinner {
   width: 36px;
   height: 36px;

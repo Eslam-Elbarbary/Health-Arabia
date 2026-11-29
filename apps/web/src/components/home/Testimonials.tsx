@@ -1,4 +1,5 @@
 "use client";
+import { OptimizedImg } from "@/components/site/OptimizedImg";
 
 import { ArrowLeft, ArrowRight } from "iconsax-react";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -96,9 +97,10 @@ export function Testimonials({
               <blockquote className={styles.testimonialQuote}>&ldquo;{item.quote}&rdquo;</blockquote>
               <div className={styles.testimonialAuthor}>
                 {item.photoUrl ? (
-                  <img
+                  <OptimizedImg
                     src={item.photoUrl}
                     alt={item.authorName}
+                    sizes="48px"
                     className={styles.testimonialAvatar}
                     width={48}
                     height={48}

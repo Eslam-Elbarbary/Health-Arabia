@@ -1,4 +1,5 @@
 import { Router, type Request, type Response } from "express";
+import { findIdentifyingText } from "../lib/recruitment-privacy";
 import { prisma } from "../lib/prisma";
 import { requirePlatformAdmin } from "./admin-accounts";
 import { closeJobAndSweep } from "../lib/candidates";
@@ -377,6 +378,33 @@ adminJobsRouter.post("/:id/approve", async (req: Request, res: Response) => {
       return;
     }
 
+    // Public job privacy (Recruitment V2, Decision 4): text that names the hospital or carries contact details
+    // blocks publication unless an admin records an explicit identity review (body.identityReview).
+    const identityHits = findIdentifyingText(
+      {
+        title: existingJob.title,
+        description: existingJob.description,
+        aboutHospital: existingJob.aboutHospital,
+        responsibilities: existingJob.responsibilities,
+        requirements: existingJob.requirements,
+        benefits: existingJob.benefits,
+      },
+      { name: existingJob.facility.name, officerName: existingJob.facility.officerName },
+    );
+    const review = req.body?.identityReview;
+    const reviewNote = typeof review?.note === "string" ? review.note.trim().slice(0, 1000) : "";
+    const reviewed = review?.acknowledged === true && reviewNote.length >= 3;
+    if (identityHits.length > 0 && !reviewed) {
+      res.status(409).json({
+        status: "error",
+        code: "IDENTIFYING_TEXT",
+        message: "This job contains text that could identify the hospital or give contact details. Correct it, or record an identity review with a note.",
+        hits: identityHits,
+      });
+      return;
+    }
+    const hideCity = typeof req.body?.hideCity === "boolean" ? req.body.hideCity : undefined;
+
     const now = new Date();
 
     const updatedJob = await prisma.$transaction(async (tx) => {
@@ -388,9 +416,16 @@ adminJobsRouter.post("/:id/approve", async (req: Request, res: Response) => {
           reviewedAt: now,
           reviewedById: adminUser.id,
           reviewNote: null,
+          ...(hideCity !== undefined ? { hideCity } : {}),
+          ...(identityHits.length > 0 ? { identityReviewedAt: now, identityReviewedById: adminUser.id, identityReviewNote: reviewNote } : {}),
         },
       });
       if (claimed.count === 0) throw new JobTransitionConflict("This job was already decided by another administrator.");
+      if (identityHits.length > 0) {
+        await tx.auditLog.create({
+          data: { actorId: adminUser.id, action: "JOB_IDENTITY_REVIEWED", entityType: "Job", entityId: id, metadata: { hits: identityHits as any, note: reviewNote } },
+        });
+      }
       const job = await tx.job.findUniqueOrThrow({ where: { id } });
 
       // Audit Log

@@ -1293,7 +1293,7 @@ export function DoctorProfileEditModal({
                   style={{ display: "none" }}
                 />
                 <div style={{ fontSize: "12px", color: "#94a3b8", marginTop: "8px" }}>
-                  Kept strictly private to platform administrators until candidate consent is granted.
+                  Kept private to Health Arabia until our team shares your profile with a hospital.
                 </div>
               </div>
             </div>

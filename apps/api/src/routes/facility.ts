@@ -1,8 +1,12 @@
 import { Router, type Request, type Response, type NextFunction } from "express";
 import { prisma } from "../lib/prisma";
 import { checkCanPostJob } from "../lib/plans";
-import { FACILITY_VISIBLE, facilityCandidateView, transitionCandidates, closeJobAndSweep, lockPublishedJob } from "../lib/candidates";
+import { FACILITY_ARCHIVED, FACILITY_VISIBLE, facilityCandidateView, transitionCandidates, closeJobAndSweep, lockPublishedJob } from "../lib/candidates";
 import { getAuthenticatedUser } from "./auth";
+import type { CandidateStatus } from "../generated/prisma/client";
+import { candidateRequestsAvailable, latestRequestProgress, parseRequestBody } from "../lib/candidate-requests";
+import { recruitmentFields } from "../lib/recruitment";
+import { canMakeOffer, findContactInfo, HOSPITAL_SHAREABLE_DOCUMENT_TYPES, permissionsOf, revealedDoctorForHospital, sanitizeNotificationsFor } from "../lib/recruitment-privacy";
 
 export const facilityRouter = Router();
 
@@ -54,9 +58,10 @@ facilityRouter.get("/dashboard", async (req: Request, res: Response) => {
             employmentType: true,
             salaryCurrency: true,
             salaryPeriod: true,
-            // CRITICAL PRIVACY: hospitals only ever see FORWARDED / SELECTED / HIRED candidates.
+            // CRITICAL PRIVACY: hospitals see FORWARDED / SELECTED / HIRED candidates, plus closed cases they
+            // received (forwardedAt set) as a read-only archive. Never candidates closed before forwarding.
             candidates: {
-              where: { status: { in: FACILITY_VISIBLE } },
+              where: { OR: [{ status: { in: FACILITY_VISIBLE } }, { status: { in: FACILITY_ARCHIVED }, forwardedAt: { not: null } }] },
               include: {
                 anonymousSpecialty: { select: { nameEn: true } },
                 hireRequestItems: {
@@ -87,7 +92,9 @@ facilityRouter.get("/dashboard", async (req: Request, res: Response) => {
     const activeJobs = allJobs.filter((j) => j.status === "PUBLISHED");
     // When the hospital received the candidate (forwardedAt; createdAt for rows forwarded before it existed).
     const receivedAt = (c: { forwardedAt: Date | null; createdAt: Date }) => c.forwardedAt ?? c.createdAt;
-    const allCandidates = allJobs.flatMap((j) => j.candidates.map((c) => ({ c, job: j })));
+    const isVisible = (c: { status: CandidateStatus }) => FACILITY_VISIBLE.includes(c.status);
+    // Stats, charts and counts keep using live (non-archived) candidates only.
+    const allCandidates = allJobs.flatMap((j) => j.candidates.filter(isVisible).map((c) => ({ c, job: j })));
 
     const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
     const recentCandidates = allCandidates.filter(({ c }) => receivedAt(c) >= thirtyDaysAgo);
@@ -102,22 +109,33 @@ facilityRouter.get("/dashboard", async (req: Request, res: Response) => {
         jobTitle: j.title,
         jobStatus: j.status,
         moreCandidatesRequestedAt: j.moreCandidatesRequestedAt,
-        totalApplicants: j.candidates.length,
+        totalApplicants: j.candidates.filter(isVisible).length,
         applicants: j.candidates.map((c) => {
           const latestItem = c.hireRequestItems[c.hireRequestItems.length - 1];
           const release = latestItem?.identityRelease;
-          const isReleased = release?.status === "APPROVED" && release?.doctorConsentStatus === "GRANTED";
+          const rec = recruitmentFields({ status: c.status, jobStatus: j.status }, latestItem ?? null, "HOSPITAL");
+          // Doctor identity is visible only while the admin grants it for this case (Recruitment V2).
+          const isReleased = rec.permissions.doctorIdentityVisible;
+          // Chat history is readable only while both identities are visible; sending also needs communication.
+          const chatVisible = rec.permissions.doctorIdentityVisible && rec.permissions.hospitalIdentityVisible;
 
+          const completed = rec.stage === "COMPLETED";
           return {
             ...facilityCandidateView(c),
+            // Closed cases show one neutral status: never who closed it or why (admin, hospital, doctor, job).
+            ...(isVisible(c) ? {} : { status: "CLOSED" as const }),
             receivedAt: receivedAt(c),
+            completedAt: completed ? c.closedAt ?? null : null,
             hireRequestItemId: latestItem?.id || null,
-            hireRequestStatus: latestItem?.status || null,
-            doctorConsentStatus: release?.doctorConsentStatus || null,
+            hireRequestStatus: completed ? null : latestItem?.status || null,
+            offerStatus: latestItem?.offerStatus ?? null,
+            offeredAt: latestItem?.offeredAt ?? null,
+            offerRespondedAt: latestItem?.offerRespondedAt ?? null,
             identityReleaseStatus: release?.status || null,
             isIdentityReleased: isReleased,
-            conversationId: release?.conversation?.id || null,
-            conversationStatus: release?.conversation?.status || null,
+            conversationId: chatVisible ? release?.conversation?.id || null : null,
+            conversationStatus: chatVisible ? release?.conversation?.status || null : null,
+            ...rec,
           };
         }),
       }));
@@ -155,27 +173,14 @@ facilityRouter.get("/dashboard", async (req: Request, res: Response) => {
       if (c.status === "HIRED") bucket.completed++;
     }
 
-    // Facility notifications
+    // Facility notifications: stored text is replaced by neutral text unless the doctor's identity is
+    // visible to this hospital right now (Recruitment V2 privacy).
     const dbNotifications = await prisma.notification.findMany({
       where: { userId: user.id },
       orderBy: { createdAt: "desc" },
       take: 10,
     });
-
-    const notifications =
-      dbNotifications.length > 0
-        ? dbNotifications.map((n) => {
-            const data = (n.data as any) || {};
-            return {
-              id: n.id,
-              title: data.title || n.type.replace(/_/g, " "),
-              body: data.body || "Notification update regarding your facility account.",
-              createdAt: n.createdAt,
-              readAt: n.readAt,
-              type: n.type,
-            };
-          })
-        : [] // no fabricated notifications: show the real (possibly empty) list
+    const notifications = await sanitizeNotificationsFor({ id: user.id, role: "FACILITY" }, dbNotifications);
 
     const isApproved = user.status === "APPROVED";
 
@@ -213,7 +218,7 @@ facilityRouter.get("/dashboard", async (req: Request, res: Response) => {
             : "Competitive package",
         employmentType: j.employmentType.nameEn,
         isUrgent: j.isUrgent,
-        applicantsCount: isApproved ? j.candidates.length : 0,
+        applicantsCount: isApproved ? j.candidates.filter(isVisible).length : 0,
         // Request-more cooldown also applies to jobs with no candidates yet.
         moreCandidatesRequestedAt: j.moreCandidatesRequestedAt,
       })),
@@ -277,22 +282,21 @@ facilityRouter.get("/profile", async (req: Request, res: Response) => {
         id: facility.id,
         name: facility.name,
         type: facility.type ?? "MILITARY",
-        description:
-          facility.description ??
-          "Referral hospital of the armed forces in UAE. A 360 bedded hospital located centrally in Abu Dhabi city. Premier healthcare center equipped with tertiary specialist units and cutting-edge clinical facilities.",
+        description: facility.description ?? "",
         countryId: facility.countryId,
         cityId: facility.cityId,
-        locationCity: facility.city?.nameEn ?? "Abu Dhabi",
-        locationCountry: facility.country?.nameEn ?? "United Arab Emirates",
+        locationCity: facility.city?.nameEn ?? "",
+        locationCountry: facility.country?.nameEn ?? "",
         locationSummary:
           facility.country?.summaryEn ??
           "The United Arab Emirates and Saudi Arabia lead modern healthcare transformation across the Arabian Peninsula, offering state-of-the-art facilities, advanced surgical complexes, and international clinical standards.",
-        address: facility.address ?? "Central District, Healthcare Zone",
+        address: facility.address ?? "",
         locationUrl: facility.locationUrl,
-        employeeCount: facility.employeeCount ?? 360,
-        hospitalEmail: facility.hospitalEmail ?? "contact@facility.healtharabia.com",
+        employeeCount: facility.employeeCount ?? null,
+        hospitalEmail: user.email ?? facility.hospitalEmail ?? "",
         officerName: facility.officerName,
-        officerPhoneCountryCode: facility.officerPhoneCountryCode ?? "+971",
+        officerEmail: facility.officerEmail ?? "",
+        officerPhoneCountryCode: facility.officerPhoneCountryCode ?? "",
         officerPhone: facility.officerPhone ?? "",
         fullOfficerPhone: `${facility.officerPhoneCountryCode ?? ""} ${facility.officerPhone ?? ""}`.trim(),
         logoId: facility.logoId,
@@ -364,9 +368,44 @@ facilityRouter.post("/profile/change-request", async (req: Request, res: Respons
       employeeCount,
       hospitalEmail,
       officerName,
+      officerEmail,
       officerPhoneCountryCode,
       officerPhone,
     } = req.body ?? {};
+
+    // The hospital email is the login of the account: a new one must be valid and not used by another account.
+    // The recruitment officer email is a contact field only (format check, no uniqueness).
+    const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    let cleanHospitalEmail: string | undefined;
+    if (hospitalEmail !== undefined) {
+      cleanHospitalEmail = String(hospitalEmail).trim().toLowerCase();
+      if (!EMAIL_RE.test(cleanHospitalEmail)) {
+        res.status(400).json({ status: "error", message: "Please enter a valid hospital email (it is your login)." });
+        return;
+      }
+      if (cleanHospitalEmail !== String(user.email ?? "").toLowerCase()) {
+        const taken = await prisma.user.findFirst({ where: { email: { equals: cleanHospitalEmail, mode: "insensitive" }, NOT: { id: user.id } } });
+        if (taken) {
+          res.status(409).json({ status: "error", message: "This email is already used by another account." });
+          return;
+        }
+      }
+    }
+    let cleanOfficerEmail: string | undefined;
+    if (officerEmail !== undefined) {
+      cleanOfficerEmail = String(officerEmail).trim().toLowerCase();
+      if (!EMAIL_RE.test(cleanOfficerEmail)) {
+        res.status(400).json({ status: "error", message: "Please enter a valid recruitment officer email." });
+        return;
+      }
+    }
+    // The two emails must stay different (compare the values the profile would have after this change)
+    const resultingLogin = (cleanHospitalEmail ?? String(user.email ?? "")).toLowerCase();
+    const resultingOfficer = (cleanOfficerEmail ?? String(facility.officerEmail ?? "")).toLowerCase();
+    if (resultingOfficer && resultingOfficer === resultingLogin) {
+      res.status(400).json({ status: "error", message: "The recruitment officer email must be different from the hospital email.", code: "SAME_EMAIL" });
+      return;
+    }
 
     if (name !== undefined && (!name || typeof name !== "string" || !name.trim())) {
       res.status(400).json({ status: "error", message: "Facility name cannot be empty." });
@@ -404,8 +443,9 @@ facilityRouter.post("/profile/change-request", async (req: Request, res: Respons
       address: facility.address ?? "",
       locationUrl: facility.locationUrl ?? "",
       employeeCount: facility.employeeCount ?? 0,
-      hospitalEmail: facility.hospitalEmail ?? "",
+      hospitalEmail: user.email ?? facility.hospitalEmail ?? "",
       officerName: facility.officerName,
+      officerEmail: facility.officerEmail ?? "",
       officerPhoneCountryCode: facility.officerPhoneCountryCode ?? "",
       officerPhone: facility.officerPhone ?? "",
       logoId: facility.logoId,
@@ -423,8 +463,9 @@ facilityRouter.post("/profile/change-request", async (req: Request, res: Respons
       address: address !== undefined ? String(address).trim() : (facility.address ?? ""),
       locationUrl: locationUrl !== undefined ? String(locationUrl).trim() : (facility.locationUrl ?? ""),
       employeeCount: employeeCount !== undefined ? Number(employeeCount) : (facility.employeeCount ?? 0),
-      hospitalEmail: hospitalEmail !== undefined ? String(hospitalEmail).trim() : (facility.hospitalEmail ?? ""),
+      hospitalEmail: cleanHospitalEmail ?? user.email ?? facility.hospitalEmail ?? "",
       officerName: officerName !== undefined ? String(officerName).trim() : facility.officerName,
+      officerEmail: cleanOfficerEmail ?? facility.officerEmail ?? "",
       officerPhoneCountryCode:
         officerPhoneCountryCode !== undefined
           ? String(officerPhoneCountryCode).trim()
@@ -483,6 +524,245 @@ facilityRouter.patch("/profile", async (req: Request, res: Response) => {
     message:
       "Facility profile updates require platform administrator review. Please submit proposed changes via POST /api/facility/profile/change-request.",
   });
+});
+
+// ---------------------------------------------------------------------------
+// POST /api/facility/hire-requests/items/:itemId/offer           body: { note?: string }
+// POST /api/facility/hire-requests/items/:itemId/offer/withdraw
+// The hospital makes (or withdraws) an employment offer to a candidate whose identity the platform disclosed.
+// Only the candidate answers it, from their own account. It is tracked apart from admin review and disclosure.
+// ---------------------------------------------------------------------------
+async function loadFacilityItem(req: Request, res: Response) {
+  const user = (req as any).facilityUser;
+  if (user.status !== "APPROVED") {
+    res.status(403).json({ status: "error", code: "ACCOUNT_NOT_APPROVED", message: "Your account must be approved first." });
+    return null;
+  }
+  const itemId = String(req.params.itemId);
+  if (!UUID_RE.test(itemId)) {
+    res.status(404).json({ status: "error", code: "NOT_FOUND", message: "Candidate not found." });
+    return null;
+  }
+  // Ownership: the item must belong to a hire request of this hospital.
+  const item = await prisma.hireRequestItem.findFirst({
+    where: { id: itemId, hireRequest: { facility: { userId: user.id } } },
+    include: {
+      identityRelease: { select: { id: true, status: true, doctorIdentityVisible: true, hospitalIdentityVisible: true, communicationEnabled: true } },
+      jobCandidate: { select: { id: true, candidateCode: true, doctor: { select: { userId: true } } } },
+      hireRequest: { select: { job: { select: { id: true, title: true } } } },
+    },
+  });
+  if (!item) {
+    res.status(404).json({ status: "error", code: "NOT_FOUND", message: "Candidate not found." });
+    return null;
+  }
+  return { user, item };
+}
+
+const offerNotAllowed = (res: Response) =>
+  res.status(409).json({
+    status: "error",
+    code: "OFFER_NOT_ALLOWED",
+    message: "You can make an offer once Health Arabia has shared the candidate's profile with you and your details with the candidate.",
+  });
+
+facilityRouter.post("/hire-requests/items/:itemId/offer", async (req: Request, res: Response) => {
+  try {
+    const loaded = await loadFacilityItem(req, res);
+    if (!loaded) return;
+    const { user, item } = loaded;
+    if (item.offerStatus === "PENDING" || item.offerStatus === "ACCEPTED" || item.offerStatus === "DECLINED") {
+      res.status(409).json({ status: "error", code: "OFFER_EXISTS", message: "An offer was already made to this candidate." });
+      return;
+    }
+    if (!canMakeOffer(item) || !item.identityRelease) {
+      offerNotAllowed(res);
+      return;
+    }
+    const releaseId = item.identityRelease.id;
+    const note = typeof req.body?.note === "string" ? req.body.note.trim().slice(0, 2000) : "";
+    const contact = findContactInfo(note);
+    if (contact.length > 0) {
+      res.status(400).json({
+        status: "error",
+        code: "OFFER_NOTE_CONTACT_INFO",
+        message: "Remove phone numbers, email addresses and links from the offer details. Health Arabia coordinates contact between both sides.",
+        found: contact,
+      });
+      return;
+    }
+    const now = new Date();
+    await prisma.$transaction(async (tx) => {
+      // Same lock as permission changes: a concurrent revoke either runs first (offer refused) or after
+      // (it withdraws this offer).
+      await tx.$queryRaw`SELECT "id" FROM "IdentityRelease" WHERE "id" = ${releaseId}::uuid FOR UPDATE`;
+      const fresh = await tx.hireRequestItem.findUniqueOrThrow({
+        where: { id: item.id },
+        select: { status: true, closedAt: true, offerStatus: true, identityRelease: { select: { status: true, doctorIdentityVisible: true, hospitalIdentityVisible: true, communicationEnabled: true } } },
+      });
+      if (!canMakeOffer(fresh)) throw Object.assign(new Error("not allowed"), { code: "OFFER_NOT_ALLOWED" });
+      const updated = await tx.hireRequestItem.updateMany({
+        where: { id: item.id, status: "AGREED", closedAt: null, OR: [{ offerStatus: null }, { offerStatus: "WITHDRAWN" }] },
+        data: { offerStatus: "PENDING", offeredAt: now, offerNote: note || null, offerRespondedAt: null, offerResponseNote: null },
+      });
+      if (updated.count === 0) throw Object.assign(new Error("conflict"), { code: "OFFER_EXISTS" });
+      // Both identities are disclosed here, but notification text still never carries names or contacts.
+      await tx.notification.create({
+        data: {
+          userId: item.jobCandidate.doctor.userId,
+          type: "EMPLOYMENT_OFFER",
+          data: {
+            title: `Employment offer: ${item.hireRequest.job.title}`,
+            body: "You received an employment offer. Accept or decline it from your dashboard.",
+            hireRequestItemId: item.id,
+            jobId: item.hireRequest.job.id,
+            safe: true,
+          },
+        },
+      });
+      const admins = await tx.user.findMany({ where: { role: "PLATFORM_ADMIN", status: "APPROVED" }, select: { id: true } });
+      if (admins.length) {
+        await tx.notification.createMany({
+          data: admins.map((a) => ({
+            userId: a.id,
+            type: "HIRE_REQUEST_UPDATE" as const,
+            data: {
+              title: `Offer sent: ${item.hireRequest.job.title}`,
+              body: `The hospital made an offer to candidate ${item.jobCandidate.candidateCode}. Waiting for the candidate's answer.`,
+              hireRequestItemId: item.id,
+            },
+          })),
+        });
+      }
+      await tx.auditLog.create({
+        data: {
+          actorId: user.id,
+          action: "EMPLOYMENT_OFFER_MADE",
+          entityType: "HireRequestItem",
+          entityId: item.id,
+          metadata: { candidateId: item.jobCandidate.id, note: note || null },
+        },
+      });
+    });
+    res.status(201).json({ status: "success", message: "Offer sent. The candidate will answer from their account.", offerStatus: "PENDING", offeredAt: now });
+  } catch (error: any) {
+    if (error?.code === "OFFER_EXISTS") {
+      res.status(409).json({ status: "error", code: "OFFER_EXISTS", message: "An offer was already made to this candidate." });
+      return;
+    }
+    if (error?.code === "OFFER_NOT_ALLOWED") {
+      offerNotAllowed(res);
+      return;
+    }
+    console.error("Facility make offer error:", error);
+    res.status(500).json({ status: "error", message: "Failed to send the offer." });
+  }
+});
+
+facilityRouter.post("/hire-requests/items/:itemId/offer/withdraw", async (req: Request, res: Response) => {
+  try {
+    const loaded = await loadFacilityItem(req, res);
+    if (!loaded) return;
+    const { user, item } = loaded;
+    const withdrawn = await prisma.$transaction(async (tx) => {
+      const updated = await tx.hireRequestItem.updateMany({
+        where: { id: item.id, offerStatus: "PENDING", closedAt: null },
+        data: { offerStatus: "WITHDRAWN" },
+      });
+      if (updated.count === 0) return false;
+      const admins = await tx.user.findMany({ where: { role: "PLATFORM_ADMIN", status: "APPROVED" }, select: { id: true } });
+      await tx.notification.createMany({
+        data: [
+          {
+            userId: item.jobCandidate.doctor.userId,
+            type: "EMPLOYMENT_OFFER" as const,
+            data: { title: "Offer withdrawn", body: `The employment offer for ${item.hireRequest.job.title} was withdrawn.`, hireRequestItemId: item.id, safe: true },
+          },
+          ...admins.map((a) => ({
+            userId: a.id,
+            type: "HIRE_REQUEST_UPDATE" as const,
+            data: { title: "Offer withdrawn", body: `The hospital withdrew its offer to candidate ${item.jobCandidate.candidateCode}.`, hireRequestItemId: item.id },
+          })),
+        ],
+      });
+      await tx.auditLog.create({
+        data: { actorId: user.id, action: "EMPLOYMENT_OFFER_WITHDRAWN", entityType: "HireRequestItem", entityId: item.id, metadata: { candidateId: item.jobCandidate.id } },
+      });
+      return true;
+    });
+    if (!withdrawn) {
+      res.status(409).json({ status: "error", code: "NO_PENDING_OFFER", message: "There is no offer waiting for an answer." });
+      return;
+    }
+    res.json({ status: "success", message: "Offer withdrawn.", offerStatus: "WITHDRAWN" });
+  } catch (error) {
+    console.error("Facility withdraw offer error:", error);
+    res.status(500).json({ status: "error", message: "Failed to withdraw the offer." });
+  }
+});
+
+// ---------------------------------------------------------------------------
+// POST /api/facility/candidates/:candidateId/not-interested   body: { reason?: string }
+// Final for this job-candidate pair (Decision 3). Only a FORWARDED candidate on this hospital's live job
+// (no open hire request, so no offer and no outcome). The reason is internal: the doctor only ever sees
+// a neutral "not selected" status. The candidate stays eligible for other jobs.
+// ---------------------------------------------------------------------------
+facilityRouter.post("/candidates/:candidateId/not-interested", async (req: Request, res: Response) => {
+  try {
+    const user = (req as any).facilityUser;
+    if (user.status !== "APPROVED") {
+      res.status(403).json({ status: "error", code: "ACCOUNT_NOT_APPROVED", message: "Your account must be approved first." });
+      return;
+    }
+    const candidateId = String(req.params.candidateId);
+    const reason = typeof req.body?.reason === "string" && req.body.reason.trim() ? req.body.reason.trim().slice(0, 1000) : null;
+    const facility = await prisma.facility.findUnique({ where: { userId: user.id }, select: { id: true } });
+    const candidate = facility && UUID_RE.test(candidateId)
+      ? await prisma.jobCandidate.findFirst({
+          where: { id: candidateId, facilityId: facility.id, status: { in: FACILITY_VISIBLE } },
+          select: { id: true, candidateCode: true, status: true, jobId: true, job: { select: { title: true, status: true } } },
+        })
+      : null;
+    if (!candidate) {
+      res.status(404).json({ status: "error", code: "CANDIDATE_NOT_FOUND", message: "Candidate not found." });
+      return;
+    }
+    const now = new Date();
+    const done = await prisma.$transaction(async (tx) => {
+      if (!(await lockPublishedJob(tx, candidate.jobId))) return "JOB_NOT_OPEN" as const;
+      const claimed = await tx.jobCandidate.updateMany({
+        where: { id: candidate.id, status: "FORWARDED", hireRequestItems: { none: { closedAt: null } } },
+        data: { status: "NOT_SELECTED", closedAt: now, decidedAt: now, decidedById: user.id, decisionNote: reason ? `Hospital not interested: ${reason}` : "Hospital not interested" },
+      });
+      if (claimed.count === 0) return "NOT_FORWARDED" as const;
+      const admins = await tx.user.findMany({ where: { role: "PLATFORM_ADMIN", status: "APPROVED" }, select: { id: true } });
+      if (admins.length) {
+        await tx.notification.createMany({
+          data: admins.map((a) => ({
+            userId: a.id,
+            type: "HIRE_REQUEST_UPDATE" as const,
+            data: { title: `Not interested: ${candidate.job.title}`, body: `The hospital is not interested in candidate ${candidate.candidateCode}.`, candidateId: candidate.id },
+          })),
+        });
+      }
+      await tx.auditLog.create({
+        data: { actorId: user.id, action: "FACILITY_NOT_INTERESTED", entityType: "JobCandidate", entityId: candidate.id, metadata: { reason, jobId: candidate.jobId } },
+      });
+      return "OK" as const;
+    });
+    if (done === "JOB_NOT_OPEN") {
+      res.status(409).json({ status: "error", code: "INVALID_TRANSITION", message: "This job is no longer open." });
+      return;
+    }
+    if (done === "NOT_FORWARDED") {
+      res.status(409).json({ status: "error", code: "INVALID_TRANSITION", message: "Only candidates waiting for your decision can be marked not interested." });
+      return;
+    }
+    res.json({ status: "success", message: "Marked as not interested." });
+  } catch (error) {
+    console.error("Facility not interested error:", error);
+    res.status(500).json({ status: "error", message: "Failed to save your decision." });
+  }
 });
 
 // ---------------------------------------------------------------------------
@@ -614,27 +894,12 @@ facilityRouter.post("/hire-requests", async (req: Request, res: Response) => {
             },
           });
 
+          // Identity disclosure is decided by the platform admin alone; the doctor is not asked for consent.
           await tx.identityRelease.create({
             data: {
               hireRequestItemId: item.id,
               status: "PENDING",
-              doctorConsentStatus: "PENDING",
               facilityAgreedAt: new Date(),
-            },
-          });
-
-          await tx.notification.create({
-            data: {
-              userId: candidate.doctor.userId,
-              type: "IDENTITY_CONSENT_REQUEST",
-              data: {
-                title: `New Hiring Inquiry: ${job.title}`,
-                body: `A healthcare facility has requested to review your candidate profile (Code: ${candidate.candidateCode}). Please review and provide consent.`,
-                jobId: job.id,
-                candidateId: candidate.id,
-                applicationId: candidate.applicationId,
-                hireRequestId: hireRequest.id,
-              },
             },
           });
         }
@@ -720,7 +985,6 @@ facilityRouter.get("/candidates/:candidateId/revealed-profile", async (req: Requ
           include: {
             doctor: {
               include: {
-                user: { select: { email: true, mobileE164: true } },
                 nationality: true,
                 residenceCountry: true,
                 nationalityCountry: true,
@@ -731,14 +995,13 @@ facilityRouter.get("/candidates/:candidateId/revealed-profile", async (req: Requ
                 licenses: true,
                 experiences: { orderBy: { startDate: "desc" } },
                 languages: true,
-                cv: true,
-              },
-            },
-            // Submission data exists only for APPLIED candidates (RECOMMENDED have no application)
-            application: {
-              include: {
-                submission: { include: { cv: true } },
-                documents: { include: { file: true } },
+                // Only the profile CV and professional documents (never an application copy: source-neutral).
+                cv: { select: { id: true, originalName: true, sizeBytes: true } },
+                documents: {
+                  where: { type: { in: [...HOSPITAL_SHAREABLE_DOCUMENT_TYPES] } },
+                  orderBy: { createdAt: "asc" },
+                  select: { type: true, title: true, file: { select: { id: true, originalName: true, sizeBytes: true } } },
+                },
               },
             },
             hireRequestItems: {
@@ -765,25 +1028,19 @@ facilityRouter.get("/candidates/:candidateId/revealed-profile", async (req: Requ
       return;
     }
 
-    // Find the approved identity release on the candidate's open / completed hire request item
-    const approvedItem = candidate.hireRequestItems.find(
-      (item) =>
-        item.identityRelease?.status === "APPROVED" &&
-        item.identityRelease?.doctorConsentStatus === "GRANTED"
-    );
+    // The doctor's identity must be visible for this case right now (reversible admin permission).
+    const approvedItem = candidate.hireRequestItems.find((item) => permissionsOf(item.identityRelease).doctorIdentityVisible);
 
     if (!approvedItem || !approvedItem.identityRelease) {
       res.status(403).json({
         status: "error",
         code: "IDENTITY_NOT_RELEASED",
-        message: "Doctor identity details and CV remain confidential until doctor grants consent and platform administration approves identity release.",
+        message: "The candidate's identity stays confidential until Health Arabia shares it with you.",
       });
       return;
     }
 
     const doctor = candidate.doctor;
-    const submission = candidate.application?.submission ?? null;
-    const cvFile = submission?.cv || doctor.cv;
 
     // Log the authorized access to revealed identity
     await prisma.auditLog.create({
@@ -804,56 +1061,30 @@ facilityRouter.get("/candidates/:candidateId/revealed-profile", async (req: Requ
 
     res.json({
       status: "success",
+      // Allowlisted identity view (recruitment-privacy.ts): no contact details, no documents, no source.
       revealedProfile: {
         candidateCode: candidate.candidateCode,
-        fullName: doctor.fullName,
-        email: doctor.user.email,
-        phone: doctor.user.mobileE164,
-        dateOfBirth: doctor.dateOfBirth,
-        gender: doctor.gender,
-        nationality: doctor.nationalityCountry?.nameEn || doctor.nationality?.nameEn || null,
-        currentLocation: doctor.residenceWorldCountry?.nameEn || doctor.residenceCountry?.nameEn || submission?.currentLocation || null,
-        currentJobTitle: doctor.jobTitle || candidate.anonymousJobTitle,
-        yearsOfExperience: doctor.yearsOfExperience || candidate.anonymousYearsOfExperience,
-        about: doctor.about,
-        specialties: [
-          ...(doctor.primarySpecialty ? [doctor.primarySpecialty.nameEn] : []),
-          ...doctor.additionalSpecialties.map((s) => s.nameEn),
-        ],
-        educations: doctor.educations.map((edu) => ({
-          degree: edu.degree,
-          institution: edu.institution,
-          graduationYear: edu.graduationYear,
-        })),
-        licenses: doctor.licenses.map((lic) => ({
-          licenseType: lic.licenseType,
-          registrationNumber: lic.registrationNumber,
-          issuingAuthority: lic.issuingAuthority,
-          expiryDate: lic.expiryDate,
-        })),
-        experiences: doctor.experiences.map((exp) => ({
-          position: exp.position,
-          organization: exp.organization,
-          startDate: exp.startDate,
-          endDate: exp.endDate,
-          responsibilities: exp.responsibilities,
-        })),
-        cv: cvFile
-          ? {
-              id: cvFile.id,
-              originalName: cvFile.originalName,
-              sizeBytes: cvFile.sizeBytes,
-              downloadUrl: `/api/files/${cvFile.id}/download`,
-            }
-          : null,
-        supportingDocuments: (candidate.application?.documents ?? []).map((doc) => ({
-          id: doc.file.id,
-          originalName: doc.file.originalName,
-          sizeBytes: doc.file.sizeBytes,
-          downloadUrl: `/api/files/${doc.file.id}/download`,
-        })),
-        conversationId: approvedItem.identityRelease.conversation?.id || null,
-        conversationStatus: approvedItem.identityRelease.conversation?.status || null,
+        ...revealedDoctorForHospital({
+          fullName: doctor.fullName,
+          jobTitle: doctor.jobTitle || candidate.anonymousJobTitle,
+          yearsOfExperience: doctor.yearsOfExperience || candidate.anonymousYearsOfExperience,
+          nationality: doctor.nationalityCountry?.nameEn || doctor.nationality?.nameEn || null,
+          residenceCountry: doctor.residenceWorldCountry?.nameEn || doctor.residenceCountry?.nameEn || null,
+          specialties: [
+            ...(doctor.primarySpecialty ? [doctor.primarySpecialty.nameEn] : []),
+            ...doctor.additionalSpecialties.map((s) => s.nameEn),
+          ],
+          educations: doctor.educations.map((edu) => ({ degree: edu.degree, institution: edu.institution, graduationYear: edu.graduationYear })),
+          licenses: doctor.licenses.map((lic) => ({ licenseType: lic.licenseType, issuingAuthority: lic.issuingAuthority, expiryDate: lic.expiryDate })),
+          experiences: doctor.experiences.map((exp) => ({ position: exp.position, organization: exp.organization, startDate: exp.startDate, endDate: exp.endDate })),
+          // CV and professional documents only on an OPEN case (file access re-checks this on every download).
+          cv: approvedItem.closedAt === null ? doctor.cv : null,
+          documents: approvedItem.closedAt === null ? doctor.documents : [],
+        }),
+        documentsAvailable: approvedItem.closedAt === null,
+        // Chat only while both identities are visible (history) — sending also needs communication enabled.
+        conversationId: permissionsOf(approvedItem.identityRelease).hospitalIdentityVisible ? approvedItem.identityRelease.conversation?.id || null : null,
+        conversationStatus: permissionsOf(approvedItem.identityRelease).hospitalIdentityVisible ? approvedItem.identityRelease.conversation?.status || null : null,
       },
     });
   } catch (error) {
@@ -1045,6 +1276,30 @@ facilityRouter.post("/jobs", async (req: Request, res: Response) => {
       return;
     }
 
+    // Every field of the job form is required (only "urgent" is optional).
+    const blankText = (v: unknown) =>
+      Array.isArray(v) ? !v.some((x) => typeof x === "string" && x.trim()) : typeof v !== "string" || !v.trim();
+    const minN = Number(salaryMin);
+    const maxN = Number(salaryMax);
+    const jobMissing: Array<[boolean, string]> = [
+      [blankText(aboutHospital), "About the hospital is required."],
+      [!countryId || !cityId, "Country and city are required."],
+      [!employmentTypeId, "Contract type is required."],
+      [!(Number(positions) >= 1), "Number of positions is required."],
+      [minYearsExperience === undefined || minYearsExperience === null || minYearsExperience === "" || Number.isNaN(Number(minYearsExperience)), "Minimum experience is required."],
+      [!(minN > 0) || !(maxN > 0), "Minimum and maximum salary are required."],
+      [maxN < minN, "Maximum salary must be more than or equal to minimum salary."],
+      [blankText(salaryCurrencyCode), "Currency is required."],
+      [blankText(responsibilities), "Key responsibilities are required."],
+      [blankText(requirements), "Requirements are required."],
+      [blankText(benefits), "Benefits are required."],
+    ];
+    const firstJobMissing = jobMissing.find(([bad]) => bad);
+    if (firstJobMissing) {
+      res.status(400).json({ status: "error", code: "MISSING_FIELDS", message: firstJobMissing[1] });
+      return;
+    }
+
     // Helper: parse string or string[] into clean string array
     const parseList = (val: unknown): string[] => {
       if (Array.isArray(val)) {
@@ -1208,8 +1463,11 @@ facilityRouter.get("/jobs", async (req: Request, res: Response) => {
       },
     });
 
+    const [quantityEnabled, progress] = await Promise.all([candidateRequestsAvailable(), latestRequestProgress(jobs.map((j) => j.id))]);
+
     res.json({
       status: "success",
+      candidateRequestsEnabled: quantityEnabled,
       jobs: jobs.map((j) => ({
         id: j.id,
         referenceNumber: `JO${String(j.referenceNumber).padStart(10, "0")}`,
@@ -1230,6 +1488,8 @@ facilityRouter.get("/jobs", async (req: Request, res: Response) => {
         employmentType: j.employmentType.nameEn,
         isUrgent: j.isUrgent,
         applicantsCount: j._count.candidates,
+        moreCandidatesRequestedAt: j.moreCandidatesRequestedAt,
+        candidateRequest: progress.get(j.id) ?? null,
       })),
     });
   } catch (error) {
@@ -1292,6 +1552,7 @@ facilityRouter.get("/jobs/:id", async (req: Request, res: Response) => {
         cityId: job.cityId,
         employmentTypeId: job.employmentTypeId,
         moreCandidatesRequestedAt: job.moreCandidatesRequestedAt,
+        candidateRequest: (await latestRequestProgress([job.id])).get(job.id) ?? null,
         candidates: user.status === "APPROVED" ? job.candidates.map(facilityCandidateView) : [],
       },
     });
@@ -1319,7 +1580,7 @@ facilityRouter.post("/jobs/:id/request-more-candidates", async (req: Request, re
     const job = UUID_RE.test(id)
       ? await prisma.job.findFirst({
           where: { id, facility: { userId: user.id } },
-          select: { id: true, title: true, status: true, referenceNumber: true, facility: { select: { name: true } } },
+          select: { id: true, title: true, status: true, referenceNumber: true, facilityId: true, facility: { select: { name: true } } },
         })
       : null;
     if (!job) {
@@ -1331,15 +1592,49 @@ facilityRouter.post("/jobs/:id/request-more-candidates", async (req: Request, re
       return;
     }
 
+    // Quantity + note need the prepared CandidateRequest table; without it the request stores a date only.
+    const withQuantity = await candidateRequestsAvailable();
+    const b = (req.body ?? {}) as Record<string, unknown>;
+    if (!withQuantity && ((b.quantity !== undefined && b.quantity !== null && b.quantity !== "") || (typeof b.note === "string" && b.note.trim()))) {
+      // Never drop what the hospital typed: refuse until the quantity table exists.
+      res.status(503).json({ status: "error", code: "QUANTITY_REQUESTS_UNAVAILABLE", message: "Requests with a quantity or note are not available yet. Send the request without them, or try again later." });
+      return;
+    }
+    const parsed = parseRequestBody(req.body);
+    if (withQuantity && "error" in parsed) {
+      res.status(400).json({ status: "error", code: "VALIDATION_ERROR", message: parsed.error });
+      return;
+    }
+    const ask = withQuantity && !("error" in parsed) ? parsed : null;
+    if (ask) {
+      const open = (await latestRequestProgress([job.id])).get(job.id);
+      if (open && !open.fulfilled) {
+        res.status(409).json({
+          status: "error",
+          code: "REQUEST_OUTSTANDING",
+          message: `Your request for ${open.quantity} candidate${open.quantity === 1 ? "" : "s"} is still in progress (${open.delivered} sent so far).`,
+        });
+        return;
+      }
+    }
+
     const now = new Date();
     const cutoff = new Date(now.getTime() - MORE_CANDIDATES_COOLDOWN_MS);
-    // Conditional update so two parallel requests cannot both pass the cooldown.
+    const ref = `JO${String(job.referenceNumber).padStart(10, "0")}`;
+    // Conditional update so two parallel requests cannot both pass the cooldown (the job row is the lock).
     const updated = await prisma.$transaction(async (tx) => {
       const { count } = await tx.job.updateMany({
         where: { id: job.id, OR: [{ moreCandidatesRequestedAt: null }, { moreCandidatesRequestedAt: { lte: cutoff } }] },
         data: { moreCandidatesRequestedAt: now },
       });
-      if (count === 0) return false;
+      if (count === 0) return null;
+
+      const created = ask
+        ? await tx.candidateRequest.create({
+            data: { jobId: job.id, facilityId: job.facilityId, quantity: ask.quantity, note: ask.note, createdAt: now },
+            select: { id: true },
+          })
+        : null;
 
       const admins = await tx.user.findMany({
         where: { role: "PLATFORM_ADMIN", status: "APPROVED" },
@@ -1352,13 +1647,24 @@ facilityRouter.post("/jobs/:id/request-more-candidates", async (req: Request, re
             type: "MORE_CANDIDATES_REQUESTED" as const,
             data: {
               title: `More candidates requested: ${job.title}`,
-              body: `${job.facility.name} asked for more candidates on JO${String(job.referenceNumber).padStart(10, "0")}.`,
+              body: ask
+                ? `${job.facility.name} asked for ${ask.quantity} more candidate${ask.quantity === 1 ? "" : "s"} on ${ref}.`
+                : `${job.facility.name} asked for more candidates on ${ref}.`,
               jobId: job.id,
             },
           })),
         });
       }
-      return true;
+      await tx.auditLog.create({
+        data: {
+          actorId: user.id,
+          action: "MORE_CANDIDATES_REQUESTED",
+          entityType: "Job",
+          entityId: job.id,
+          metadata: { quantity: ask?.quantity ?? null, hasNote: !!ask?.note, candidateRequestId: created?.id ?? null },
+        },
+      });
+      return { requestId: created?.id ?? null };
     });
 
     if (!updated) {
@@ -1373,7 +1679,7 @@ facilityRouter.post("/jobs/:id/request-more-candidates", async (req: Request, re
       return;
     }
 
-    res.json({ status: "success", moreCandidatesRequestedAt: now.toISOString() });
+    res.json({ status: "success", moreCandidatesRequestedAt: now.toISOString(), candidateRequestId: updated.requestId, quantityEnabled: withQuantity });
   } catch (error) {
     console.error("Facility request more candidates error:", error);
     res.status(500).json({ status: "error", message: "Failed to request more candidates." });

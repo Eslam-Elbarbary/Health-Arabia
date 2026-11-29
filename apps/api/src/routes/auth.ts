@@ -12,6 +12,7 @@ import {
   parseDateInput,
   type DataflowStatusInput,
 } from "../lib/healthcare-registration";
+import { passwordPolicyError } from "../lib/password-policy";
 import { findWorldCountry, legacyCountryIdForIso } from "../lib/world-countries";
 import { loginRateLimiter, registrationRateLimiter, resetLoginRateLimit } from "../lib/rate-limit";
 
@@ -526,6 +527,8 @@ authRouter.post("/logout", async (req: Request, res: Response) => {
 authRouter.post("/register/doctor", registrationRateLimiter, async (req: Request, res: Response) => {
   try {
     const body = req.body ?? {};
+    // Uploads made from a browser that has a session are owned by that user; they may still be claimed here
+    const uploaderId = (await getAuthenticatedUser(req))?.id ?? null;
     const {
       fullName,
       mobileE164,
@@ -565,8 +568,8 @@ authRouter.post("/register/doctor", registrationRateLimiter, async (req: Request
     if (!mobileE164 || typeof mobileE164 !== "string" || !mobileE164.trim()) {
       return fail("Mobile phone number is required as your primary login identifier.", "MISSING_PHONE_NUMBER", "mobileE164");
     }
-    if (!password || typeof password !== "string" || password.length < 8) {
-      return fail("Password is required and must be at least 8 characters.", "INVALID_PASSWORD", "password");
+    if (passwordPolicyError(password)) {
+      return fail(passwordPolicyError(password) as string, "INVALID_PASSWORD", "password");
     }
     if (!healthcareType || typeof healthcareType !== "string") {
       return fail("Please choose your Healthcare Type.", "MISSING_HEALTHCARE_TYPE", "healthcareType");
@@ -726,9 +729,9 @@ authRouter.post("/register/doctor", registrationRateLimiter, async (req: Request
       });
 
       let photoId: string | null = null;
-      if (photoAssetId) photoId = (await claimUploadedFile(tx, photoAssetId, ["PROFILE_PHOTO"], newUser.id, "profile photo")).id;
+      if (photoAssetId) photoId = (await claimUploadedFile(tx, photoAssetId, ["PROFILE_PHOTO"], newUser.id, "profile photo", uploaderId)).id;
       let cvId: string | null = null;
-      if (cvAssetId) cvId = (await claimUploadedFile(tx, cvAssetId, ["CV"], newUser.id, "CV")).id;
+      if (cvAssetId) cvId = (await claimUploadedFile(tx, cvAssetId, ["CV"], newUser.id, "CV", uploaderId)).id;
 
       const years =
         typeof yearsOfExperience === "number"
@@ -820,7 +823,7 @@ authRouter.post("/register/doctor", registrationRateLimiter, async (req: Request
       for (const cert of certificateList) {
         const title = cleanText(cert?.title, 200);
         if (!title) throw new RegistrationInputError("Each certificate needs a title.", "MISSING_CERTIFICATE_TITLE", "certificates");
-        const file = await claimUploadedFile(tx, cert?.fileAssetId, ["CERTIFICATE"], newUser.id, "certificate");
+        const file = await claimUploadedFile(tx, cert?.fileAssetId, ["CERTIFICATE"], newUser.id, "certificate", uploaderId);
         await tx.doctorDocument.create({
           data: {
             doctorId: newProfile.id,
@@ -834,7 +837,7 @@ authRouter.post("/register/doctor", registrationRateLimiter, async (req: Request
         });
       }
       for (const doc of dataflowDocumentList) {
-        const file = await claimUploadedFile(tx, doc?.fileAssetId, ["SUPPORTING_DOCUMENT", "CERTIFICATE"], newUser.id, "DataFlow document");
+        const file = await claimUploadedFile(tx, doc?.fileAssetId, ["SUPPORTING_DOCUMENT", "CERTIFICATE"], newUser.id, "DataFlow document", uploaderId);
         await tx.doctorDocument.create({
           data: {
             doctorId: newProfile.id,
@@ -933,6 +936,24 @@ authRouter.post("/register/facility", registrationRateLimiter, async (req: Reque
       return;
     }
 
+    // Hospital information: every field is required.
+    const blank = (v: unknown) => typeof v !== "string" || !v.trim();
+    const hospitalMissing: Array<[boolean, string, string]> = [
+      [blank(logoAssetId), "Hospital logo is required.", "MISSING_LOGO"],
+      [blank(description), "Hospital details are required.", "MISSING_DESCRIPTION"],
+      [blank(cityId) && blank(city), "City is required.", "MISSING_CITY"],
+      [blank(locationUrl) || !/^https?:\/\/\S+$/i.test(String(locationUrl).trim()), "A valid location URL is required.", "INVALID_LOCATION_URL"],
+      [blank(address), "Location details are required.", "MISSING_ADDRESS"],
+      [blank(String(employeeCount ?? "")) || !/^\d+$/.test(String(employeeCount).trim()), "Number of employees is required.", "MISSING_EMPLOYEE_COUNT"],
+      [blank(organizationType), "Organization type is required.", "MISSING_ORGANIZATION_TYPE"],
+      [blank(hospitalEmail) ||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(hospitalEmail).trim()), "A valid hospital email is required.", "INVALID_HOSPITAL_EMAIL"],
+    ];
+    const firstMissing = hospitalMissing.find(([bad]) => bad);
+    if (firstMissing) {
+      res.status(400).json({ status: "error", message: firstMissing[1], code: firstMissing[2] });
+      return;
+    }
+
     if (!officerName || typeof officerName !== "string" || !officerName.trim()) {
       res.status(400).json({
         status: "error",
@@ -942,17 +963,23 @@ authRouter.post("/register/facility", registrationRateLimiter, async (req: Reque
       return;
     }
 
-    // Recruitment officer's email is the facility login identifier
-    const emailToUse = officerEmail || hospitalEmail;
-    if (!emailToUse || typeof emailToUse !== "string" || !emailToUse.includes("@")) {
+    // The hospital's own email is the login of the account. The recruitment officer's email is a separate contact
+    // field (display and contact only): it is never a login.
+    const cleanEmail = String(hospitalEmail).trim().toLowerCase();
+    if (!officerEmail || typeof officerEmail !== "string" || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(officerEmail.trim())) {
       res.status(400).json({
         status: "error",
-        message: "A valid recruitment officer email is required for facility login.",
-        code: "INVALID_EMAIL",
+        message: "A valid recruitment officer email is required.",
+        code: "INVALID_OFFICER_EMAIL",
+        field: "officerEmail",
       });
       return;
     }
-    const cleanEmail = emailToUse.trim().toLowerCase();
+    const cleanOfficerEmail = officerEmail.trim().toLowerCase();
+    if (cleanOfficerEmail === cleanEmail) {
+      res.status(400).json({ status: "error", message: "The recruitment officer email must be different from the hospital email.", code: "SAME_EMAIL", field: "officerEmail" });
+      return;
+    }
 
     if (!officerPhone || typeof officerPhone !== "string" || !officerPhone.trim()) {
       res.status(400).json({
@@ -964,10 +991,10 @@ authRouter.post("/register/facility", registrationRateLimiter, async (req: Reque
     }
 
     // 2. Validate password
-    if (!password || typeof password !== "string" || password.length < 8) {
+    if (passwordPolicyError(password)) {
       res.status(400).json({
         status: "error",
-        message: "Password must be at least 8 characters long.",
+        message: passwordPolicyError(password),
         code: "WEAK_PASSWORD",
       });
       return;
@@ -1091,6 +1118,7 @@ authRouter.post("/register/facility", registrationRateLimiter, async (req: Reque
           userId: newUser.id,
           name: name.trim(),
           officerName: officerName.trim(),
+          officerEmail: cleanOfficerEmail,
           officerPhoneCountryCode: officerPhoneCountryCode ? String(officerPhoneCountryCode).trim() : null,
           officerPhone: String(officerPhone).trim(),
           type: facilityType as any,

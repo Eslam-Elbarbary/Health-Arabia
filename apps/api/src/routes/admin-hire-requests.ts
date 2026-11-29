@@ -2,19 +2,26 @@ import { Router, type Request, type Response, type NextFunction } from "express"
 import { prisma } from "../lib/prisma";
 import { recordAdminIdentityRead } from "../lib/admin-audit";
 import { getAuthenticatedUser } from "./auth";
-import { syncCandidateFromItem } from "../lib/candidates";
 import { completePlacementForItem, placementSuccessMessage } from "../lib/placement";
+import { ITEM_DISCLOSURE_PENDING, ITEM_NEEDS_ADMIN, ITEM_OFFER_WAITING, ITEM_READY_TO_RECORD_HIRE, itemStage } from "../lib/hiring";
+import { recruitmentFields } from "../lib/recruitment";
+import { changeRecruitmentPermissions, closeCaseWithoutHire, RecruitmentActionError } from "../lib/recruitment-actions";
+
+/** Send a controlled business error, or a generic 500. */
+function sendActionError(res: Response, error: unknown, fallback: string) {
+  if (error instanceof RecruitmentActionError) {
+    res.status(error.httpStatus).json({ status: "error", code: error.code, message: error.message });
+    return;
+  }
+  console.error(fallback, error);
+  res.status(500).json({ status: "error", message: fallback });
+}
 
 export const adminHireRequestsRouter = Router();
 
-// A hire-request item the platform must act on: the doctor agreed (approve the identity release),
-// or both sides agreed in the chat (record the hire).
-const ACTION_ITEM = {
-  OR: [
-    { identityRelease: { status: "PENDING" as const, doctorConsentStatus: "GRANTED" as const } },
-    { status: "AGREED" as const, identityRelease: { status: "APPROVED" as const, doctorConsentStatus: "GRANTED" as const, conversation: { isNot: null } } },
-  ],
-};
+// A hire-request item the platform must act on: decide identity disclosure, record a hire the candidate
+// accepted, or close an item whose offer the candidate declined. No doctor consent step exists.
+const ACTION_ITEM = ITEM_NEEDS_ADMIN;
 
 // Middleware: Require PLATFORM_ADMIN role
 export async function requireAdmin(req: Request, res: Response, next: NextFunction) {
@@ -67,6 +74,23 @@ adminHireRequestsRouter.post("/items/:itemId/complete-placement", async (req: Re
 });
 
 // ---------------------------------------------------------------------------
+// POST /api/admin/hire-requests/items/:itemId/close-without-hire   body: { note: string }
+// The explicit, only way to terminate a case without a hire (reason required). Atomic and conditional:
+// a concurrent "record hire" or second close gets 409. A pending offer is withdrawn; an accepted or declined
+// answer is kept as the candidate gave it. Doctor and hospital get neutral notifications.
+// ---------------------------------------------------------------------------
+adminHireRequestsRouter.post("/items/:itemId/close-without-hire", async (req: Request, res: Response) => {
+  try {
+    const adminUser = (req as any).adminUser;
+    const note = typeof req.body?.note === "string" ? req.body.note.trim().slice(0, 1000) : "";
+    const r = await closeCaseWithoutHire(adminUser.id, String(req.params.itemId), note);
+    res.json({ status: "success", message: `Candidate ${r.candidateCode} recorded as not hired.` });
+  } catch (error) {
+    sendActionError(res, error, "Failed to record the outcome.");
+  }
+});
+
+// ---------------------------------------------------------------------------
 // GET /api/admin/hire-requests
 // List hire requests with items, consent status, and release status
 // ---------------------------------------------------------------------------
@@ -93,9 +117,9 @@ adminHireRequestsRouter.get("/", async (req: Request, res: Response) => {
     }
     // Requests that need something from someone right now (the same definitions the Overview counts use)
     const attention = String(req.query.attention ?? "");
-    if (attention === "decision") where.items = { some: { identityRelease: { status: "PENDING", doctorConsentStatus: "GRANTED" } } };
-    if (attention === "consent") where.items = { some: { identityRelease: { status: "PENDING", doctorConsentStatus: "PENDING" } } };
-    if (attention === "complete") where.items = { some: { status: "AGREED", identityRelease: { status: "APPROVED", doctorConsentStatus: "GRANTED", conversation: { isNot: null } } } };
+    if (attention === "decision") where.items = { some: ITEM_DISCLOSURE_PENDING };
+    if (attention === "offer") where.items = { some: ITEM_OFFER_WAITING };
+    if (attention === "complete") where.items = { some: ITEM_READY_TO_RECORD_HIRE };
     // Simple tabs: "action" = the platform must act (approve a release or record a hire); "waiting" = open, nothing for the platform yet
     if (attention === "action") where.items = { some: ACTION_ITEM };
     if (attention === "waiting") {
@@ -110,7 +134,7 @@ adminHireRequestsRouter.get("/", async (req: Request, res: Response) => {
       inCoordinationCount,
       completedCount,
       cancelledCount,
-      pendingConsentCount,
+      offerWaitingCount,
       pendingReleaseCount,
       placementsReadyCount,
       actionCount,
@@ -148,11 +172,12 @@ adminHireRequestsRouter.get("/", async (req: Request, res: Response) => {
                   select: {
                     id: true,
                     status: true,
-                    doctorConsentStatus: true,
-                    doctorConsentAt: true,
                     decidedAt: true,
                     revokedAt: true,
                     revocationReason: true,
+                    doctorIdentityVisible: true,
+                    hospitalIdentityVisible: true,
+                    communicationEnabled: true,
                     conversation: { select: { id: true, status: true } },
                   },
                 },
@@ -168,11 +193,10 @@ adminHireRequestsRouter.get("/", async (req: Request, res: Response) => {
         prisma.hireRequest.count({ where: { status: "IN_COORDINATION" } }),
         prisma.hireRequest.count({ where: { status: "COMPLETED" } }),
         prisma.hireRequest.count({ where: { status: "CANCELLED" } }),
-        // Releases waiting on the doctor, and releases the doctor consented to that await an admin decision
-        // (the approve endpoint requires doctorConsentStatus GRANTED).
-        prisma.identityRelease.count({ where: { status: "PENDING", doctorConsentStatus: "PENDING" } }),
-        prisma.identityRelease.count({ where: { status: "PENDING", doctorConsentStatus: "GRANTED" } }),
-        prisma.hireRequestItem.count({ where: { status: "AGREED", identityRelease: { status: "APPROVED", doctorConsentStatus: "GRANTED", conversation: { isNot: null } } } }),
+        // Offers waiting on the candidate, disclosures waiting on the admin, and hires ready to record.
+        prisma.hireRequestItem.count({ where: ITEM_OFFER_WAITING }),
+        prisma.hireRequestItem.count({ where: ITEM_DISCLOSURE_PENDING }),
+        prisma.hireRequestItem.count({ where: ITEM_READY_TO_RECORD_HIRE }),
         prisma.hireRequest.count({ where: { items: { some: ACTION_ITEM } } }),
         prisma.hireRequest.count({ where: { status: { in: ["SUBMITTED", "IN_COORDINATION"] }, NOT: { items: { some: ACTION_ITEM } } } }),
       ]);
@@ -208,12 +232,16 @@ adminHireRequestsRouter.get("/", async (req: Request, res: Response) => {
           specialty: it.jobCandidate.anonymousSpecialty.nameEn,
           yearsOfExperience: it.jobCandidate.anonymousYearsOfExperience,
           status: it.status,
+          stage: itemStage(it),
+          recruitment: recruitmentFields({ status: it.jobCandidate.status }, it, "ADMIN"),
+          offer: { status: it.offerStatus, offeredAt: it.offeredAt, respondedAt: it.offerRespondedAt },
           identityRelease: it.identityRelease
             ? {
                 id: it.identityRelease.id,
                 status: it.identityRelease.status,
-                doctorConsentStatus: it.identityRelease.doctorConsentStatus,
-                doctorConsentAt: it.identityRelease.doctorConsentAt,
+                doctorIdentityVisible: it.identityRelease.doctorIdentityVisible,
+                hospitalIdentityVisible: it.identityRelease.hospitalIdentityVisible,
+                communicationEnabled: it.identityRelease.communicationEnabled,
                 decidedAt: it.identityRelease.decidedAt,
                 revokedAt: it.identityRelease.revokedAt,
                 conversationId: it.identityRelease.conversation?.id || null,
@@ -227,7 +255,7 @@ adminHireRequestsRouter.get("/", async (req: Request, res: Response) => {
         limit: limitNum,
         total: totalCount,
         totalPages: Math.ceil(totalCount / limitNum),
-        pendingConsentCount,
+        offerWaitingCount,
         pendingReleaseCount,
         placementsReadyCount,
         tabs: { action: actionCount, waiting: waitingCount, done: completedCount + cancelledCount },
@@ -383,8 +411,17 @@ adminHireRequestsRouter.get("/:id", async (req: Request, res: Response) => {
           return {
             id: it.id,
             status: it.status,
+            stage: itemStage(it),
             createdAt: it.createdAt,
             closedAt: it.closedAt,
+            // Employment offer: made by the hospital, answered only by the candidate.
+            offer: {
+              status: it.offerStatus,
+              offeredAt: it.offeredAt,
+              note: it.offerNote,
+              respondedAt: it.offerRespondedAt,
+              responseNote: it.offerResponseNote,
+            },
             application: {
               id: app.applicationId,
               candidateId: app.id,
@@ -404,13 +441,19 @@ adminHireRequestsRouter.get("/:id", async (req: Request, res: Response) => {
                 nationality: doctor.nationalityCountry?.nameEn ?? doctor.nationality?.nameEn,
               },
             },
+            recruitment: recruitmentFields({ status: app.status }, it, "ADMIN"),
             identityRelease: release
               ? {
                   id: release.id,
                   status: release.status,
-                  doctorConsentStatus: release.doctorConsentStatus,
-                  doctorConsentAt: release.doctorConsentAt,
-                  doctorConsentRevokedAt: release.doctorConsentRevokedAt,
+                  doctorIdentityVisible: release.doctorIdentityVisible,
+                  hospitalIdentityVisible: release.hospitalIdentityVisible,
+                  communicationEnabled: release.communicationEnabled,
+                  permissionsChangedAt: {
+                    doctorIdentity: release.doctorIdentityChangedAt,
+                    hospitalIdentity: release.hospitalIdentityChangedAt,
+                    communication: release.communicationChangedAt,
+                  },
                   decidedAt: release.decidedAt,
                   decisionNote: release.decisionNote,
                   decidedBy: release.decidedBy
@@ -444,325 +487,114 @@ adminHireRequestsRouter.get("/:id", async (req: Request, res: Response) => {
 });
 
 // ---------------------------------------------------------------------------
-// POST /api/admin/hire-requests/releases/:id/approve
-// Approves identity release and initializes 3-party conversation
-// STRICT RULE: Doctor consent MUST be GRANTED before identity release approval.
+// POST /api/admin/hire-requests/releases/:id/permissions
+//   body: { doctorIdentity?: boolean, hospitalIdentity?: boolean, communication?: boolean, note?: string }
+// Recruitment V2: the admin controls three reversible permissions for one case. Never closes the case.
+// Revoking an identity pauses communication and withdraws a pending offer (answered offers stay).
+// ---------------------------------------------------------------------------
+adminHireRequestsRouter.post("/releases/:id/permissions", async (req: Request, res: Response) => {
+  try {
+    const adminUser = (req as any).adminUser;
+    const body = req.body ?? {};
+    const pick = (v: unknown) => (typeof v === "boolean" ? v : undefined);
+    const changes = { doctorIdentity: pick(body.doctorIdentity), hospitalIdentity: pick(body.hospitalIdentity), communication: pick(body.communication) };
+    if (changes.doctorIdentity === undefined && changes.hospitalIdentity === undefined && changes.communication === undefined) {
+      res.status(400).json({ status: "error", code: "VALIDATION_ERROR", message: "Send at least one of doctorIdentity, hospitalIdentity, communication (true/false)." });
+      return;
+    }
+    const note = typeof body.note === "string" && body.note.trim() ? body.note.trim().slice(0, 1000) : null;
+    const r = await changeRecruitmentPermissions(adminUser.id, String(req.params.id), changes, note, "PERMISSIONS");
+    res.json({ status: "success", permissions: r.after, previous: r.before, conversationId: r.conversationId, offerWithdrawn: r.offerWithdrawn });
+  } catch (error) {
+    sendActionError(res, error, "Failed to update the permissions.");
+  }
+});
+
+// ---------------------------------------------------------------------------
+// Legacy endpoints (kept for compatibility; they go through the same rules):
+//   approve -> grants the doctor's identity only (no longer the hospital identity or the chat)
+//   reject  -> only while the doctor's identity was never disclosed and the case is open; records the
+//              decision and keeps the case open (close it explicitly with close-without-hire)
+//   revoke  -> suspends all three permissions; the case stays open (no longer cancels the item)
 // ---------------------------------------------------------------------------
 adminHireRequestsRouter.post("/releases/:id/approve", async (req: Request, res: Response) => {
   try {
     const adminUser = (req as any).adminUser;
+    const note = typeof req.body?.decisionNote === "string" && req.body.decisionNote.trim() ? req.body.decisionNote.trim().slice(0, 1000) : null;
     const releaseId = String(req.params.id);
-    const { decisionNote } = req.body || {};
-
-    const release = await prisma.identityRelease.findUnique({
-      where: { id: releaseId },
-      include: {
-        hireRequestItem: {
-          include: {
-            jobCandidate: {
-              include: {
-                doctor: { select: { id: true, userId: true, fullName: true } },
-              },
-            },
-            hireRequest: {
-              include: {
-                job: { select: { id: true, title: true } },
-                facility: { select: { id: true, userId: true, name: true, user: { select: { status: true } } } },
-              },
-            },
-          },
-        },
-      },
-    });
-
-    if (!release) {
-      res.status(404).json({ status: "error", message: "Identity release record not found." });
+    const current = /^[0-9a-f-]{36}$/i.test(releaseId) ? await prisma.identityRelease.findUnique({ where: { id: releaseId }, select: { doctorIdentityVisible: true } }) : null;
+    if (current?.doctorIdentityVisible) {
+      res.status(400).json({ status: "error", code: "ALREADY_DISCLOSED", message: "The candidate's identity is already disclosed." });
       return;
     }
-
-    if (release.status === "APPROVED") {
-      res.status(400).json({ status: "error", message: "Identity release has already been approved." });
-      return;
-    }
-
-    if (release.status === "REVOKED") {
-      res.status(400).json({ status: "error", message: "Cannot approve a revoked identity release." });
-      return;
-    }
-
-    // STRICT CONSENT RULE: Doctor consent MUST be GRANTED
-    if (release.doctorConsentStatus !== "GRANTED") {
-      res.status(400).json({
-        status: "error",
-        code: "DOCTOR_CONSENT_REQUIRED",
-        message: "Identity release cannot be approved until candidate doctor explicitly grants consent. Current consent status: " + release.doctorConsentStatus,
-      });
-      return;
-    }
-
-    const facility = release.hireRequestItem.hireRequest.facility;
-    if (facility.user.status !== "APPROVED") {
-      res.status(400).json({
-        status: "error",
-        code: "FACILITY_NOT_APPROVED",
-        message: "Requesting facility account is not approved by the platform.",
-      });
-      return;
-    }
-
-    const doctorUserId = release.hireRequestItem.jobCandidate.doctor.userId;
-    const facilityUserId = facility.userId;
-    const now = new Date();
-
-    const result = await prisma.$transaction(async (tx) => {
-      // 1. Update IdentityRelease
-      const updatedRelease = await tx.identityRelease.update({
-        where: { id: release.id },
-        data: {
-          status: "APPROVED",
-          decidedById: adminUser.id,
-          decidedAt: now,
-          decisionNote: decisionNote ? String(decisionNote).trim() : null,
-        },
-      });
-
-      // 2. Update HireRequestItem status to AGREED and HireRequest status to IN_COORDINATION
-      await tx.hireRequestItem.update({
-        where: { id: release.hireRequestItemId },
-        data: { status: "AGREED" },
-      });
-
-      await tx.hireRequest.update({
-        where: { id: release.hireRequestItem.hireRequestId },
-        data: { status: "IN_COORDINATION", coordinatorId: adminUser.id },
-      });
-
-      // 3. Create 3-party Conversation
-      const conversation = await tx.conversation.create({
-        data: {
-          identityReleaseId: release.id,
-          status: "ACTIVE",
-        },
-      });
-
-      // 4. Create ConversationParticipants
-      await tx.conversationParticipant.createMany({
-        data: [
-          {
-            conversationId: conversation.id,
-            userId: doctorUserId,
-            role: "DOCTOR",
-            joinedAt: now,
-          },
-          {
-            conversationId: conversation.id,
-            userId: facilityUserId,
-            role: "FACILITY",
-            joinedAt: now,
-          },
-          {
-            conversationId: conversation.id,
-            userId: adminUser.id,
-            role: "PLATFORM",
-            joinedAt: now,
-          },
-        ],
-      });
-
-      // 5. Create initial Welcome Message in Conversation
-      await tx.message.create({
-        data: {
-          conversationId: conversation.id,
-          senderId: adminUser.id,
-          body: `Welcome to the coordination chat for '${release.hireRequestItem.hireRequest.job.title}'. Doctor consent and platform approval are complete. You may now communicate directly regarding interview arrangements and credentialing.`,
-        },
-      });
-
-      // 6. Notify Doctor and Facility
-      await tx.notification.createMany({
-        data: [
-          {
-            userId: doctorUserId,
-            type: "IDENTITY_RELEASE",
-            data: {
-              title: "Identity Release Approved",
-              body: `Platform administrators approved identity release to ${facility.name}. A direct 3-party conversation has been created.`,
-              conversationId: conversation.id,
-            },
-          },
-          {
-            userId: facilityUserId,
-            type: "IDENTITY_RELEASE",
-            data: {
-              title: "Candidate Identity Released",
-              body: `Identity release approved for Candidate ${release.hireRequestItem.jobCandidate.candidateCode} (${release.hireRequestItem.jobCandidate.doctor.fullName}). Doctor profile and CV are now available.`,
-              candidateId: release.hireRequestItem.jobCandidateId,
-              applicationId: release.hireRequestItem.jobCandidate.applicationId,
-              conversationId: conversation.id,
-            },
-          },
-        ],
-      });
-
-      // 7. Audit log entry
-      await tx.auditLog.create({
-        data: {
-          actorId: adminUser.id,
-          action: "IDENTITY_RELEASE_APPROVED",
-          entityType: "IdentityRelease",
-          entityId: release.id,
-          metadata: {
-            hireRequestItemId: release.hireRequestItemId,
-            candidateId: release.hireRequestItem.jobCandidateId,
-            applicationId: release.hireRequestItem.jobCandidate.applicationId,
-            conversationId: conversation.id,
-            facilityId: facility.id,
-          },
-        },
-      });
-
-      return { updatedRelease, conversationId: conversation.id };
-    });
-
+    const r = await changeRecruitmentPermissions(adminUser.id, releaseId, { doctorIdentity: true }, note, "LEGACY_APPROVE");
     res.json({
       status: "success",
-      message: "Identity release approved successfully. 3-party conversation created.",
-      identityReleaseId: result.updatedRelease.id,
-      conversationId: result.conversationId,
+      message: "Candidate identity disclosed to the hospital. Hospital identity and chat are separate permissions.",
+      identityReleaseId: releaseId,
+      conversationId: r.conversationId,
+      permissions: r.after,
     });
   } catch (error) {
-    console.error("Admin approve identity release error:", error);
-    res.status(500).json({ status: "error", message: "Failed to approve identity release." });
+    sendActionError(res, error, "Failed to approve identity release.");
   }
 });
 
-// ---------------------------------------------------------------------------
-// POST /api/admin/hire-requests/releases/:id/reject
-// Platform rejects identity release
-// ---------------------------------------------------------------------------
 adminHireRequestsRouter.post("/releases/:id/reject", async (req: Request, res: Response) => {
   try {
     const adminUser = (req as any).adminUser;
     const releaseId = String(req.params.id);
-    const { decisionNote } = req.body || {};
-
-    const release = await prisma.identityRelease.findUnique({
-      where: { id: releaseId },
-    });
-
-    if (!release) {
-      res.status(404).json({ status: "error", message: "Identity release record not found." });
+    const decisionNote = typeof req.body?.decisionNote === "string" && req.body.decisionNote.trim() ? req.body.decisionNote.trim().slice(0, 1000) : "Disclosure declined by the platform.";
+    if (!/^[0-9a-f-]{36}$/i.test(releaseId)) {
+      res.status(404).json({ status: "error", code: "NOT_FOUND", message: "Identity release record not found." });
       return;
     }
-
     const now = new Date();
-    await prisma.$transaction(async (tx) => {
-      await tx.identityRelease.update({
-        where: { id: release.id },
-        data: {
-          status: "REJECTED",
-          decidedById: adminUser.id,
-          decidedAt: now,
-          decisionNote: decisionNote ? String(decisionNote).trim() : "Platform rejected identity release.",
-        },
+    // Conditional: only a never-disclosed release on an open case can be declined.
+    const updated = await prisma.$transaction(async (tx) => {
+      const r = await tx.identityRelease.updateMany({
+        where: { id: releaseId, status: "PENDING", doctorIdentityVisible: false, hireRequestItem: { closedAt: null } },
+        data: { decidedById: adminUser.id, decidedAt: now, decisionNote },
       });
-
-      await tx.hireRequestItem.update({
-        where: { id: release.hireRequestItemId },
-        data: {
-          status: "REJECTED",
-          closedAt: now,
-        },
-      });
-      await syncCandidateFromItem(tx, release.hireRequestItemId);
-
+      if (r.count === 0) return false;
       await tx.auditLog.create({
-        data: {
-          actorId: adminUser.id,
-          action: "IDENTITY_RELEASE_REJECTED",
-          entityType: "IdentityRelease",
-          entityId: release.id,
-          metadata: { decisionNote },
-        },
+        data: { actorId: adminUser.id, action: "IDENTITY_RELEASE_REJECTED", entityType: "IdentityRelease", entityId: releaseId, metadata: { decisionNote, caseKeptOpen: true } },
       });
+      return true;
     });
-
-    res.json({
-      status: "success",
-      message: "Identity release rejected and hire request item closed.",
-    });
+    if (!updated) {
+      const exists = await prisma.identityRelease.findUnique({ where: { id: releaseId }, select: { id: true } });
+      res.status(exists ? 409 : 404).json({
+        status: "error",
+        code: exists ? "INVALID_TRANSITION" : "NOT_FOUND",
+        message: exists ? "Only an undisclosed candidate on an open case can be declined." : "Identity release record not found.",
+      });
+      return;
+    }
+    res.json({ status: "success", message: "Disclosure declined. The case stays open; close it with a reason if the candidate will not continue." });
   } catch (error) {
-    console.error("Admin reject identity release error:", error);
-    res.status(500).json({ status: "error", message: "Failed to reject identity release." });
+    sendActionError(res, error, "Failed to reject identity release.");
   }
 });
 
-// ---------------------------------------------------------------------------
-// POST /api/admin/hire-requests/releases/:id/revoke
-// Platform administrator revokes previously approved identity release
-// ---------------------------------------------------------------------------
 adminHireRequestsRouter.post("/releases/:id/revoke", async (req: Request, res: Response) => {
   try {
     const adminUser = (req as any).adminUser;
-    const releaseId = String(req.params.id);
-    const { reasonNote } = req.body || {};
-
-    const release = await prisma.identityRelease.findUnique({
-      where: { id: releaseId },
-      include: { hireRequestItem: true },
-    });
-
-    if (!release) {
-      res.status(404).json({ status: "error", message: "Identity release record not found." });
-      return;
-    }
-
-    if (release.status === "REVOKED") {
-      res.status(400).json({ status: "error", message: "Identity release is already revoked." });
-      return;
-    }
-
-    const now = new Date();
-    await prisma.$transaction(async (tx) => {
-      // Trigger conversation_read_only_on_revocation will automatically set Conversation to READ_ONLY
-      await tx.identityRelease.update({
-        where: { id: release.id },
-        data: {
-          status: "REVOKED",
-          revokedAt: now,
-          revocationReason: "PLATFORM_DECISION",
-          decisionNote: reasonNote ? String(reasonNote).trim() : release.decisionNote,
-        },
-      });
-
-      if (!release.hireRequestItem.closedAt) {
-        await tx.hireRequestItem.update({
-          where: { id: release.hireRequestItemId },
-          data: {
-            status: "CANCELLED",
-            closedAt: now,
-          },
-        });
-        await syncCandidateFromItem(tx, release.hireRequestItemId);
-      }
-
-      await tx.auditLog.create({
-        data: {
-          actorId: adminUser.id,
-          action: "IDENTITY_RELEASE_REVOKED",
-          entityType: "IdentityRelease",
-          entityId: release.id,
-          metadata: { reasonNote },
-        },
-      });
-    });
-
+    const note = typeof req.body?.reasonNote === "string" && req.body.reasonNote.trim() ? req.body.reasonNote.trim().slice(0, 1000) : null;
+    const r = await changeRecruitmentPermissions(
+      adminUser.id,
+      String(req.params.id),
+      { doctorIdentity: false, hospitalIdentity: false, communication: false },
+      note,
+      "LEGACY_REVOKE",
+    );
     res.json({
       status: "success",
-      message: "Identity release revoked. Associated conversation is now read-only.",
+      message: "Profile sharing and chat suspended. The recruitment case stays open.",
+      permissions: r.after,
+      offerWithdrawn: r.offerWithdrawn,
     });
   } catch (error) {
-    console.error("Admin revoke identity release error:", error);
-    res.status(500).json({ status: "error", message: "Failed to revoke identity release." });
+    sendActionError(res, error, "Failed to revoke identity release.");
   }
 });

@@ -104,16 +104,18 @@ export function Preloader() {
   );
 }
 
-// Quick branded veil shown between pages (see RouteTransitions). Decorative only: it never takes clicks or focus.
+// Navigation progress bar shown between pages when a navigation is slow (see RouteTransitions and globals.css).
+// Decorative only: it never covers the page, takes clicks or takes focus.
 export function RouteVeil() {
   return (
     <div className="route-veil" aria-hidden="true">
       <span className="route-veil-bar" />
-      <img src="/brand/health-arabia-logo.png" alt="" width={272} height={48} className="route-veil-logo" />
     </div>
   );
 }
 
 // Runs before the first paint (the preloader markup follows it, so __plStart is when the logo first shows): later visits in the same session skip the preloader; `?preloader=1` always shows it.
+// The "seen" flag is written by RouteTransitions when the preloader lifts (key "ha-preloader-seen" in sessionStorage).
+// Before this check existed, every full page load (refresh, typed URL, login redirect) showed the preloader again.
 export const PRELOADER_GATE_SCRIPT =
-  'window.__plStart=performance.now();try{var d=document.documentElement;if(/[?&]preloader=0/.test(location.search)){d.setAttribute("data-preloader","skip")}}catch(e){}';
+  'window.__plStart=performance.now();try{var d=document.documentElement,q=location.search;if(/[?&]preloader=0/.test(q)||(!/[?&]preloader=1/.test(q)&&sessionStorage.getItem("ha-preloader-seen"))){d.setAttribute("data-preloader","skip")}}catch(e){}';

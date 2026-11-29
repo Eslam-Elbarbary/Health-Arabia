@@ -1,19 +1,21 @@
 import { tr } from "../i18n";
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
-import type { AdminCandidate, CandidateStatus, CandidateSuggestion, HcList, RecommendEligibility, RecommendListResult } from "../types";
+import type { CandidateStatus, CandidateSuggestion, HcList, RecommendEligibility, RecommendListResult, RecruitmentListResponse, RecruitmentStage } from "../types";
 import {
   forwardCandidates,
   getCandidateSuggestions,
   getHcLists,
   getJobCandidates,
   getListPreview,
+  getRecruitment,
   recommendCandidates,
   recommendFromList,
   rejectCandidate,
   searchHealthcare,
 } from "../api";
-import { useRouter } from "../router";
-import { ActionBar, Button, Card, ConfirmDialog, DataTable, EmptyState, ErrorState, StatusPill, Tabs, type DataColumn } from "./ui";
+import { ActionBar, Button, Card, ConfirmDialog, DataTable, EmptyState, ErrorState, Pagination, StatusPill, Tabs, type DataColumn } from "./ui";
+import { RecruitmentPanel } from "./RecruitmentPanel";
+import { RecruitmentStages, RecruitmentTable } from "./RecruitmentTable";
 import { formatDate } from "../lib/format";
 import { statusLabel } from "../status";
 
@@ -76,46 +78,30 @@ function PersonCell({ name, sub }: { name: string; sub?: ReactNode }) {
 }
 
 // ---------------------------------------------------------------------------
-// Candidates tab
+// Candidates tab (job page): the Recruitment workspace components, filtered by this job.
+// Stage, permissions and next action come from GET /admin/recruitment?jobId=… (no frontend state machine).
 // ---------------------------------------------------------------------------
-// Board columns follow the hiring flow; not selected / withdrawn are listed under the board
-type Stage = "review" | "with" | "selected" | "hired";
-const COLUMNS: Array<{ id: Stage; title: string; help: string; empty: string }> = [
-  { id: "review", title: tr("To review"), help: tr("Applied. Send the good matches to the hospital."), empty: tr("Nobody waiting.") },
-  { id: "with", title: tr("With the hospital"), help: "", empty: tr("Nobody sent yet. Send applicants or recommend below.") },
-  { id: "selected", title: tr("Selected by the hospital"), help: tr("Consent, identity release, then hire."), empty: tr("Nobody selected yet.") },
-  { id: "hired", title: tr("Hired"), help: tr("Placement recorded."), empty: tr("No hire yet.") },
-];
-const stageOf = (c: AdminCandidate): Stage | null =>
-  c.status === "PLATFORM_REVIEW" ? "review" : c.status === "FORWARDED" ? "with" : c.status === "SELECTED" ? "selected" : c.status === "HIRED" ? "hired" : null;
-/** Where a selected candidate stands, and what the admin does next. */
-function selectedStep(c: AdminCandidate): { label: string; tone: "wait" | "action"; cta?: string } | null {
-  if (c.status !== "SELECTED" || !c.hire) return null;
-  const h = c.hire;
-  if (h.release === "APPROVED" && h.itemStatus === "AGREED" && h.hasChat) return { label: tr("Ready to mark as hired"), tone: "action", cta: tr("Mark as hired") };
-  if (h.release === "APPROVED") return { label: tr("In coordination"), tone: "wait", cta: tr("Open hire request") };
-  if (h.consent === "GRANTED") return { label: tr("Doctor agreed: approve identity"), tone: "action", cta: tr("Approve identity") };
-  if (h.consent === "PENDING") return { label: tr("Waiting for the doctor's consent"), tone: "wait", cta: tr("Open hire request") };
-  return { label: tr("In coordination"), tone: "wait", cta: tr("Open hire request") };
-}
+type View = "applicants" | "matches" | "find";
 
 export function JobCandidatesTab({
   jobId,
   isPublished,
   hospitalName,
   onChanged,
-  variant = "page",
 }: {
   jobId: string;
   isPublished: boolean;
   hospitalName: string;
-  /** Called after any change (forward, reject, recommend) so the page can refresh counts and history. */
+  /** Called after any change so the page can refresh counts and history. */
   onChanged?: () => void;
-  /** "workspace": three tabs (Applicants / Find people / Sent and hiring) for the Hiring workspace. */
+  /** Kept for the paused Hiring workspace; both render the same workspace. */
   variant?: "page" | "workspace";
 }) {
-  const { navigate } = useRouter();
-  const [items, setItems] = useState<AdminCandidate[]>([]);
+  const [view, setView] = useState<View>("applicants");
+  const [stage, setStage] = useState<RecruitmentStage | "">("");
+  const [data, setData] = useState<RecruitmentListResponse | null>(null);
+  const [counts, setCounts] = useState<{ applicants: number; matches: number } | null>(null);
+  const [existingDoctorIds, setExistingDoctorIds] = useState<Set<string>>(new Set());
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [selected, setSelected] = useState<string[]>([]);
@@ -124,29 +110,32 @@ export function JobCandidatesTab({
   const [actionError, setActionError] = useState<string | null>(null);
   const [rejectOpen, setRejectOpen] = useState(false);
   const [rejectNote, setRejectNote] = useState("");
-  const [side, setSide] = useState<AdminCandidate | null>(null);
-  const [view, setView] = useState<"applicants" | "find" | "progress">("applicants");
+  const [panelId, setPanelId] = useState<string | null>(null);
+  const [q, setQ] = useState("");
+  const [page, setPage] = useState(1);
 
+  const source = view === "matches" ? "RECOMMENDED" : "APPLIED";
   const load = useCallback(async () => {
+    if (view === "find") return;
+    setLoading(true);
     setError(null);
     try {
-      const res = await getJobCandidates(jobId);
-      setItems(res.items);
+      const [list, applied, recommended, all] = await Promise.all([
+        getRecruitment({ jobId, source, stage, q, page, limit: 25 }),
+        getRecruitment({ jobId, source: "APPLIED", limit: 1 }),
+        getRecruitment({ jobId, source: "RECOMMENDED", limit: 1 }),
+        getJobCandidates(jobId),
+      ]);
+      setData(list);
+      setCounts({ applicants: applied.meta.total, matches: recommended.meta.total });
+      setExistingDoctorIds(new Set(all.items.map((c) => c.doctor.id)));
     } catch (e: any) {
       setError(e.message || tr("Could not load candidates."));
     } finally {
       setLoading(false);
     }
-  }, [jobId]);
+  }, [jobId, source, stage, q, page, view]);
   useEffect(() => { void load(); }, [load]);
-
-  const closed = items.filter((c) => c.status === "NOT_SELECTED" || c.status === "WITHDRAWN");
-  const ws = variant === "workspace";
-  const reviewCount = items.filter((c) => c.status === "PLATFORM_REVIEW").length;
-  const progressCount = items.filter((c) => c.status === "FORWARDED" || c.status === "SELECTED" || c.status === "HIRED").length;
-  const shownColumns = !ws ? COLUMNS : view === "applicants" ? COLUMNS.slice(0, 1) : COLUMNS.slice(1);
-  const showBoard = !ws || view !== "find";
-  const existingDoctorIds = useMemo(() => new Set(items.map((c) => c.doctor.id)), [items]);
 
   const afterChange = async (message: string) => {
     setNotice(message || null);
@@ -188,118 +177,66 @@ export function JobCandidatesTab({
     }
   };
 
-  const forwardOne = async (id: string) => {
-    setBusy("forward");
-    setActionError(null);
-    try {
-      await forwardCandidates([id]);
-      await afterChange(tr("The candidate was sent to {hospital}.", { hospital: hospitalName }));
-    } catch (e: any) {
-      setActionError(e.message || tr("Could not send the candidate."));
-    } finally {
-      setBusy(null);
-    }
-  };
-
-  const open = (c: AdminCandidate) => (c.applicationId ? navigate(`/applications/${c.applicationId}`) : setSide(c));
-
-  if (error && !items.length) return <ErrorState message={error} onRetry={load} />;
+  if (error && !data) return <ErrorState message={error} onRetry={load} />;
 
   return (
-    <div className="jobCandidates">
-      {ws && (
-        <div className="wsTabs">
-          <Tabs
-            ariaLabel={tr("Candidates")}
-            active={view}
-            onChange={(id) => setView(id as typeof view)}
-            items={[
-              { id: "applicants", label: tr("Applicants"), count: loading ? null : reviewCount },
-              { id: "find", label: tr("Find people") },
-              { id: "progress", label: tr("Sent and hiring"), count: loading ? null : progressCount },
-            ]}
-          />
-        </div>
-      )}
+    <div className="jobCandidates jcWork">
+      <RecruitmentStages counts={data?.meta.stages ?? null} active={stage} loading={loading && !data} onSelect={(s) => { setStage(s); setPage(1); if (view === "find") setView("applicants"); }} />
+
       {notice && <Notice onDismiss={() => setNotice(null)}>{notice}</Notice>}
       {actionError && !rejectOpen && <Notice tone="danger" onDismiss={() => setActionError(null)}>{actionError}</Notice>}
 
-      {/* Pipeline board: one column per stage, each card carries its own next action */}
-      {showBoard && (
-      <div className={`pbBoard pbCols-${shownColumns.length}`} aria-label={tr("Candidate pipeline")}>
-        {shownColumns.map((col) => {
-          const list = items.filter((c) => stageOf(c) === col.id);
-          return (
-            <section key={col.id} className={`pbCol pbCol-${col.id}`} aria-labelledby={`pb-${col.id}`}>
-              <header className="pbColHead">
-                <h3 id={`pb-${col.id}`} className="pbColTitle">{col.title}</h3>
-                <span className="pbColCount">{loading ? "–" : list.length}</span>
-              </header>
-              <p className="pbColHelp">{col.id === "with" ? tr("{hospital} chooses from these.", { hospital: hospitalName }) : col.help}</p>
-              <div className="pbCards">
-                {!loading && list.length === 0 && <p className="pbEmpty">{col.empty}</p>}
-                {list.map((c) => {
-                  const step = selectedStep(c);
-                  const checked = selected.includes(c.id);
-                  return (
-                    <article key={c.id} className={`pbCard ${checked ? "pbCardChecked" : ""}`}>
-                      <div className="pbCardTop">
-                        {col.id === "review" && isPublished && (
-                          <input
-                            type="checkbox"
-                            className="pbCheck"
-                            checked={checked}
-                            onChange={(e) => setSelected((cur) => (e.target.checked ? [...cur, c.id] : cur.filter((x) => x !== c.id)))}
-                            aria-label={`Select ${c.doctor.fullName}`}
-                          />
-                        )}
-                        <button type="button" className="pbName" title={c.doctor.fullName} onClick={() => open(c)}>{c.doctor.fullName}</button>
-                        <span className={`pbSource ${c.source === "RECOMMENDED" ? "pbSourceRec" : ""}`}>{c.source === "APPLIED" ? tr("Applied") : tr("Recommended")}</span>
-                      </div>
-                      <p className="pbMeta">{c.doctor.specialty}{c.doctor.yearsOfExperience != null ? ` · ${years(c.doctor.yearsOfExperience)}` : ""}</p>
-                      <p className="pbMeta pbMetaSoft">{c.candidateCode} · {col.id === "review" ? tr("applied {date}", { date: formatDate(c.createdAt) }) : c.forwardedAt ? tr("sent {date}", { date: formatDate(c.forwardedAt) }) : formatDate(c.createdAt)}</p>
-                      {step && <span className={`pbStep pbStep-${step.tone}`}>{step.label}</span>}
-                      <div className="pbActions">
-                        {col.id === "review" && isPublished && (
-                          <>
-                            <Button compact variant="primary" disabled={busy !== null} onClick={() => forwardOne(c.id)}>{tr("Send to hospital")}</Button>
-                            <Button compact disabled={busy !== null} onClick={() => { setSelected([c.id]); setActionError(null); setRejectOpen(true); }}>{tr("Reject")}</Button>
-                          </>
-                        )}
-                        {col.id === "selected" && c.hire && (
-                          <Button compact variant={step?.tone === "action" ? "primary" : "secondary"} onClick={() => navigate(`/hire-requests/${c.hire!.hireRequestId}`)}>
-                            {step?.cta ?? tr("Open hire request")}
-                          </Button>
-                        )}
-                        {col.id !== "review" && !(col.id === "selected" && c.hire) && (
-                          <button type="button" className="appsLinkButton pbOpen" onClick={() => open(c)}>{tr("View details")}</button>
-                        )}
-                      </div>
-                    </article>
-                  );
-                })}
-              </div>
-            </section>
-          );
-        })}
-      </div>
-      )}
+      <Card>
+        <div className="jcTabs">
+          <Tabs
+            ariaLabel={tr("Candidates")}
+            active={view}
+            onChange={(id) => { setView(id as View); setSelected([]); setPage(1); }}
+            items={[
+              { id: "applicants", label: tr("Applicants"), count: counts?.applicants ?? null },
+              { id: "matches", label: tr("Database matches"), count: counts?.matches ?? null },
+              { id: "find", label: tr("Find in database") },
+            ]}
+          />
+        </div>
 
-      {(!ws || view === "progress") && closed.length > 0 && (
-        <details className="pbClosed">
-          <summary>{tr("Not selected or withdrawn (")}{closed.length})</summary>
-          <ul className="pbClosedList">
-            {closed.map((c) => (
-              <li key={c.id}>
-                <button type="button" className="appsLinkButton" onClick={() => open(c)}>{c.doctor.fullName}</button>
-                <span className="pbMetaSoft"> · {c.candidateCode} · {statusLabel(c.status, "candidate")}{c.decisionNote ? ` · "${c.decisionNote}"` : ""}</span>
-              </li>
-            ))}
-          </ul>
-        </details>
-      )}
+        {view !== "find" && (
+          <>
+            <form className="jcTools" role="search" onSubmit={(e) => { e.preventDefault(); setPage(1); void load(); }}>
+              <input
+                type="search"
+                className="appsSearchInput jcSearch"
+                placeholder={tr("Search name, code or specialty")}
+                aria-label={tr("Search candidates")}
+                value={q}
+                onChange={(e) => { setQ(e.target.value); setPage(1); }}
+              />
+              <span className="jcToolsNote">
+                {view === "applicants" ? tr("Doctors who applied to this job.") : tr("Approved professionals you added from the healthcare database.")}{" "}
+                {tr("The hospital cannot tell these apart.")}
+              </span>
+            </form>
+            <RecruitmentTable
+              rows={data?.items ?? []}
+              loading={loading}
+              showJob={false}
+              onOpen={(c) => setPanelId(c.id)}
+              selectable={isPublished}
+              selectedIds={selected}
+              onSelect={setSelected}
+              empty={
+                <EmptyState
+                  title={(view === "applicants" ? counts?.applicants : counts?.matches) ? tr("Nobody matches these filters") : view === "applicants" ? tr("No applicants yet") : tr("No database matches yet")}
+                  text={view === "matches" && !counts?.matches ? tr("Open “Find in database” to add approved professionals.") : undefined}
+                />
+              }
+            />
+            {data && <Pagination page={data.meta.page} totalPages={data.meta.totalPages} total={data.meta.total} onPage={setPage} />}
+          </>
+        )}
 
-      {(!ws || view === "find") && <RecommendCard jobId={jobId} isPublished={isPublished} hospitalName={hospitalName} existingDoctorIds={existingDoctorIds} onSent={afterChange} />}
+        {view === "find" && <RecommendCard jobId={jobId} isPublished={isPublished} hospitalName={hospitalName} existingDoctorIds={existingDoctorIds} onSent={afterChange} />}
+      </Card>
 
       {isPublished && (
         <ActionBar count={selected.length} onClear={() => setSelected([])}>
@@ -307,14 +244,14 @@ export function JobCandidatesTab({
             {tr("Reject selected")}
           </button>
           <button type="button" className="appsBarPrimary" onClick={forwardSelected} disabled={busy !== null} aria-busy={busy === "forward" || undefined}>
-            {busy === "forward" ? tr("Forwarding...") : tr("Forward selected ({n})", { n: selected.length })}
+            {busy === "forward" ? tr("Forwarding...") : tr("Send to hospital ({n})", { n: selected.length })}
           </button>
         </ActionBar>
       )}
 
       {rejectOpen && (
         <ConfirmDialog
-          title={`Reject ${selected.length === 1 ? "this candidate" : `${selected.length} candidates`}?`}
+          title={selected.length === 1 ? tr("Reject this candidate?") : tr("Reject {n} candidates?", { n: selected.length })}
           message={<>{tr("They will not be sent to")} {hospitalName}{tr(". Doctors who applied are told they were not selected. The note is internal.")}</>}
           confirmLabel={tr("Reject")}
           danger
@@ -328,48 +265,7 @@ export function JobCandidatesTab({
         />
       )}
 
-      {side && <CandidateDrawer candidate={side} onClose={() => setSide(null)} />}
-    </div>
-  );
-}
-
-/** Side panel for a recommended professional (no application to open). */
-function CandidateDrawer({ candidate: c, onClose }: { candidate: AdminCandidate; onClose: () => void }) {
-  const { navigate } = useRouter();
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
-  const rows: Array<[string, ReactNode]> = [
-    [tr("Candidate code"), c.candidateCode],
-    [tr("Specialty"), c.doctor.specialty],
-    [tr("Experience"), years(c.doctor.yearsOfExperience)],
-    [tr("How they came"), c.source === "APPLIED" ? "Applied" : "Recommended by the platform"],
-    [tr("Status"), <StatusPill value={c.status} kind="candidate" />],
-    [tr("Sent to the hospital"), c.forwardedAt ? formatDate(c.forwardedAt) : "Not sent"],
-  ];
-  return (
-    <div className="modalBackdrop jobDrawerBackdrop" role="presentation" onClick={onClose}>
-      <aside className="jobDrawer" role="dialog" aria-modal="true" aria-labelledby="jobDrawerTitle" onClick={(e) => e.stopPropagation()}>
-        <header className="jobDrawerHead">
-          <h2 id="jobDrawerTitle" className="uiCardTitle">{c.doctor.fullName}</h2>
-          <button type="button" className="uiBtnGhost" onClick={onClose} autoFocus aria-label={tr("Close")}>{tr("Close")}</button>
-        </header>
-        <dl className="appFields jobDrawerFields">
-          {rows.map(([k, v]) => (
-            <div key={k} className="appField"><dt>{k}</dt><dd>{v}</dd></div>
-          ))}
-        </dl>
-        {c.decisionNote && (
-          <div className="appBlock">
-            <h3 className="appSubheading">{tr("Internal note")}</h3>
-            <p className="appNote">{c.decisionNote}</p>
-          </div>
-        )}
-        <p className="appHint">{tr("The hospital sees only the code, specialty and experience until the doctor agrees to share their identity.")}</p>
-        <Button variant="primary" className="appBlockBtn" onClick={() => navigate(`/healthcare-database/${c.doctor.id}`)}>{tr("Open full profile")}</Button>
-      </aside>
+      {panelId && <RecruitmentPanel candidateId={panelId} onClose={() => setPanelId(null)} onChanged={(m) => void afterChange(m)} />}
     </div>
   );
 }

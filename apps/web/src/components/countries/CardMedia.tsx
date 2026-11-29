@@ -1,5 +1,6 @@
 "use client";
 
+import { OptimizedImg } from "@/components/site/OptimizedImg";
 import { useEffect, useRef, useState } from "react";
 import cc from "./countries.module.css";
 
@@ -70,10 +71,11 @@ export function CardMedia({ hero, previews }: { hero: string; previews: string[]
     <>
       <div ref={root} className={cc.media} data-active={active} aria-hidden="true">
         {images.map((src, i) => (
-          <img
+          <OptimizedImg
             key={src}
             src={src}
             alt=""
+            sizes="(max-width: 720px) 100vw, 420px"
             className={`${cc.mediaImg} ${i > 0 ? cc.mediaAlt : ""} ${i > 0 && i === index ? cc.mediaAltOn : ""}`}
             loading={i === 0 ? "lazy" : "lazy"}
             decoding="async"

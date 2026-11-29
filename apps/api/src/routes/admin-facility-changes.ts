@@ -46,6 +46,7 @@ adminFacilityChangesRouter.get("/", async (req: Request, res: Response) => {
               id: true,
               name: true,
               officerName: true,
+              officerEmail: true,
               user: { select: { email: true } },
             },
           },
@@ -93,7 +94,7 @@ adminFacilityChangesRouter.get("/", async (req: Request, res: Response) => {
         facilityId: r.facilityId,
         facilityName: r.facility.name,
         officerName: r.facility.officerName,
-        officerEmail: r.facility.user?.email ?? "",
+        officerEmail: r.facility.officerEmail ?? "",
         status: r.status,
         changedFieldCount: changedCount,
         rejectionReason: r.rejectionReason,
@@ -170,8 +171,9 @@ adminFacilityChangesRouter.get("/:id", async (req: Request, res: Response) => {
       { key: "address", label: "Physical Address", type: "text" },
       { key: "locationUrl", label: "Location / Map URL", type: "url" },
       { key: "employeeCount", label: "Employee / Bed Count", type: "number" },
-      { key: "hospitalEmail", label: "Official Hospital Email", type: "email" },
+      { key: "hospitalEmail", label: "Hospital Email (login)", type: "email" },
       { key: "officerName", label: "Recruitment Officer Name", type: "text" },
+      { key: "officerEmail", label: "Recruitment Officer Email (contact)", type: "email" },
       {
         key: "officerPhone",
         label: "Officer Phone Number",
@@ -220,7 +222,7 @@ adminFacilityChangesRouter.get("/:id", async (req: Request, res: Response) => {
           id: request.facility.id,
           name: request.facility.name,
           currentOfficerName: request.facility.officerName,
-          officerEmail: request.facility.user?.email ?? "",
+          officerEmail: request.facility.officerEmail ?? "",
           accountStatus: request.facility.user?.status,
         },
         comparisons,
@@ -290,6 +292,7 @@ adminFacilityChangesRouter.post("/:id/approve", async (req: Request, res: Respon
           ...(proposed.employeeCount !== undefined ? { employeeCount: Number(proposed.employeeCount) } : {}),
           ...(proposed.hospitalEmail !== undefined ? { hospitalEmail: String(proposed.hospitalEmail).trim() } : {}),
           ...(proposed.officerName ? { officerName: String(proposed.officerName).trim() } : {}),
+          ...(proposed.officerEmail ? { officerEmail: String(proposed.officerEmail).trim().toLowerCase() } : {}),
           ...(proposed.officerPhoneCountryCode !== undefined
             ? { officerPhoneCountryCode: String(proposed.officerPhoneCountryCode).trim() }
             : {}),
@@ -297,6 +300,18 @@ adminFacilityChangesRouter.post("/:id/approve", async (req: Request, res: Respon
           ...(proposed.logoId !== undefined ? { logoId: proposed.logoId || null } : {}),
         },
       });
+
+      // 2b. A new hospital email changes the account login (the officer email is a contact field only)
+      if (proposed.hospitalEmail) {
+        const facilityRow = await tx.facility.findUniqueOrThrow({ where: { id: changeRequest.facilityId }, select: { userId: true } });
+        const newEmail = String(proposed.hospitalEmail).trim().toLowerCase();
+        const owner = await tx.user.findUniqueOrThrow({ where: { id: facilityRow.userId }, select: { email: true } });
+        if ((owner.email ?? "").toLowerCase() !== newEmail) {
+          const taken = await tx.user.findFirst({ where: { email: { equals: newEmail, mode: "insensitive" }, NOT: { id: facilityRow.userId } } });
+          if (taken) throw Object.assign(new Error("EMAIL_TAKEN"), { code: "EMAIL_TAKEN" });
+          await tx.user.update({ where: { id: facilityRow.userId }, data: { email: newEmail } });
+        }
+      }
 
       // 3. Record decision in AuditLog
       await tx.auditLog.create({
@@ -333,7 +348,11 @@ adminFacilityChangesRouter.post("/:id/approve", async (req: Request, res: Respon
       status: "success",
       message: "Facility profile change request approved successfully. Changes are now live.",
     });
-  } catch (error) {
+  } catch (error: any) {
+    if (error?.code === "EMAIL_TAKEN") {
+      res.status(409).json({ status: "error", message: "The new officer email is already used by another account. Reject this request or ask the hospital to use another email." });
+      return;
+    }
     console.error("Admin approve facility change error:", error);
     res.status(500).json({ status: "error", message: "Failed to approve facility profile change request." });
   }

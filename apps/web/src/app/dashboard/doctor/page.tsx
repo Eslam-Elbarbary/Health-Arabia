@@ -9,30 +9,15 @@ import {
   Location,
   Moneys,
   ArrowRight,
-  Eye,
-  Notification as NotificationIcon,
-  Messages1,
-  TickCircle,
-  CloseCircle,
   ShieldSecurity,
 } from "iconsax-react";
 import { SiteHeader } from "@/components/site/SiteHeader";
 import { PortalError, PortalLoading } from "@/components/portal/PortalStates";
 import { defaultFooterContent, portalHeaderContent } from "@/lib/home-content";
 import { SiteFooter } from "@/components/site/SiteFooter";
-import { ThreePartyChatModal } from "@/components/chat/ThreePartyChatModal";
+import { getSession } from "@/lib/session-client";
+import { MyOpportunities } from "@/components/doctor/MyOpportunities";
 import styles from "@/components/portal/portal.module.css";
-
-// Status the professional sees (derived by the API). Never reveals who decided or how they became a candidate.
-type DisplayStatus = "UNDER_REVIEW" | "CONSENT_NEEDED" | "HIRED" | "NOT_SELECTED" | "WITHDRAWN";
-
-const DISPLAY_STATUS: Record<DisplayStatus, { label: string; className: string }> = {
-  UNDER_REVIEW: { label: "Under review", className: styles.statusUnderReview },
-  CONSENT_NEEDED: { label: "Your consent is needed", className: styles.statusHireRequested },
-  HIRED: { label: "Hired", className: styles.statusCompleted },
-  NOT_SELECTED: { label: "Not selected", className: styles.statusMuted },
-  WITHDRAWN: { label: "Withdrawn", className: styles.statusMuted },
-};
 
 interface DoctorDashboardData {
   doctor: {
@@ -46,40 +31,7 @@ interface DoctorDashboardData {
     savedJobs: number;
     applications: number;
   };
-  // `id` may be a candidate id (no Application behind it): never build Application links from it.
-  applications: Array<{
-    id: string;
-    candidateId: string;
-    jobId: string;
-    jobTitle: string;
-    facilityName: string;
-    location: string;
-    appliedAt: string;
-    displayStatus: DisplayStatus;
-    status: string;
-  }>;
-  consentRequests: Array<{
-    id: string;
-    hireRequestItemId: string;
-    candidateId: string;
-    candidateCode: string;
-    jobId: string;
-    jobRef: string;
-    jobTitle: string;
-    job: { title: string; facilityName: string; country: string; city: string };
-    location: string;
-    doctorConsentStatus: string;
-    doctorConsentAt: string | null;
-    doctorConsentRevokedAt: string | null;
-    identityReleaseStatus: string;
-    decidedAt: string | null;
-    requestedAt: string;
-    conversationId: string | null;
-    conversationStatus: string | null;
-    /** Grant/Decline allowed (item open, release and consent PENDING). */
-    isOpen?: boolean;
-    itemClosed?: boolean;
-  }>;
+  // Applications and hiring cases are listed by <MyOpportunities /> from GET /api/doctor/opportunities.
   recommendedOpportunities: Array<{
     id: string;
     ref: string;
@@ -120,9 +72,6 @@ export default function DoctorDashboardPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [notifications, setNotifications] = useState<DoctorDashboardData["notifications"]>([]);
-  const [activeChatConversationId, setActiveChatConversationId] = useState<string | null>(null);
-  const [processingConsentId, setProcessingConsentId] = useState<string | null>(null);
-  const [consentAlert, setConsentAlert] = useState<string | null>(null);
 
   useEffect(() => {
     async function loadDashboard() {
@@ -130,20 +79,16 @@ export default function DoctorDashboardPage() {
         setLoading(true);
         setError(null);
 
-        // Verify active session & role
-        const sessionRes = await fetch("/api/auth/me", { credentials: "include" });
-        if (!sessionRes.ok) {
+        // Session check and dashboard data in parallel (the dashboard API authorizes on its own and answers 401/403
+        // without a doctor session); the role decides the redirect exactly as before.
+        const [session, res] = await Promise.all([
+          getSession(),
+          fetch("/api/doctor/dashboard", { credentials: "include" }),
+        ]);
+        if (!session.ok || session.user?.role !== "DOCTOR") {
           router.replace("/login/doctor?returnTo=/dashboard/doctor");
           return;
         }
-        const sessionData = await sessionRes.json();
-        if (sessionData.user?.role !== "DOCTOR") {
-          router.replace("/login/doctor?returnTo=/dashboard/doctor");
-          return;
-        }
-
-        // Fetch dashboard data
-        const res = await fetch("/api/doctor/dashboard", { credentials: "include" });
         if (!res.ok) {
           throw new Error("Unable to load doctor dashboard.");
         }
@@ -165,65 +110,6 @@ export default function DoctorDashboardPage() {
     setNotifications([]);
   };
 
-  const handleGrantConsent = async (releaseId: string) => {
-    try {
-      setProcessingConsentId(releaseId);
-      const res = await fetch(`/api/doctor/consent/${releaseId}/grant`, {
-        method: "POST",
-        credentials: "include",
-      });
-      const resJson = await res.json();
-      if (!res.ok) throw new Error(resJson.message || "Failed to grant consent.");
-      setConsentAlert("Consent granted successfully! Platform administrators will review the release and unlock group coordination.");
-      const dashRes = await fetch("/api/doctor/dashboard", { credentials: "include" });
-      if (dashRes.ok) setData(await dashRes.json());
-    } catch (err: any) {
-      alert(err.message || "An error occurred.");
-    } finally {
-      setProcessingConsentId(null);
-    }
-  };
-
-  const handleDeclineConsent = async (releaseId: string) => {
-    if (!confirm("Are you sure you wish to decline this hiring inquiry? The inquiry will be closed.")) return;
-    try {
-      setProcessingConsentId(releaseId);
-      const res = await fetch(`/api/doctor/consent/${releaseId}/decline`, {
-        method: "POST",
-        credentials: "include",
-      });
-      const resJson = await res.json();
-      if (!res.ok) throw new Error(resJson.message || "Failed to decline consent.");
-      setConsentAlert("You have declined this hiring inquiry.");
-      const dashRes = await fetch("/api/doctor/dashboard", { credentials: "include" });
-      if (dashRes.ok) setData(await dashRes.json());
-    } catch (err: any) {
-      alert(err.message || "An error occurred.");
-    } finally {
-      setProcessingConsentId(null);
-    }
-  };
-
-  const handleRevokeConsent = async (releaseId: string) => {
-    if (!confirm("Warning: Revoking consent will immediately terminate active coordination with the healthcare facility and make the conversation read-only. Do you wish to proceed?")) return;
-    try {
-      setProcessingConsentId(releaseId);
-      const res = await fetch(`/api/doctor/consent/${releaseId}/revoke`, {
-        method: "POST",
-        credentials: "include",
-      });
-      const resJson = await res.json();
-      if (!res.ok) throw new Error(resJson.message || "Failed to revoke consent.");
-      setConsentAlert("Identity release consent has been revoked. Conversation is now read-only and facility access to your profile has been terminated.");
-      const dashRes = await fetch("/api/doctor/dashboard", { credentials: "include" });
-      if (dashRes.ok) setData(await dashRes.json());
-    } catch (err: any) {
-      alert(err.message || "An error occurred.");
-    } finally {
-      setProcessingConsentId(null);
-    }
-  };
-
   const formatTimeAgo = (dateStr: string) => {
     const diffHours = Math.round((Date.now() - new Date(dateStr).getTime()) / (1000 * 60 * 60));
     if (diffHours < 1) return "Just now";
@@ -233,11 +119,6 @@ export default function DoctorDashboardPage() {
     if (diffDays === 1) return "1 day ago";
     return `${diffDays} days ago`;
   };
-
-  // Unknown values fall back to "Under review" so a raw pipeline status is never shown.
-  const displayStatusOf = (app: DoctorDashboardData["applications"][number]) =>
-    DISPLAY_STATUS[(app.displayStatus ?? app.status) as DisplayStatus] ?? DISPLAY_STATUS.UNDER_REVIEW;
-
 
   return (
     <div className={styles.portalContainer}>
@@ -297,183 +178,12 @@ export default function DoctorDashboardPage() {
                   </div>
                 </div>
 
-                {/* Consent Alert Banner */}
-                {consentAlert && (
-                  <div className={`${styles.notice} ${styles.noticeSuccess}`} role="status">
-                    <TickCircle size={22} color="currentColor" variant="Bold" />
-                    <p className={`${styles.noticeBody} ${styles.noticeText}`}>{consentAlert}</p>
-                    <button
-                      type="button"
-                      onClick={() => setConsentAlert(null)}
-                      className={styles.noticeDismiss}
-                      aria-label="Dismiss message"
-                    >
-                      <CloseCircle size={20} color="currentColor" />
-                    </button>
-                  </div>
+                {/* My Opportunities: applications and authorized recruitment cases, one row per job (Recruitment V2 stages) */}
+                {data.canAccessJobFeatures === false ? (
+                  <p className={styles.emptyInline}>Opportunity tracking requires platform account approval.</p>
+                ) : (
+                  <MyOpportunities />
                 )}
-
-                {/* Hiring Inquiries & Consent Decisions Section */}
-                {data.consentRequests && data.consentRequests.length > 0 && (
-                  <section className={styles.consentSection} aria-labelledby="consent-heading">
-                    <div className={styles.sectionHeader}>
-                      <h2 className={styles.sectionTitle} id="consent-heading">
-                        Hiring Inquiries & Identity Consent ({data.consentRequests.length})
-                      </h2>
-                    </div>
-                    <div className={styles.consentSection} data-reveal-stagger>
-                      {data.consentRequests.map((req) => {
-                        // Grant/Decline only while the server says the request is open.
-                        const isPending = req.isOpen ?? req.doctorConsentStatus === "PENDING";
-                        const isGranted = req.doctorConsentStatus === "GRANTED";
-                        const isRevoked = req.doctorConsentStatus === "REVOKED";
-                        const isDeclined = req.doctorConsentStatus === "DECLINED";
-                        const isApproved = req.identityReleaseStatus === "APPROVED";
-                        const itemClosed = req.itemClosed === true;
-                        const isAwaitingReview = isGranted && req.identityReleaseStatus === "PENDING" && !itemClosed;
-                        const isActive = isApproved && !isRevoked && !itemClosed;
-                        // Anything else that is not declined/revoked is closed (e.g. release rejected, cancelled, hired).
-                        const isClosed = !isPending && !isAwaitingReview && !isActive && !isRevoked && !isDeclined;
-                        const isBusy = processingConsentId === req.id;
-
-                        return (
-                          <article
-                            key={req.id}
-                            data-testid="consent-card"
-                            className={`${styles.consentCard} ${isPending || isActive ? styles.consentCardActive : ""}`}
-                          >
-                            <div className={styles.consentHead}>
-                              <div>
-                                <div className={styles.consentTitleRow}>
-                                  <span className={styles.consentRef}>{req.jobRef}</span>
-                                  <h3 className={styles.consentTitle}>{req.job?.title ?? req.jobTitle}</h3>
-                                </div>
-                                {/* Job details: for some professionals this card is the first time they see the job. */}
-                                <span className={styles.consentMeta}>
-                                  Hospital: {req.job?.facilityName ?? "Confidential Client Institution"} • Location:{" "}
-                                  {req.job ? `${req.job.city}, ${req.job.country}` : req.location} • Candidate ID: {req.candidateCode}
-                                </span>
-                              </div>
-                              <div>
-                                {isPending && <span className={`${styles.badge} ${styles.badgeWarning}`}>Consent decision required</span>}
-                                {isAwaitingReview && (
-                                  <span className={`${styles.badge} ${styles.badgeInfo}`}>Consent granted • Awaiting platform review</span>
-                                )}
-                                {isActive && (
-                                  <span className={`${styles.badge} ${styles.badgeSuccess}`}>Identity released • Coordination active</span>
-                                )}
-                                {isRevoked && <span className={`${styles.badge} ${styles.badgeDanger}`}>Consent revoked (read-only)</span>}
-                                {isDeclined && <span className={`${styles.badge} ${styles.badgeNeutral}`}>Consent declined</span>}
-                                {isClosed && <span className={`${styles.badge} ${styles.badgeNeutral}`} data-testid="consent-closed">Closed</span>}
-                              </div>
-                            </div>
-
-                            <p className={styles.consentBody}>
-                              {isPending
-                                ? "A verified healthcare facility has reviewed your anonymous qualifications and requested to connect with you. Granting consent allows platform administrators to reveal your name, verified profile, and CV to the facility for direct coordination."
-                                : isActive
-                                ? "Your identity and credentials have been securely released to the requesting healthcare facility. You may coordinate directly in the confidential 3-party group chat."
-                                : isAwaitingReview
-                                ? "You have granted consent for this opportunity. Our platform coordination team is conducting institutional verification before revealing your credentials."
-                                : "This hiring inquiry is currently closed."}
-                            </p>
-
-                            {(isPending || (isApproved && req.conversationId) || isActive) && (
-                              <div className={styles.consentActions}>
-                                {isPending && (
-                                  <>
-                                    <button
-                                      type="button"
-                                      disabled={isBusy}
-                                      onClick={() => handleGrantConsent(req.id)}
-                                      className={styles.btnSolidTeal}
-                                    >
-                                      {isBusy ? "Processing..." : "Grant Consent"}
-                                    </button>
-                                    <button
-                                      type="button"
-                                      disabled={isBusy}
-                                      onClick={() => handleDeclineConsent(req.id)}
-                                      className={styles.btnQuiet}
-                                    >
-                                      Decline Inquiry
-                                    </button>
-                                  </>
-                                )}
-                                {isApproved && req.conversationId && (
-                                  <button
-                                    type="button"
-                                    onClick={() => setActiveChatConversationId(req.conversationId)}
-                                    className={styles.btnNavy}
-                                  >
-                                    <Messages1 size={18} color="currentColor" variant="Bold" />
-                                    <span>{isRevoked ? "View Archived Chat" : "Open 3-Party Chat"}</span>
-                                  </button>
-                                )}
-                                {isActive && (
-                                  <button
-                                    type="button"
-                                    disabled={isBusy}
-                                    onClick={() => handleRevokeConsent(req.id)}
-                                    className={styles.btnDangerOutline}
-                                  >
-                                    Revoke Consent
-                                  </button>
-                                )}
-                              </div>
-                            )}
-                          </article>
-                        );
-                      })}
-                    </div>
-                  </section>
-                )}
-
-                {/* My Applications Section */}
-                <div>
-                  <div className={styles.sectionHeader}>
-                    <h2 className={styles.sectionTitle}>My Applications</h2>
-                  </div>
-
-                  {data.canAccessJobFeatures === false ? (
-                    <p className={styles.emptyInline}>Application tracking requires platform account approval.</p>
-                  ) : data.applications.length === 0 ? (
-                    <div className={styles.emptyStateWrap}>
-                      <span className={styles.stateIcon} aria-hidden="true">
-                        <Briefcase size={26} color="currentColor" variant="Outline" />
-                      </span>
-                      <p className={styles.stateText}>You have not submitted any applications yet.</p>
-                      <Link href="/jobs" className={`${styles.btnSolidTeal} ${styles.stateAction}`}>
-                        Explore Open Jobs
-                      </Link>
-                    </div>
-                  ) : (
-                    <div className={styles.applicationList} data-reveal-stagger>
-                      {data.applications.map((app) => (
-                        <div key={app.candidateId ?? app.id} className={styles.applicationCard} data-testid="application-card">
-                          <div className={styles.appCardInfo}>
-                            <h3 className={styles.appJobTitle}>{app.jobTitle}</h3>
-                            <div className={styles.appMetaRow}>
-                              <span>{app.facilityName}</span>
-                              <span className={styles.dotSeparator} />
-                              <span>{app.location}</span>
-                            </div>
-                          </div>
-
-                          <div className={styles.appCardRight}>
-                            {/* Neutral date wording: the same for every candidate, however they joined the job. */}
-                            <span className={styles.appAppliedDate}>
-                              Since {new Date(app.appliedAt).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}
-                            </span>
-                            <span className={`${styles.statusPill} ${displayStatusOf(app).className}`}>
-                              {displayStatusOf(app).label}
-                            </span>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
 
                 {/* Recommended Opportunities Section */}
                 <div>
@@ -613,15 +323,6 @@ export default function DoctorDashboardPage() {
           </>
         ) : null}
       </main>
-
-      {/* 3-Party Group Coordination Chat Modal */}
-      {activeChatConversationId && (
-        <ThreePartyChatModal
-          conversationId={activeChatConversationId}
-          currentUserRole="DOCTOR"
-          onClose={() => setActiveChatConversationId(null)}
-        />
-      )}
 
       <SiteFooter content={defaultFooterContent} />
     </div>

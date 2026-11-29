@@ -18,7 +18,6 @@ interface ConversationDetail {
   status: "ACTIVE" | "READ_ONLY";
   readOnlyAt: string | null;
   identityReleaseStatus: string;
-  doctorConsentStatus: string;
   job: {
     id: string;
     title: string;
@@ -321,7 +320,7 @@ export function ThreePartyChatModal({
               lineHeight: 1.5,
             }}
           >
-            <strong>Preserved Read-Only Archive:</strong> This conversation is read-only because candidate consent or identity release was revoked, or the hire request concluded. All message history is permanently archived. New messages cannot be sent.
+            <strong>Preserved Read-Only Archive:</strong> This conversation is read-only because Health Arabia ended the profile sharing, or the hiring process concluded. All message history is permanently archived. New messages cannot be sent.
           </div>
         )}
 

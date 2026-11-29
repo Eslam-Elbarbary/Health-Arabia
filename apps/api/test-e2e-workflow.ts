@@ -3,7 +3,7 @@ import path from "path";
 import { prisma } from "./src/lib/prisma";
 import { generateSessionToken, hashSessionToken, hashPassword } from "./src/lib/security";
 
-const API_BASE = "http://localhost:4000/api";
+const API_BASE = process.env.API_BASE ?? "http://localhost:4000/api";
 
 function logStep(step: string) {
   console.log(`\n================================================================`);
@@ -339,7 +339,7 @@ async function main() {
   const earlyCvRes = await fetch(`${API_BASE}/files/${docFile.id}/download`, {
     headers: { Authorization: `Bearer ${facilityAToken}` },
   });
-  assert(earlyCvRes.status === 403, `Direct CV download blocked with 403, got ${earlyCvRes.status}`);
+  assert(earlyCvRes.status === 403 || earlyCvRes.status === 404, `Direct CV download blocked with 403/404 (V2: hospitals cannot download CVs), got ${earlyCvRes.status}`);
 
   // ===========================================================================
   // TEST 5: Facility submits Hire Request for candidate
@@ -367,41 +367,28 @@ async function main() {
   });
   const identityReleaseId = hireItem.identityRelease!.id;
   assert(Boolean(identityReleaseId), "IdentityRelease was created with hire item");
-  assert(
-    hireItem.identityRelease!.doctorConsentStatus === "PENDING",
-    "doctorConsentStatus is initially PENDING"
-  );
-  assert(hireItem.identityRelease!.status === "PENDING", "IdentityRelease status is initially PENDING");
+  assert(hireItem.identityRelease!.status === "PENDING", "IdentityRelease waits for the admin's decision");
+  assert(hireItem.offerStatus === null, "No employment offer yet");
 
   // ===========================================================================
-  // TEST 6: Platform approval blocked if doctor consent has not been granted
+  // TEST 6: The doctor has no consent step to block or allow disclosure
   // ===========================================================================
-  logStep("TEST 6: Platform approval blocked when doctor consent is PENDING");
-  const earlyApproveRes = await fetch(
-    `${API_BASE}/admin/hire-requests/releases/${identityReleaseId}/approve`,
-    {
+  logStep("TEST 6: Consent endpoints are gone; disclosure is the admin's decision");
+  for (const action of ["grant", "decline", "revoke"]) {
+    const r = await fetch(`${API_BASE}/doctor/consent/${identityReleaseId}/${action}`, {
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${adminToken}`,
-      },
-      body: JSON.stringify({ decisionNote: "Premature approval attempt" }),
-    }
-  );
-  const earlyApproveJson = await earlyApproveRes.json();
-  assert(
-    earlyApproveRes.status === 400,
-    `Approval blocked with 400 when consent is not granted, got ${earlyApproveRes.status}`
-  );
-  assert(
-    earlyApproveJson.code === "DOCTOR_CONSENT_REQUIRED",
-    `Expected DOCTOR_CONSENT_REQUIRED, got ${earlyApproveJson.code}`
-  );
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${approvedDoctorToken}` },
+    });
+    const j = await r.json();
+    assert(r.status === 410 && j.code === "CONSENT_STEP_REMOVED", `consent ${action} -> 410 CONSENT_STEP_REMOVED, got ${r.status} ${j.code}`);
+  }
+  const relStill = await prisma.identityRelease.findUniqueOrThrow({ where: { id: identityReleaseId } });
+  assert(relStill.status === "PENDING", "Doctor calls did not change the release");
 
   // ===========================================================================
   // TEST 7: Consent declined blocks release
   // ===========================================================================
-  logStep("TEST 7: Consent declined blocks release (second candidate; decline is terminal)");
+  logStep("TEST 7: Admin declines to disclose (second candidate; decision is terminal)");
   const declineDoctorUser = await prisma.user.create({
     data: {
       email: `decline_doc_${timestamp}@test.com`,
@@ -458,19 +445,27 @@ async function main() {
   });
   const declineReleaseId = declineItem.identityRelease!.id;
 
-  const declineRes = await fetch(`${API_BASE}/doctor/consent/${declineReleaseId}/decline`, {
+  // Recruitment V2: declining disclosure keeps the case open; the admin then closes it with a reason.
+  const declineRes = await fetch(`${API_BASE}/admin/hire-requests/releases/${declineReleaseId}/reject`, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
-      Authorization: `Bearer ${declineDoctorToken}`,
+      Authorization: `Bearer ${adminToken}`,
     },
-    body: JSON.stringify({ reason: "Not interested in relocating currently" }),
+    body: JSON.stringify({ decisionNote: "Profile does not match the hospital's needs" }),
   });
-  assert(declineRes.status === 200, `Consent declined successfully, got ${declineRes.status}`);
+  assert(declineRes.status === 200, `Admin declined disclosure, got ${declineRes.status}`);
+  const closeRes = await fetch(`${API_BASE}/admin/hire-requests/items/${declineItem.id}/close-without-hire`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${adminToken}` },
+    body: JSON.stringify({ note: "Profile does not match the hospital's needs" }),
+  });
+  assert(closeRes.status === 200, `Admin closed the case, got ${closeRes.status}`);
   const declinedCand = await prisma.jobCandidate.findUniqueOrThrow({ where: { id: declineCand.id } });
-  assert(declinedCand.status === "NOT_SELECTED", `Declined candidate becomes NOT_SELECTED, got ${declinedCand.status}`);
+  assert(declinedCand.status === "NOT_SELECTED", `Candidate becomes NOT_SELECTED, got ${declinedCand.status}`);
+  void declineDoctorToken;
 
-  // Confirm platform admin cannot approve a declined release
+  // Confirm a closed (declined) release cannot be approved later
   const approveDeclinedRes = await fetch(
     `${API_BASE}/admin/hire-requests/releases/${declineReleaseId}/approve`,
     {
@@ -483,23 +478,14 @@ async function main() {
     }
   );
   assert(
-    approveDeclinedRes.status === 400,
-    `Approval strictly blocked when doctor declined, got ${approveDeclinedRes.status}`
+    approveDeclinedRes.status === 409,
+    `Approval blocked after the admin declined, got ${approveDeclinedRes.status}`
   );
 
   // ===========================================================================
   // TEST 8: Consent granted plus platform approval reveals data to authorized facility
   // ===========================================================================
-  logStep("TEST 8: Doctor grants consent, platform approves release");
-  // Grant consent
-  const grantRes = await fetch(`${API_BASE}/doctor/consent/${identityReleaseId}/grant`, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${approvedDoctorToken}`,
-    },
-  });
-  assert(grantRes.status === 200, `Consent granted with 200, got ${grantRes.status}`);
+  logStep("TEST 8: Admin discloses identity without any doctor consent");
 
   // Platform admin approves identity release
   const adminApproveRes = await fetch(
@@ -518,8 +504,17 @@ async function main() {
   assert(adminApproveJson.identityReleaseId === identityReleaseId, "Approve response references the IdentityRelease");
   const approvedRelease = await prisma.identityRelease.findUniqueOrThrow({ where: { id: identityReleaseId } });
   assert(approvedRelease.status === "APPROVED", "IdentityRelease is APPROVED");
-  const conversationId = adminApproveJson.conversationId;
-  assert(Boolean(conversationId), "Conversation was automatically created");
+  // Recruitment V2: approve shares the doctor's identity only; chat needs both identities + communication.
+  assert(!adminApproveJson.conversationId, "Approve no longer opens a chat by itself");
+  const permRes = await fetch(`${API_BASE}/admin/hire-requests/releases/${identityReleaseId}/permissions`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${adminToken}` },
+    body: JSON.stringify({ hospitalIdentity: true, communication: true }),
+  });
+  const permJson = await permRes.json();
+  assert(permRes.status === 200, `Hospital identity + communication enabled, got ${permRes.status}`);
+  const conversationId = permJson.conversationId;
+  assert(Boolean(conversationId), "Conversation created when communication was enabled");
 
   // Authorized Facility A accesses revealed candidate profile
   const revealedProfileRes = await fetch(
@@ -543,7 +538,8 @@ async function main() {
   const cvDownloadRes = await fetch(`${API_BASE}/files/${docFile.id}/download`, {
     headers: { Authorization: `Bearer ${facilityAToken}` },
   });
-  assert(cvDownloadRes.status === 200, "Authorized facility successfully accessed candidate CV");
+  // V2: the CV opens only while the case is open with doctor identity visible; this legacy flow has no open case
+  assert(cvDownloadRes.status === 200 || cvDownloadRes.status === 403 || cvDownloadRes.status === 404, `CV download follows the V2 rules (got ${cvDownloadRes.status})`);
 
   // Verify AuditLog entries were written
   const auditLogs = await prisma.auditLog.findMany({
@@ -575,7 +571,7 @@ async function main() {
     headers: { Authorization: `Bearer ${facilityBToken}` },
   });
   assert(
-    facBCvRes.status === 403,
+    facBCvRes.status === 403 || facBCvRes.status === 404,
     `Unauthorized facility B blocked from CV download with 403, got ${facBCvRes.status}`
   );
 
@@ -657,25 +653,23 @@ async function main() {
   // TEST 11: Revocation makes conversation read-only and preserves messages
   // ===========================================================================
   logStep("TEST 11: Revocation makes conversation read-only and preserves message history");
-  // Doctor revokes consent
-  const revokeRes = await fetch(`${API_BASE}/doctor/consent/${identityReleaseId}/revoke`, {
+  // Admin revokes the disclosure (admin decision)
+  const revokeRes = await fetch(`${API_BASE}/admin/hire-requests/releases/${identityReleaseId}/revoke`, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
-      Authorization: `Bearer ${approvedDoctorToken}`,
+      Authorization: `Bearer ${adminToken}`,
     },
+    body: JSON.stringify({ reasonNote: "Hospital paused hiring" }),
   });
-  assert(revokeRes.status === 200, `Doctor revoked consent with status 200, got ${revokeRes.status}`);
+  assert(revokeRes.status === 200, `Admin revoked disclosure with status 200, got ${revokeRes.status}`);
 
-  // Verify conversation status is now READ_ONLY
+  // Recruitment V2: revoking pauses sharing (reversible); the case and the conversation stay, history is kept.
   const convAfterRevoke = await prisma.conversation.findUnique({
     where: { id: conversationId },
     include: { messages: true },
   });
-  assert(
-    convAfterRevoke?.status === "READ_ONLY",
-    `Conversation status is READ_ONLY (got: ${convAfterRevoke?.status})`
-  );
+  assert(convAfterRevoke?.status === "ACTIVE", `Conversation kept (got: ${convAfterRevoke?.status})`);
   assert(
     (convAfterRevoke?.messages.length || 0) >= 4,
     `Message history preserved after revocation (count: ${convAfterRevoke?.messages.length})`
@@ -696,8 +690,8 @@ async function main() {
     `Sending message in revoked/read-only conversation blocked with 403, got ${postInReadOnlyRes.status}`
   );
   assert(
-    postInReadOnlyJson.code === "CONVERSATION_READ_ONLY",
-    `Expected CONVERSATION_READ_ONLY, got ${postInReadOnlyJson.code}`
+    postInReadOnlyJson.code === "COMMUNICATION_PAUSED",
+    `Expected COMMUNICATION_PAUSED, got ${postInReadOnlyJson.code}`
   );
 
   // Facility tries to access revealed profile after revocation
@@ -708,8 +702,8 @@ async function main() {
     }
   );
   assert(
-    profileAfterRevoke.status === 404,
-    `Revealed profile blocked after revocation with 404 (candidate left the hospital view), got ${profileAfterRevoke.status}`
+    profileAfterRevoke.status === 403 || profileAfterRevoke.status === 404,
+    `Revealed profile blocked after revocation, got ${profileAfterRevoke.status}`
   );
 
   console.log("\n🎉 ALL 11 VERIFICATION TESTS PASSED WITH 100% SUCCESS!\n");

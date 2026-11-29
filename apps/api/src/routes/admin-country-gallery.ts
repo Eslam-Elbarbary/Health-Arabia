@@ -4,7 +4,7 @@ import { recordAdminContentChange } from "../lib/admin-audit";
 import { requirePlatformAdmin } from "./admin-accounts";
 import { uploadRateLimiter } from "../lib/rate-limit";
 import { savePrivateFile } from "../lib/storage";
-import { CONTENT_IMAGE_MAX_BYTES, imageDimensions, publicImageUrl, verifiedImageType } from "../lib/public-images";
+import { CONTENT_IMAGE_MAX_BYTES, imageDimensions, publicImageUrl, validateRasterImage } from "../lib/public-images";
 
 // Admin management of the country photo gallery. Photos are uploaded through the same safe storage as other content
 // images (JPEG, PNG or WebP only, 5MB, bytes checked). Removing a photo takes it out of the gallery; the file is kept.
@@ -85,8 +85,9 @@ adminCountryGalleryRouter.post("/:id/gallery", uploadRateLimiter, async (req, re
     const buffer = Buffer.from(b.base64Data.replace(/^data:[^;]+;base64,/, ""), "base64");
     if (buffer.length === 0) return fail(res, 400, "INVALID_IMAGE", "The image file is empty.");
     if (buffer.length > CONTENT_IMAGE_MAX_BYTES) return fail(res, 400, "INVALID_IMAGE", "The image is larger than 5MB. Choose a smaller file.");
-    const mime = verifiedImageType(buffer, b.mimeType);
-    if (!mime) return fail(res, 400, "INVALID_IMAGE", "Use a JPEG, PNG or WebP image.");
+    const check = validateRasterImage(buffer, CONTENT_IMAGE_MAX_BYTES);
+    if (!check.ok) return fail(res, 400, check.code, check.message);
+    const mime = check.mime;
     const values: Record<string, string | null | undefined> = {};
     try {
       for (const [key, max] of TEXT_FIELDS) values[key] = text(b[key], max);

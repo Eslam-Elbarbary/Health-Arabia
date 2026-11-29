@@ -1,5 +1,6 @@
 "use client";
 
+import { OptimizedImg } from "@/components/site/OptimizedImg";
 import { useEffect, useState } from "react";
 import cc from "./countries.module.css";
 
@@ -52,10 +53,11 @@ export function CountryHeroSlideshow({ images }: { images: string[] }) {
   return (
     <div className={cc.heroMedia} aria-hidden="true" style={{ ["--slide-ms" as string]: `${SLIDE_MS}ms` }}>
       {unique.map((src, i) => (
-        <img
+        <OptimizedImg
           key={src}
           src={src}
           alt=""
+          sizes="100vw"
           className={`${cc.slide} ${i === index ? cc.slideActive : ""} ${i === previous && i !== index ? cc.slidePrev : ""}`}
           // The first image paints immediately; the rest load once the page is idle
           loading={i === 0 ? "eager" : "lazy"}

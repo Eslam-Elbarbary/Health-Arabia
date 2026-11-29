@@ -6,19 +6,24 @@ import { syncCandidateFromItem } from "./candidates";
  * POST /admin/hire-requests/items/:itemId/complete-placement and the older
  * POST /admin/applications/:id/complete-placement (which resolves the latest item first).
  *
- * Requires the item AGREED, its identity release APPROVED with consent GRANTED, and the group chat created.
+ * Requires the open item AGREED (the admin disclosed the candidate at least once) and the candidate's own
+ * acceptance of the hospital's employment offer (offerStatus ACCEPTED). Chat is optional (Recruitment V2).
+ * Conditional on the item still being open, so a concurrent close or second hire gets a clean 409.
  * item -> HIRED (closed), candidate -> HIRED, hire request -> COMPLETED once all of its items are final.
  * The conversation and its history are kept unchanged.
  */
 export type PlacementResult =
   | { ok: true; hireRequestCompleted: boolean }
-  | { ok: false; httpStatus: 404 | 409; code: "NOT_FOUND" | "PLACEMENT_NOT_READY" | "PLACEMENT_CONFLICT"; message: string };
+  | { ok: false; httpStatus: 404 | 409; code: "NOT_FOUND" | "PLACEMENT_NOT_READY" | "OFFER_NOT_ACCEPTED" | "PLACEMENT_CONFLICT"; message: string };
 
 class PlacementConflict extends Error {}
 const FINAL_ITEM_STATUSES = ["HIRED", "REJECTED", "WITHDRAWN", "CANCELLED"] as const;
 
 export const PLACEMENT_NOT_READY_MESSAGE =
-  "A placement can be completed only after the hire request is agreed, the identity release is approved with the doctor's consent, and the group chat exists.";
+  "A hire can be recorded only on an open case where the admin disclosed the candidate's identity.";
+
+export const OFFER_NOT_ACCEPTED_MESSAGE =
+  "The candidate has not accepted an employment offer. Only the candidate can accept an offer, from their own account.";
 
 export async function completePlacementForItem(itemId: string, adminUserId: string, note: string | null): Promise<PlacementResult> {
   const item = await prisma.hireRequestItem.findUnique({
@@ -39,9 +44,12 @@ export async function completePlacementForItem(itemId: string, adminUserId: stri
   if (!item) return { ok: false, httpStatus: 404, code: "NOT_FOUND", message: "Hire request item not found." };
 
   const release = item.identityRelease;
-  const conversationId = release?.conversation?.id;
-  if (item.status !== "AGREED" || !release || release.status !== "APPROVED" || release.doctorConsentStatus !== "GRANTED" || !conversationId) {
+  const conversationId = release?.conversation?.id ?? null;
+  if (item.closedAt || item.status !== "AGREED" || !release || release.status !== "APPROVED") {
     return { ok: false, httpStatus: 409, code: "PLACEMENT_NOT_READY", message: PLACEMENT_NOT_READY_MESSAGE };
+  }
+  if (item.offerStatus !== "ACCEPTED") {
+    return { ok: false, httpStatus: 409, code: "OFFER_NOT_ACCEPTED", message: OFFER_NOT_ACCEPTED_MESSAGE };
   }
 
   const candidate = item.jobCandidate;
@@ -49,7 +57,7 @@ export async function completePlacementForItem(itemId: string, adminUserId: stri
   try {
     const hireRequestCompleted = await prisma.$transaction(async (tx) => {
       const claimed = await tx.hireRequestItem.updateMany({
-        where: { id: item.id, status: "AGREED" },
+        where: { id: item.id, status: "AGREED", offerStatus: "ACCEPTED", closedAt: null },
         data: { status: "HIRED", decidedAt: now, closedAt: now },
       });
       if (claimed.count === 0) throw new PlacementConflict("This placement was already updated by another administrator.");
@@ -92,6 +100,7 @@ export async function completePlacementForItem(itemId: string, adminUserId: stri
               title: "Placement completed",
               body: `Your placement for ${candidate.job.title} has been marked completed by the platform.`,
               ...ref,
+              safe: true,
             },
           },
           {
@@ -101,6 +110,7 @@ export async function completePlacementForItem(itemId: string, adminUserId: stri
               title: "Placement completed",
               body: `Candidate ${candidate.candidateCode} placement for ${candidate.job.title} has been marked completed.`,
               candidateId: candidate.id,
+              safe: true,
             },
           },
         ],

@@ -7,7 +7,7 @@ import { useEffect } from "react";
 //   [data-reveal]          the element fades and rises in
 //   [data-reveal-stagger]  its children rise in one after another (index in --reveal-i)
 // Progressive enhancement: content is only hidden once this script has run (html[data-reveal-ready]),
-// elements already on screen are shown immediately, and nothing is hidden when the visitor prefers
+// elements already on screen are shown immediately without an entrance animation, and nothing is hidden when the visitor prefers
 // reduced motion, IntersectionObserver is unavailable, or the page is printed.
 const SELECTOR = "[data-reveal], [data-reveal-stagger]";
 
@@ -43,7 +43,8 @@ export function ScrollReveal() {
       if (el.classList.contains("is-revealed")) return;
       const rect = el.getBoundingClientRect();
       if (rect.top < window.innerHeight && rect.bottom > 0) {
-        el.classList.add("is-revealed");
+        // Already on screen: show it as it is (no replayed fade), so above-the-fold content never waits
+        el.classList.add("is-revealed", "reveal-instant");
       } else {
         observer.observe(el);
       }

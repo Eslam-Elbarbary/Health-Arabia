@@ -14,6 +14,7 @@ interface AdminShellProps {
   pendingJobsCount?: number;
   pendingHiresCount?: number;
   hiringDeskCount?: number;
+  recruitmentCount?: number;
   newContactCount?: number;
   placementsReadyCount?: number;
   deletionOpenCount?: number;
@@ -29,10 +30,10 @@ const NAV_GROUPS: NavGroup[] = [
   {
     title: "Hiring",
     items: [
-      // One badge for the whole hiring flow: the desk lists every task waiting for the platform team
-      { to: "/hiring", label: "Hiring workspace", icon: "M9 11l3 3L22 4M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11", badge: true },
+      // Recruitment V2: one workspace for every recruitment case (badge = cases needing the admin).
+      // Hiring desk (/hiring) and Hire requests (/hire-requests) still work but are no longer in the sidebar.
+      { to: "/recruitment", label: "Recruitment", icon: "M9 11l3 3L22 4M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11", badge: true },
       { to: "/jobs", label: "Jobs", icon: "M20 7H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2zM16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16" },
-      { to: "/hire-requests", label: "Hire requests", icon: "M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75" },
     ],
   },
   {
@@ -96,7 +97,7 @@ const DETAIL_TITLES: Record<string, string> = {
 const NAV_TARGETS = NAV_GROUPS.flatMap((g) => g.items.map((i) => i.to));
 
 // Applications are reached from the Hiring desk and job pages
-const NAV_ALIASES: Record<string, string> = { "/applications": "/hiring" };
+const NAV_ALIASES: Record<string, string> = { "/recruitment/jobs": "/recruitment", "/applications": "/recruitment", "/hiring": "/recruitment", "/hire-requests": "/recruitment" };
 
 function resolveActiveNav(path: string, search: string): string | null {
   const basePath = path.replace(/\/(:id|new)$/, "");
@@ -128,6 +129,7 @@ export function AdminShell({
   pendingJobsCount = 0,
   pendingHiresCount = 0,
   hiringDeskCount = 0,
+  recruitmentCount = 0,
   newContactCount = 0,
   placementsReadyCount = 0,
   deletionOpenCount = 0,
@@ -149,6 +151,7 @@ export function AdminShell({
     "/applications": placementsReadyCount,
     "/hire-requests": pendingHiresCount,
     "/hiring": hiringDeskCount,
+    "/recruitment": recruitmentCount,
     "/accounts": pendingHospitalsCount ?? pendingCount,
     "/healthcare-registrations": pendingHealthcareCount ?? 0,
     "/subscriptions": pendingSubscriptionsCount,

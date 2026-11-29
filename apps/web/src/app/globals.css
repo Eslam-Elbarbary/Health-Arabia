@@ -134,8 +134,8 @@ textarea {
 /* Initial loads delay page entrances until the preloader lifts; navigations start at once.
    Without scripts the delay still ends, so content always appears. */
 :root {
-  /* First visit: page entrances wait for the preloader to lift (its minimum time is set by RouteTransitions) */
-  --enter-delay: calc(var(--pl-min, 0.7s) - 0.25s);
+  /* Entrances never wait: content that is on screen when a page loads is shown at once. */
+  --enter-delay: 0s;
 }
 
 html[data-preloader] {
@@ -162,20 +162,30 @@ html[data-preloader] {
   }
 }
 
+/* Page entrance: a short settle only. Content is visible from the first frame (no fade from opacity 0), so the
+   largest element paints immediately. */
 @keyframes page-enter {
   from {
-    opacity: 0;
-    transform: translateY(12px);
+    transform: translateY(8px);
   }
   to {
-    opacity: 1;
+    transform: none;
+  }
+}
+
+/* Same settle for above-the-fold hero copy that used to rise in from opacity 0 */
+@keyframes enter-settle {
+  from {
+    transform: translateY(14px);
+  }
+  to {
     transform: none;
   }
 }
 
 /* Coordinated page entrance: each page's <main> fades and rises in when it mounts */
 main {
-  animation: page-enter 0.55s var(--ease-out) var(--enter-delay) backwards;
+  animation: page-enter 0.4s var(--ease-out) backwards;
 }
 
 /* Scroll reveal (see components/site/ScrollReveal.tsx). Animations use backwards fill only, so once
@@ -192,6 +202,13 @@ html[data-reveal-ready] [data-reveal-stagger]:not(.is-revealed) > * {
 /* Staggered children: up to nine steps of 90ms */
 [data-reveal-stagger].is-revealed > * {
   animation: rise-in 0.7s var(--ease-out) calc(var(--reveal-i, 0) * 90ms) backwards;
+}
+
+/* Blocks already on screen when the page loads are shown as they are (ScrollReveal adds .reveal-instant);
+   only content further down rises in while scrolling. */
+[data-reveal].reveal-instant.is-revealed,
+[data-reveal-stagger].reveal-instant.is-revealed > * {
+  animation: none !important;
 }
 
 /* Printing never waits for a scroll: every revealed block prints */
@@ -490,13 +507,6 @@ html[data-preloader="skip"] .site-preloader {
     visibility 0s linear 0.2s;
 }
 
-.route-veil-logo {
-  display: block;
-  width: min(60vw, 240px);
-  height: auto;
-  animation: preloader-breathe 1.2s ease-in-out infinite;
-}
-
 .route-veil-bar {
   position: absolute;
   top: 0;
@@ -508,10 +518,18 @@ html[data-preloader="skip"] .site-preloader {
   transform-origin: left;
 }
 
+/* Quick navigations show nothing. After 150 ms only the thin progress bar appears; a slow navigation (over 600 ms)
+   then dims the page and shows the logo. Removing data-route before the delay cancels it, so nothing flashes. */
+/* Navigation feedback is a thin progress bar only (never a page cover): it appears if a navigation takes over
+   150 ms and disappears as soon as the new page renders; the page stays visible and usable underneath. */
 html[data-route="go"] .route-veil {
   visibility: visible;
   opacity: 1;
-  transition-delay: 0s;
+  background: transparent;
+  backdrop-filter: none;
+  transition:
+    opacity 0.15s ease 0.15s,
+    visibility 0s linear 0.15s;
 }
 
 html[data-route="go"] .route-veil-bar {

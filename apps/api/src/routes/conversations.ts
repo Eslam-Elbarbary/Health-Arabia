@@ -1,6 +1,11 @@
 import { Router, type Request, type Response, type NextFunction } from "express";
 import { prisma } from "../lib/prisma";
 import { getAuthenticatedUser } from "./auth";
+import { participantName, permissionsOf } from "../lib/recruitment-privacy";
+
+// Recruitment V2: a doctor or hospital can read a chat only while both identities are visible for the case
+// (history may identify either side); sending also needs communication enabled (reversible admin pause).
+const READABLE_RELEASE = { is: { doctorIdentityVisible: true, hospitalIdentityVisible: true } };
 
 export const conversationsRouter = Router();
 
@@ -38,6 +43,7 @@ conversationsRouter.get("/", async (req: Request, res: Response) => {
               participants: {
                 some: { userId: user.id },
               },
+              identityRelease: READABLE_RELEASE,
             },
       include: {
         identityRelease: {
@@ -67,7 +73,7 @@ conversationsRouter.get("/", async (req: Request, res: Response) => {
         },
         participants: {
           include: {
-            user: { select: { id: true, displayName: true, email: true, role: true } },
+            user: { select: { id: true, displayName: true, role: true } },
           },
         },
         messages: {
@@ -88,6 +94,7 @@ conversationsRouter.get("/", async (req: Request, res: Response) => {
       const doctor = release?.hireRequestItem?.jobCandidate?.doctor;
 
       const myParticipant = c.participants.find((p) => p.userId === user.id);
+      const perms = permissionsOf(release);
       const lastMessage = c.messages[0] || null;
 
       return {
@@ -101,12 +108,13 @@ conversationsRouter.get("/", async (req: Request, res: Response) => {
               ref: `JO${String(job.referenceNumber).padStart(10, "0")}`,
             }
           : null,
-        facilityName: facility?.name || "Healthcare Facility",
-        doctorName: doctor?.fullName || "Candidate Doctor",
+        facilityName: user.role === "PLATFORM_ADMIN" || user.role === "FACILITY" || perms.hospitalIdentityVisible ? facility?.name || "Hospital" : "Hospital",
+        doctorName: user.role === "PLATFORM_ADMIN" || user.role === "DOCTOR" || perms.doctorIdentityVisible ? doctor?.fullName || "Candidate" : "Candidate",
+        communicationEnabled: perms.communicationEnabled,
         participants: c.participants.map((p) => ({
           userId: p.userId,
           role: p.role,
-          name: p.user.displayName || p.user.email || p.role,
+          name: participantName({ role: p.role, displayName: p.user.displayName }, user.role, perms),
           isCurrentUser: p.userId === user.id,
         })),
         lastMessage: lastMessage
@@ -115,7 +123,7 @@ conversationsRouter.get("/", async (req: Request, res: Response) => {
               body: lastMessage.body,
               senderId: lastMessage.senderId,
               senderRole: lastMessage.sender.role,
-              senderName: lastMessage.sender.displayName || lastMessage.sender.role,
+              senderName: participantName({ role: senderRoleOf(c.participants, lastMessage.senderId, lastMessage.sender.role), displayName: lastMessage.sender.displayName }, user.role, perms),
               createdAt: lastMessage.createdAt,
             }
           : null,
@@ -172,13 +180,13 @@ conversationsRouter.get("/:id", async (req: Request, res: Response) => {
         },
         participants: {
           include: {
-            user: { select: { id: true, displayName: true, email: true, role: true } },
+            user: { select: { id: true, displayName: true, role: true } },
           },
         },
         messages: {
           orderBy: { createdAt: "asc" },
           include: {
-            sender: { select: { id: true, displayName: true, email: true, role: true } },
+            sender: { select: { id: true, displayName: true, role: true } },
           },
         },
       },
@@ -196,6 +204,16 @@ conversationsRouter.get("/:id", async (req: Request, res: Response) => {
         status: "error",
         code: "FORBIDDEN",
         message: "You are not an authorized participant in this conversation.",
+      });
+      return;
+    }
+
+    const perms = permissionsOf(conversation.identityRelease);
+    if (user.role !== "PLATFORM_ADMIN" && !(perms.doctorIdentityVisible && perms.hospitalIdentityVisible)) {
+      res.status(403).json({
+        status: "error",
+        code: "CHAT_NOT_AVAILABLE",
+        message: "This chat is not available right now. Health Arabia will let you know when it is.",
       });
       return;
     }
@@ -227,7 +245,6 @@ conversationsRouter.get("/:id", async (req: Request, res: Response) => {
         status: conversation.status,
         readOnlyAt: conversation.readOnlyAt,
         identityReleaseStatus: release?.status,
-        doctorConsentStatus: release?.doctorConsentStatus,
         job: job
           ? {
               id: job.id,
@@ -235,12 +252,13 @@ conversationsRouter.get("/:id", async (req: Request, res: Response) => {
               ref: `JO${String(job.referenceNumber).padStart(10, "0")}`,
             }
           : null,
-        facilityName: facility?.name || "Healthcare Facility",
-        doctorName: doctor?.fullName || "Candidate Doctor",
+        facilityName: user.role === "PLATFORM_ADMIN" || user.role === "FACILITY" || perms.hospitalIdentityVisible ? facility?.name || "Hospital" : "Hospital",
+        doctorName: user.role === "PLATFORM_ADMIN" || user.role === "DOCTOR" || perms.doctorIdentityVisible ? doctor?.fullName || "Candidate" : "Candidate",
+        communicationEnabled: perms.communicationEnabled,
         participants: conversation.participants.map((p) => ({
           userId: p.userId,
           role: p.role,
-          name: p.user.displayName || p.user.email || p.role,
+          name: participantName({ role: p.role, displayName: p.user.displayName }, user.role, perms),
           isCurrentUser: p.userId === user.id,
           joinedAt: p.joinedAt,
         })),
@@ -249,7 +267,7 @@ conversationsRouter.get("/:id", async (req: Request, res: Response) => {
           body: m.body,
           senderId: m.senderId,
           senderRole: m.sender.role,
-          senderName: m.sender.displayName || m.sender.role,
+          senderName: participantName({ role: senderRoleOf(conversation.participants, m.senderId, m.sender.role), displayName: m.sender.displayName }, user.role, perms),
           isMine: m.senderId === user.id,
           createdAt: m.createdAt,
         })),
@@ -325,15 +343,12 @@ conversationsRouter.post("/:id/messages", async (req: Request, res: Response) =>
       return;
     }
 
-    // STRICT CHECK: Associated Identity Release must be APPROVED and consent GRANTED
-    if (
-      conversation.identityRelease.status !== "APPROVED" ||
-      conversation.identityRelease.doctorConsentStatus !== "GRANTED"
-    ) {
+    // STRICT CHECK: communication must be enabled for this case (reversible admin permission)
+    if (!permissionsOf(conversation.identityRelease).communicationEnabled) {
       res.status(403).json({
         status: "error",
-        code: "RELEASE_NOT_ACTIVE",
-        message: "Messaging requires an active, approved identity release with doctor consent.",
+        code: "COMMUNICATION_PAUSED",
+        message: "Messaging is paused for this conversation by Health Arabia.",
       });
       return;
     }
@@ -347,7 +362,7 @@ conversationsRouter.post("/:id/messages", async (req: Request, res: Response) =>
           body: trimmedBody,
         },
         include: {
-          sender: { select: { id: true, displayName: true, email: true, role: true } },
+          sender: { select: { id: true, displayName: true, role: true } },
         },
       });
 
@@ -364,11 +379,13 @@ conversationsRouter.post("/:id/messages", async (req: Request, res: Response) =>
           data: {
             userId: p.userId,
             type: "NEW_MESSAGE",
+            // No sender name and no preview: either could identify a party or carry contact details.
             data: {
-              title: "New Message",
-              body: `${user.displayName || user.role}: ${trimmedBody.slice(0, 60)}${trimmedBody.length > 60 ? "..." : ""}`,
+              title: "New message",
+              body: "You have a new message in your Health Arabia chat.",
               conversationId: conversation.id,
               messageId: msg.id,
+              safe: true,
             },
           },
         });
@@ -385,7 +402,7 @@ conversationsRouter.post("/:id/messages", async (req: Request, res: Response) =>
         body: message.body,
         senderId: message.senderId,
         senderRole: message.sender.role,
-        senderName: message.sender.displayName || message.sender.role,
+        senderName: participantName({ role: senderRoleOf(conversation.participants, message.senderId, message.sender.role), displayName: message.sender.displayName }, user.role, permissionsOf(conversation.identityRelease)),
         isMine: true,
         createdAt: message.createdAt,
       },
@@ -395,3 +412,8 @@ conversationsRouter.post("/:id/messages", async (req: Request, res: Response) =>
     res.status(500).json({ status: "error", message: "Failed to send message." });
   }
 });
+
+/** The participant role of a sender in this conversation (DOCTOR / FACILITY / PLATFORM), else the user role. */
+function senderRoleOf(participants: Array<{ userId: string; role: string }>, senderId: string, userRole: string): string {
+  return participants.find((p) => p.userId === senderId)?.role ?? userRole;
+}

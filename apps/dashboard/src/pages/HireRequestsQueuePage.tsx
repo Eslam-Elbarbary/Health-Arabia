@@ -18,9 +18,9 @@ const TABS: Array<{ id: string; label: string; attention?: string; status?: stri
   { id: "ALL", label: tr("All"), count: (m) => m.counts.submitted + m.counts.inCoordination + m.counts.completed + m.counts.cancelled },
 ];
 // Older links (Overview, notifications) still work: their filter is kept and the closest tab is shown as active
-const LEGACY_TAB: Record<string, string> = { decision: "action", complete: "action", consent: "waiting", SUBMITTED: "waiting", IN_COORDINATION: "waiting", COMPLETED: "done", CANCELLED: "done" };
+const LEGACY_TAB: Record<string, string> = { decision: "action", complete: "action", offer: "waiting", consent: "waiting", SUBMITTED: "waiting", IN_COORDINATION: "waiting", COMPLETED: "done", CANCELLED: "done" };
 
-const RANK: Record<NextAction["kind"], number> = { decide: 0, complete: 1, wait: 2, none: 3, done: 4 };
+const RANK: Record<NextAction["kind"], number> = { decide: 0, complete: 1, close: 2, wait: 3, none: 4, done: 5 };
 
 /** The most urgent next step across the request's applicants. */
 function topAction(hr: Row): NextAction | null {

@@ -1,5 +1,6 @@
 "use client";
 
+import { fetchSessionResponse } from "@/lib/session-client";
 import React, { use, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -61,7 +62,7 @@ export default function EditJobPage({ params }: { params: Promise<{ id: string }
   useEffect(() => {
     (async () => {
       try {
-        const me = await fetch("/api/auth/me", { credentials: "include" });
+        const me = await fetchSessionResponse();
         const meJson = me.ok ? await me.json() : null;
         if (!meJson?.user || meJson.user.role !== "FACILITY") {
           router.replace(`/login/facility?returnTo=/dashboard/facility/jobs/${id}/edit`);

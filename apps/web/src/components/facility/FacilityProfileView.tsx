@@ -1,5 +1,6 @@
 "use client";
 
+import { fetchSessionResponse } from "@/lib/session-client";
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -22,9 +23,10 @@ interface FacilityProfileData {
   locationSummary: string;
   address: string;
   locationUrl: string | null;
-  employeeCount: number;
+  employeeCount: number | null;
   hospitalEmail: string;
   officerName: string;
+  officerEmail?: string;
   officerPhoneCountryCode: string;
   officerPhone: string;
   fullOfficerPhone: string;
@@ -92,6 +94,7 @@ export default function FacilityProfilePage() {
     employeeCount: 0,
     hospitalEmail: "",
     officerName: "",
+    officerEmail: "",
     officerPhoneCountryCode: "+971",
     officerPhone: "",
   });
@@ -105,14 +108,14 @@ export default function FacilityProfilePage() {
       setError(null);
 
       // Verify active session & role
-      const sessionRes = await fetch("/api/auth/me", { credentials: "include" });
+      const sessionRes = await fetchSessionResponse();
       if (!sessionRes.ok) {
-        router.replace("/login/facility?returnTo=/profile/facility");
+        router.replace("/login/facility?returnTo=/dashboard/facility/profile");
         return;
       }
       const sessionData = await sessionRes.json();
       if (sessionData.user?.role !== "FACILITY") {
-        router.replace("/login/facility?returnTo=/profile/facility");
+        router.replace("/login/facility?returnTo=/dashboard/facility/profile");
         return;
       }
 
@@ -142,6 +145,7 @@ export default function FacilityProfilePage() {
         employeeCount: json.profile.employeeCount || 0,
         hospitalEmail: json.profile.hospitalEmail || "",
         officerName: json.profile.officerName || "",
+        officerEmail: json.profile.officerEmail || "",
         officerPhoneCountryCode: json.profile.officerPhoneCountryCode || "+971",
         officerPhone: json.profile.officerPhone || "",
       });
@@ -251,7 +255,7 @@ export default function FacilityProfilePage() {
 
   return (
     <div className={styles.portalContainer}>
-      <SiteHeader content={portalHeaderContent} activeHref="/profile/facility" />
+      <SiteHeader content={portalHeaderContent} activeHref="/dashboard/facility/profile" />
 
       {loading ? (
         <div className={styles.portalStateWrap}>
@@ -305,7 +309,7 @@ export default function FacilityProfilePage() {
                   </button>
                 ) : null}
                 {/* Route to dedicated Figma 440:3528 Request Medical Staff page */}
-                <Link href="/request-medical-staff" className={styles.btnSolidTeal}>
+                <Link href="/dashboard/facility/jobs/new" className={styles.btnSolidTeal}>
                   Request Medical Staff
                 </Link>
               </div>
@@ -522,70 +526,57 @@ export default function FacilityProfilePage() {
               <p className={styles.profileBodyText}>{profile.description}</p>
             </div>
 
-            {/* Bottom 2-Column Section (LOCATION & MAP) */}
-            <div className={styles.profileTwoCol}>
-              {/* LOCATION Card */}
-              <div className={styles.profileCard}>
-                <h2 className={styles.profileCardHeading}>Location & Contact</h2>
-                <p className={styles.profileBodyText}>{profile.locationSummary}</p>
-                <div style={{ marginTop: "16px", display: "flex", flexDirection: "column", gap: "10px" }}>
+            {/* Location & contact: every field the hospital gave us (and can edit) */}
+            <div className={styles.profileCard}>
+              <h2 className={styles.profileCardHeading}>Location & Contact</h2>
+              <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
                   <div style={{ display: "flex", alignItems: "center", gap: "10px", fontSize: "14px", color: "#3b516c" }}>
                     <Location size={18} color="#1b8a8a" variant="Bold" />
-                    <span>{profile.address}</span>
+                    <span><strong>Location:</strong> {[profile.locationCity, profile.locationCountry].filter(Boolean).join(", ") || "Not provided"}</span>
                   </div>
                   <div style={{ display: "flex", alignItems: "center", gap: "10px", fontSize: "14px", color: "#3b516c" }}>
-                    <Sms size={18} color="#1b8a8a" variant="Bold" />
-                    <span>Official Email: {profile.hospitalEmail}</span>
+                    <Location size={18} color="#1b8a8a" variant="Bold" />
+                    <span><strong>Address:</strong> {profile.address || "Not provided"}</span>
+                  </div>
+                  <div style={{ display: "flex", alignItems: "center", gap: "10px", fontSize: "14px", color: "#3b516c" }}>
+                    <ExportSquare size={18} color="#1b8a8a" variant="Bold" />
+                    <span>
+                      <strong>Map link:</strong>{" "}
+                      {profile.locationUrl ? (
+                        <a href={profile.locationUrl} target="_blank" rel="noopener noreferrer" style={{ color: "#1b8a8a", fontWeight: 600 }}>
+                          Open in maps
+                        </a>
+                      ) : (
+                        "Not provided"
+                      )}
+                    </span>
                   </div>
                   <div style={{ display: "flex", alignItems: "center", gap: "10px", fontSize: "14px", color: "#3b516c" }}>
                     <User size={18} color="#1b8a8a" variant="Bold" />
-                    <span>Recruitment Officer: {profile.officerName}</span>
+                    <span><strong>Employees / beds:</strong> {profile.employeeCount ?? "Not provided"}</span>
                   </div>
-                  {profile.fullOfficerPhone && (
-                    <div style={{ display: "flex", alignItems: "center", gap: "10px", fontSize: "14px", color: "#3b516c" }}>
-                      <Call size={18} color="#1b8a8a" variant="Bold" />
-                      <span>Phone: {profile.fullOfficerPhone}</span>
-                    </div>
-                  )}
-                </div>
+                  <div style={{ display: "flex", alignItems: "center", gap: "10px", fontSize: "14px", color: "#3b516c" }}>
+                    <Sms size={18} color="#1b8a8a" variant="Bold" />
+                    <span><strong>Hospital email (login):</strong> {profile.hospitalEmail || "Not provided"}</span>
+                  </div>
               </div>
+            </div>
 
-              {/* MAP Illustration Card */}
-              <div className={styles.mapCard}>
-                <div className={styles.mapVisualWrap}>
-                  <img src="/images/common/map-illustration.png" alt="" className={styles.mapIllustration} />
-
-                  <div className={styles.mapMarkerWrap}>
-                    <div className={styles.mapMarkerPulse} />
-                    <Location size={28} color="#1b8a8a" variant="Bold" />
+            <div className={styles.profileCard}>
+              <h2 className={styles.profileCardHeading}>Recruitment Officer</h2>
+              <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
+                  <div style={{ display: "flex", alignItems: "center", gap: "10px", fontSize: "14px", color: "#3b516c" }}>
+                    <User size={18} color="#1b8a8a" variant="Bold" />
+                    <span><strong>Name:</strong> {profile.officerName}</span>
                   </div>
-
-                  <div className={styles.mapLocationBadge}>
-                    <Location size={14} color="#1b8a8a" variant="Bold" />
-                    <span>
-                      {profile.locationCity}, {profile.locationCountry}
-                    </span>
+                  <div style={{ display: "flex", alignItems: "center", gap: "10px", fontSize: "14px", color: "#3b516c" }}>
+                    <Sms size={18} color="#1b8a8a" variant="Bold" />
+                    <span><strong>Email (contact):</strong> {profile.officerEmail || "Not provided"}</span>
                   </div>
-                </div>
-
-                <div className={styles.mapCardFooter}>
-                  <div style={{ fontSize: "13px", color: "#5b6e84" }}>
-                    {profile.address || `${profile.locationCity}, ${profile.locationCountry}`}
+                  <div style={{ display: "flex", alignItems: "center", gap: "10px", fontSize: "14px", color: "#3b516c" }}>
+                    <Call size={18} color="#1b8a8a" variant="Bold" />
+                    <span><strong>Phone:</strong> {profile.fullOfficerPhone || "Not provided"}</span>
                   </div>
-                  {profile.locationUrl ? (
-                    <a
-                      href={profile.locationUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className={styles.mapDirectionsLink}
-                    >
-                      Get Directions
-                      <ExportSquare size={16} color="currentColor" />
-                    </a>
-                  ) : (
-                    <span style={{ fontSize: "12px", color: "#8e9baa" }}>Standard Facility Map</span>
-                  )}
-                </div>
               </div>
             </div>
           </main>
@@ -793,7 +784,7 @@ export default function FacilityProfilePage() {
                   {/* Official Email & Employee Count */}
                   <div className={styles.formGrid}>
                     <div className={styles.formField}>
-                      <label className={styles.formLabel}>Official Facility Email</label>
+                      <label className={styles.formLabel}>Hospital Email (login)</label>
                       <input
                         type="email"
                         className={styles.formInput}
@@ -830,6 +821,18 @@ export default function FacilityProfilePage() {
                     </div>
 
                     <div className={styles.formField}>
+                      <label className={styles.formLabel}>Recruitment Officer Email (contact) *</label>
+                      <input
+                        type="email"
+                        className={styles.formInput}
+                        value={editForm.officerEmail}
+                        onChange={(e) => setEditForm({ ...editForm, officerEmail: e.target.value })}
+                        placeholder="officer@hospital.com"
+                        required
+                      />
+                    </div>
+
+                    <div className={styles.formField}>
                       <label className={styles.formLabel}>Officer Phone Number</label>
                       <div style={{ display: "flex", gap: "8px" }}>
                         <input
@@ -853,8 +856,9 @@ export default function FacilityProfilePage() {
                   </div>
 
                   <p style={{ fontSize: "12px", color: "#64748b", margin: "4px 0 0 0" }}>
-                    🔒 <strong>Security & Identity:</strong> Officer login credentials (login email and password) are
-                    managed separately to protect account access and will not be altered by this form.
+                    🔒 <strong>Login email:</strong> you sign in with the hospital email. If you change it, you sign in
+                    with the new email once our team approves the change. Your password stays the same. The recruitment
+                    officer email is for contact only.
                   </p>
 
                   <div className={styles.modalActions}>

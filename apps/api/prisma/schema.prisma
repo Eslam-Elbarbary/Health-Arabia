@@ -144,6 +144,15 @@ enum IdentityRevocationReason {
   PLATFORM_DECISION
 }
 
+// Employment offer from the hospital, answered by the candidate from their own account (never by the admin).
+enum OfferStatus {
+  PENDING // hospital made the offer, waiting for the candidate
+  ACCEPTED
+  DECLINED
+  WITHDRAWN // hospital withdrew the offer before an answer
+}
+
+// Deprecated: identity disclosure no longer needs doctor consent (admin decides). Kept for old rows.
 enum DoctorConsentStatus {
   PENDING
   GRANTED
@@ -212,6 +221,7 @@ enum NotificationType {
   SYSTEM
   CANDIDATES_FORWARDED
   MORE_CANDIDATES_REQUESTED
+  EMPLOYMENT_OFFER
 }
 
 enum ContactSubmissionStatus {
@@ -273,6 +283,7 @@ model User {
   contactSubmissions             ContactSubmission[]            @relation("ContactSubmitter")
   reviewedContactSubmissions     ContactSubmission[]            @relation("ContactReviewer")
   sessions                       Session[]
+  passwordResetTokens            PasswordResetToken[]
   deletionRequests               AccountDeletionRequest[]       @relation("DeletionRequester")
   processedDeletionRequests      AccountDeletionRequest[]       @relation("DeletionProcessor")
   auditLogs                      AuditLog[]
@@ -651,6 +662,7 @@ model Facility {
   hospitalEmail            String?
   inquiryMessage           String?
   officerName              String
+  officerEmail             String?
   officerPhoneCountryCode  String?
   officerPhone             String?
   slug                     String?       @unique
@@ -708,6 +720,11 @@ model Job {
   publishedAt               DateTime?
   closedAt                  DateTime?
   moreCandidatesRequestedAt DateTime?
+  // Public job privacy: hide the city on public pages; identifying-text review before publication.
+  hideCity                  Boolean   @default(false)
+  identityReviewedAt        DateTime?
+  identityReviewedById      String?   @db.Uuid
+  identityReviewNote        String?
   createdAt                 DateTime  @default(now())
   updatedAt                 DateTime  @updatedAt
 
@@ -723,6 +740,7 @@ model Job {
   hireRequests   HireRequest[]
   savedBy        SavedJob[]
   candidates     JobCandidate[]
+  candidateRequests CandidateRequest[]
 
   @@unique([id, facilityId])
   @@index([status, publishedAt])
@@ -885,6 +903,23 @@ model ApplicationDocument {
 // agreement and chat; closedAt is set only on terminal outcomes.
 // ---------------------------------------------------------------------------
 
+/// Hospital request for N more candidates on a job (T-05). Migration 20261128100000 is PREPARED, not applied to the main DB.
+/// Progress is derived: candidates forwarded on the job after createdAt. Fulfilled when that count >= quantity.
+model CandidateRequest {
+  id          String    @id @default(uuid(7)) @db.Uuid
+  jobId       String    @db.Uuid
+  facilityId  String    @db.Uuid
+  quantity    Int
+  note        String?
+  createdAt   DateTime  @default(now())
+  cancelledAt DateTime?
+
+  job Job @relation(fields: [jobId, facilityId], references: [id, facilityId], onDelete: Cascade)
+
+  @@index([jobId, createdAt])
+  @@index([facilityId])
+}
+
 model HireRequest {
   id            String            @id @default(uuid(7)) @db.Uuid
   jobId         String            @db.Uuid
@@ -907,15 +942,21 @@ model HireRequest {
 }
 
 model HireRequestItem {
-  id             String                @id @default(uuid(7)) @db.Uuid
-  hireRequestId  String                @db.Uuid
-  jobId          String                @db.Uuid
-  jobCandidateId String                @db.Uuid
-  status         HireRequestItemStatus @default(REQUESTED)
-  decidedAt      DateTime?
-  closedAt       DateTime?
-  createdAt      DateTime              @default(now())
-  updatedAt      DateTime              @updatedAt
+  id                String                @id @default(uuid(7)) @db.Uuid
+  hireRequestId     String                @db.Uuid
+  jobId             String                @db.Uuid
+  jobCandidateId    String                @db.Uuid
+  status            HireRequestItemStatus @default(REQUESTED)
+  decidedAt         DateTime?
+  closedAt          DateTime?
+  // Employment offer, tracked apart from admin review, recommendation and identity disclosure.
+  offerStatus       OfferStatus?
+  offeredAt         DateTime?
+  offerNote         String?
+  offerRespondedAt  DateTime?
+  offerResponseNote String?
+  createdAt         DateTime              @default(now())
+  updatedAt         DateTime              @updatedAt
 
   hireRequest     HireRequest      @relation(fields: [hireRequestId, jobId], references: [id, jobId], onDelete: Cascade)
   jobCandidate    JobCandidate     @relation(fields: [jobCandidateId, jobId], references: [id, jobId], onDelete: Restrict)
@@ -926,29 +967,37 @@ model HireRequestItem {
 }
 
 // ---------------------------------------------------------------------------
-// Identity release: requires the platform-facility agreement, the doctor's explicit
-// consent (GRANTED), and platform approval. Doctor details and CV may be read by the
-// facility only while status = APPROVED and doctorConsentStatus = GRANTED.
-// Revoking consent forces status REVOKED and makes the conversation READ_ONLY.
-// Cancelling an item with an APPROVED release revokes it (HIRE_REQUEST_CANCELLED)
-// without changing the doctor's consent decision.
+// Identity release: the platform admin alone decides disclosure (status APPROVED). Doctor details
+// and CV may be read by the facility only while status = APPROVED. There is no doctor consent step;
+// the doctorConsent* columns are deprecated and kept only for old rows.
+// Revoking a release makes the conversation READ_ONLY.
+// Cancelling an item with an APPROVED release revokes it (HIRE_REQUEST_CANCELLED).
 // ---------------------------------------------------------------------------
 
 model IdentityRelease {
-  id                     String                    @id @default(uuid(7)) @db.Uuid
-  hireRequestItemId      String                    @unique @db.Uuid
-  status                 IdentityReleaseStatus     @default(PENDING)
-  facilityAgreedAt       DateTime?
-  doctorConsentStatus    DoctorConsentStatus       @default(PENDING)
-  doctorConsentAt        DateTime?
-  doctorConsentRevokedAt DateTime?
-  decidedById            String?                   @db.Uuid
-  decidedAt              DateTime?
-  decisionNote           String?
-  revokedAt              DateTime?
-  revocationReason       IdentityRevocationReason?
-  createdAt              DateTime                  @default(now())
-  updatedAt              DateTime                  @updatedAt
+  id                        String                    @id @default(uuid(7)) @db.Uuid
+  hireRequestItemId         String                    @unique @db.Uuid
+  status                    IdentityReleaseStatus     @default(PENDING)
+  facilityAgreedAt          DateTime?
+  doctorConsentStatus       DoctorConsentStatus       @default(PENDING)
+  doctorConsentAt           DateTime?
+  doctorConsentRevokedAt    DateTime?
+  decidedById               String?                   @db.Uuid
+  decidedAt                 DateTime?
+  decisionNote              String?
+  revokedAt                 DateTime?
+  revocationReason          IdentityRevocationReason?
+  // Recruitment V2: three reversible, admin-controlled permissions scoped to this hire-request item.
+  // They are independent from the recruitment lifecycle (changing them never closes the case).
+  doctorIdentityVisible     Boolean                   @default(false) // hospital may see the doctor's identity (not contact details)
+  doctorIdentityChangedAt   DateTime?
+  hospitalIdentityVisible   Boolean                   @default(false) // doctor may see the hospital's identity (not officer contacts)
+  hospitalIdentityChangedAt DateTime?
+  communicationEnabled      Boolean                   @default(false) // in-platform chat; requires both identities
+  communicationChangedAt    DateTime?
+  permissionsChangedById    String?                   @db.Uuid // last admin who changed a permission (full history in AuditLog)
+  createdAt                 DateTime                  @default(now())
+  updatedAt                 DateTime                  @updatedAt
 
   hireRequestItem HireRequestItem @relation(fields: [hireRequestItemId], references: [id], onDelete: Cascade)
   decidedBy       User?           @relation(fields: [decidedById], references: [id], onDelete: SetNull)
@@ -1458,4 +1507,18 @@ model HomeHeroSlide {
   mobileImage  FileAsset? @relation("HeroSlideMobile", fields: [mobileImageId], references: [id], onDelete: SetNull)
 
   @@index([isPublished, sortOrder])
+}
+
+// One-time password reset links. Only the SHA-256 hash of the emailed token is stored.
+model PasswordResetToken {
+  id        String    @id @default(uuid(7)) @db.Uuid
+  userId    String    @db.Uuid
+  tokenHash String    @unique
+  createdAt DateTime  @default(now())
+  expiresAt DateTime
+  usedAt    DateTime?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  @@index([userId, usedAt])
 }

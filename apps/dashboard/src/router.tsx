@@ -61,6 +61,12 @@ function matchRoute(currentPath: string): { path: string; params: Record<string,
     return { path: "/doctor-changes", params: {} };
   }
 
+  // Recruitment job matching workspace
+  const recJob = currentPath.match(/^\/recruitment\/jobs\/([a-zA-Z0-9_-]+)\/?$/);
+  if (recJob) {
+    return { path: "/recruitment/jobs/:id", params: { id: recJob[1] } };
+  }
+
   // Check /jobs/:id
   const jobMatch = currentPath.match(/^\/jobs\/([a-zA-Z0-9_-]+)\/?$/);
   if (jobMatch) {
@@ -117,7 +123,7 @@ function matchRoute(currentPath: string): { path: string; params: Record<string,
   }
 
   // Platform areas
-  for (const area of ["/overview", "/hiring", "/countries", "/settings", "/directory", "/media", "/reference-data", "/home-banners", "/contact-submissions", "/audit"]) {
+  for (const area of ["/overview", "/recruitment", "/hiring", "/countries", "/settings", "/directory", "/media", "/reference-data", "/home-banners", "/contact-submissions", "/audit"]) {
     if (currentPath === area || currentPath === area + "/") {
       return { path: area, params: {} };
     }

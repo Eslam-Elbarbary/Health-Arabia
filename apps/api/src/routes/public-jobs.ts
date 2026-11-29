@@ -54,6 +54,8 @@ publicJobsRouter.get("/", async (req, res) => {
 
   if (location) {
     where.city = { nameEn: { contains: String(location).trim(), mode: "insensitive" } };
+    // A job that hides its city must not be findable by city either.
+    where.hideCity = false;
   }
 
   if (type) {
@@ -99,6 +101,7 @@ publicJobsRouter.get("/", async (req, res) => {
           salaryCurrencyCode: true,
           // CRITICAL: NEVER select facility.name, facility.id, officer details, etc.
           // In Figma frame, employer is shown generically or as client institution
+          hideCity: true,
           city: { select: { nameEn: true, nameAr: true } },
           country: { select: { slug: true, nameEn: true, nameAr: true } },
           specialty: { select: { slug: true, nameEn: true, nameAr: true } },
@@ -160,7 +163,8 @@ publicJobsRouter.get("/", async (req, res) => {
       minYearsExperience: job.minYearsExperience,
       employmentType: name(job.employmentType),
       specialty: name(job.specialty),
-      city: name(job.city),
+      // Hidden when the job hides its city (public job privacy)
+      city: job.hideCity ? null : name(job.city),
       country: name(job.country),
       salary:
         job.salaryMin || job.salaryMax
@@ -210,6 +214,7 @@ publicJobsRouter.get("/:id", async (req, res) => {
         salaryMax: true,
         salaryCurrencyCode: true,
         isUrgent: true,
+        hideCity: true,
         city: { select: { nameEn: true, nameAr: true } },
         country: { select: { slug: true, nameEn: true, nameAr: true } },
         specialty: { select: { slug: true, nameEn: true, nameAr: true } },
@@ -249,7 +254,8 @@ publicJobsRouter.get("/:id", async (req, res) => {
       isUrgent: job.isUrgent,
       employmentType: name(job.employmentType),
       specialty: name(job.specialty),
-      city: name(job.city),
+      // Hidden when the job hides its city (public job privacy)
+      city: job.hideCity ? null : name(job.city),
       country: name(job.country),
       salary:
         job.salaryMin || job.salaryMax

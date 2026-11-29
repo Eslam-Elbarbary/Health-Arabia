@@ -1,5 +1,6 @@
 "use client";
 
+import { clearSessionCache } from "@/lib/session-client";
 import { useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
@@ -70,6 +71,7 @@ export function DoctorLoginForm() {
       // Navigate to intended target URL (e.g. returnTo job application) or dashboard
       const targetDestination = returnTo || "/dashboard/doctor";
       setTimeout(() => {
+        clearSessionCache();
         window.location.href = targetDestination;
       }, 1000);
     } catch {
@@ -160,9 +162,9 @@ export function DoctorLoginForm() {
             <label htmlFor="doctor-password" className={styles.authLabel}>
               Password
             </label>
-            <span className={styles.authForgotLink} title="Contact support to reset password">
+            <Link href="/forgot-password" className={styles.authForgotLink}>
               Forgot Password?
-            </span>
+            </Link>
           </div>
           <div className={styles.authPasswordWrap}>
             <input

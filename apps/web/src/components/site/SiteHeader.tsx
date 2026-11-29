@@ -1,5 +1,6 @@
 "use client";
 
+import { HideInFacilityShell } from "@/components/facility/shell-flag";
 import { useState, useEffect, useId, useRef } from "react";
 import {
   ArrowDown2,
@@ -18,6 +19,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { HeaderContent, LinkItem } from "@/lib/home-content";
 import styles from "./site.module.css";
+import { clearSessionCache, getSession } from "@/lib/session-client";
 
 interface AuthUser {
   id: string;
@@ -37,6 +39,24 @@ const DASHBOARD_URL = process.env.NEXT_PUBLIC_DASHBOARD_URL ?? "http://localhost
 type DirectoryCountry = { slug: string; name: string };
 const COUNTRIES_CACHE_MS = 60_000;
 let countriesCache: { at: number; items: DirectoryCountry[] } | null = null;
+// The desktop and mobile menus both use this hook and mount together: they share one request instead of two.
+let countriesInflight: Promise<DirectoryCountry[] | null> | null = null;
+function loadDirectoryCountries(): Promise<DirectoryCountry[] | null> {
+  if (countriesInflight) return countriesInflight;
+  countriesInflight = fetch("/api/public/countries?locale=en")
+    .then((res) => (res.ok ? res.json() : null))
+    .then((data) => {
+      if (!Array.isArray(data?.countries)) return null;
+      const list: DirectoryCountry[] = data.countries.map((c: DirectoryCountry) => ({ slug: c.slug, name: c.name }));
+      countriesCache = { at: Date.now(), items: list };
+      return list;
+    })
+    .catch(() => null)
+    .finally(() => {
+      countriesInflight = null;
+    });
+  return countriesInflight;
+}
 
 function useDirectoryCountries(): DirectoryCountry[] {
   const [items, setItems] = useState<DirectoryCountry[]>(() => countriesCache?.items ?? []);
@@ -46,17 +66,10 @@ function useDirectoryCountries(): DirectoryCountry[] {
       return;
     }
     let mounted = true;
-    fetch("/api/public/countries?locale=en")
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        if (!mounted || !Array.isArray(data?.countries)) return;
-        const list: DirectoryCountry[] = data.countries.map((c: DirectoryCountry) => ({ slug: c.slug, name: c.name }));
-        countriesCache = { at: Date.now(), items: list };
-        setItems(list);
-      })
-      .catch(() => {
-        // The Countries link still works without the menu
-      });
+    // On failure the Countries link still works without the menu
+    void loadDirectoryCountries().then((list) => {
+      if (mounted && list) setItems(list);
+    });
     return () => {
       mounted = false;
     };
@@ -198,14 +211,23 @@ function CountriesNav({
   );
 }
 
-export function SiteHeader({
+/** Section a path belongs to: "/jobs/123" -> "/jobs"; sign-in pages keep their full path ("/login/doctor"). */
+function sectionOf(pathname: string): string {
+  if (pathname === "/") return "/";
+  if (pathname.startsWith("/login/") || pathname.startsWith("/register/")) return pathname;
+  return `/${pathname.split("/")[1]}`;
+}
+
+function SiteHeaderInner({
   content,
-  activeHref,
+  activeHref: activeHrefProp,
 }: {
   content: HeaderContent;
-  activeHref: string;
+  /** Optional: the shared public layout derives it from the URL, so it stays correct while the header stays mounted. */
+  activeHref?: string;
 }) {
   const pathname = usePathname();
+  const activeHref = activeHrefProp ?? sectionOf(pathname ?? "/");
   const [user, setUser] = useState<AuthUser | null>(null);
   const [loadingSession, setLoadingSession] = useState(true);
   const [dropdownOpen, setDropdownOpen] = useState(false);
@@ -253,12 +275,9 @@ export function SiteHeader({
   // Check active session from /api/auth/me
   useEffect(() => {
     let mounted = true;
-    fetch("/api/auth/me", { credentials: "include" })
-      .then((res) => {
-        if (res.ok) return res.json();
-        return null;
-      })
-      .then((data) => {
+    getSession()
+      .then((session) => {
+        const data = session.ok ? session : null;
         // Admins work in the dashboard; the public site shows them as a visitor (no admin badge or console link)
         if (mounted && data?.user && data.user.role !== "PLATFORM_ADMIN") {
           setUser(data.user);
@@ -302,6 +321,7 @@ export function SiteHeader({
     } catch {
       // non-blocking
     }
+    clearSessionCache();
     setUser(null);
     setDropdownOpen(false);
     window.location.href = "/";
@@ -500,9 +520,9 @@ export function SiteHeader({
                         </Link>
 
                         <Link
-                          href="/profile/facility"
-                          className={menuItemClass("/profile/facility")}
-                          aria-current={pathname === "/profile/facility" ? "page" : undefined}
+                          href="/dashboard/facility/profile"
+                          className={menuItemClass("/dashboard/facility/profile")}
+                          aria-current={pathname === "/dashboard/facility/profile" ? "page" : undefined}
                           onClick={() => setDropdownOpen(false)}
                         >
                           <Profile size={20} color="currentColor" variant="Outline" />
@@ -634,7 +654,7 @@ export function SiteHeader({
                       <Link href="/dashboard/facility" className={styles.navLink}>
                         Hospital Dashboard
                       </Link>
-                      <Link href="/profile/facility" className={styles.navLink}>
+                      <Link href="/dashboard/facility/profile" className={styles.navLink}>
                         Facility Profile
                       </Link>
                       <Link href="/settings" className={styles.navLink}>
@@ -664,5 +684,14 @@ export function SiteHeader({
         </div>
       </div>
     </header>
+  );
+}
+
+// Hidden inside the hospital dashboard shell (it has its own sidebar and top bar).
+export function SiteHeader(props: Parameters<typeof SiteHeaderInner>[0]) {
+  return (
+    <HideInFacilityShell>
+      <SiteHeaderInner {...props} />
+    </HideInFacilityShell>
   );
 }

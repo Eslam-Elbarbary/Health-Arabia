@@ -4,12 +4,10 @@ import { getAuthenticatedUser } from "./auth";
 import { legacyCountryIdForIso, worldCountryOptions } from "../lib/world-countries";
 import { doctorFacingStatus, generateCandidateCode, syncCandidateFromItem, withCandidateCodeRetry } from "../lib/candidates";
 import type { CandidateSource, CandidateStatus, Prisma } from "../generated/prisma/client";
+import { recruitmentFields } from "../lib/recruitment";
+import { hospitalForDoctor, permissionsOf, sanitizeNotificationsFor } from "../lib/recruitment-privacy";
 
-/** Grant/Decline allowed: item open, release and consent both PENDING (mirrors CONSENT_PENDING_WHERE). */
-function consentIsOpen(item: { closedAt: Date | null; identityRelease: { status: string; doctorConsentStatus: string } | null }) {
-  const r = item.identityRelease;
-  return item.closedAt === null && !!r && r.status === "PENDING" && r.doctorConsentStatus === "PENDING";
-}
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export const doctorRouter = Router();
 
@@ -28,12 +26,11 @@ const alreadyCandidateBody = {
 function candidateDisplayStatus(c: {
   status: CandidateStatus;
   source: CandidateSource;
-  hireRequestItems: { closedAt: Date | null; identityRelease: { doctorConsentStatus: string } | null }[];
+  hireRequestItems: { closedAt: Date | null; offerStatus: string | null }[];
 }) {
-  const consentPending = c.hireRequestItems.some(
-    (item) => !item.closedAt && item.identityRelease?.doctorConsentStatus === "PENDING",
-  );
-  return doctorFacingStatus(c, consentPending, c.hireRequestItems.length > 0);
+  // An employment offer is waiting for the professional's own answer.
+  const offerPending = c.hireRequestItems.some((item) => !item.closedAt && item.offerStatus === "PENDING");
+  return doctorFacingStatus(c, offerPending, c.hireRequestItems.length > 0);
 }
 
 // Middleware: Require DOCTOR role
@@ -165,20 +162,8 @@ doctorRouter.get("/dashboard", async (req: Request, res: Response) => {
       take: 10,
     });
 
-    const notifications =
-      dbNotifications.length > 0
-        ? dbNotifications.map((n) => {
-            const data = (n.data as any) || {};
-            return {
-              id: n.id,
-              title: data.title || n.type.replace(/_/g, " "),
-              body: data.body || "Notification update regarding your account.",
-              createdAt: n.createdAt,
-              readAt: n.readAt,
-              type: n.type,
-            };
-          })
-        : [] // no fabricated notifications: show the real (possibly empty) list
+    // Stored text is replaced by neutral text unless the hospital's identity is visible to this doctor now.
+    const notifications = await sanitizeNotificationsFor({ id: user.id, role: "DOCTOR" }, dbNotifications);
 
     const isApproved = user.status === "APPROVED";
 
@@ -220,7 +205,7 @@ doctorRouter.get("/dashboard", async (req: Request, res: Response) => {
             jobId: c.jobId,
             jobTitle: c.job.title,
             facilityName: CONFIDENTIAL_FACILITY,
-            location: `${c.job.city.nameEn}, ${c.job.country.nameEn}`,
+            location: c.job.hideCity ? c.job.country.nameEn : `${c.job.city.nameEn}, ${c.job.country.nameEn}`,
             appliedAt: c.application?.submittedAt ?? c.createdAt,
             displayStatus,
             // Kept for the current web client; carries the derived status, never the raw pipeline status.
@@ -234,7 +219,7 @@ doctorRouter.get("/dashboard", async (req: Request, res: Response) => {
             title: j.title,
             facilityName: "Confidential Client Institution",
             description: j.description,
-            location: `${j.city.nameEn}, ${j.country.nameEn}`,
+            location: j.hideCity ? j.country.nameEn : `${j.city.nameEn}, ${j.country.nameEn}`,
             salary:
               j.salaryMin && j.salaryMax
                 ? `${j.salaryCurrency?.code ?? "SAR"} ${Number(j.salaryMin).toLocaleString()}–${Number(j.salaryMax).toLocaleString()}/${j.salaryPeriod?.nameEn ?? "mo"}`
@@ -259,37 +244,8 @@ doctorRouter.get("/dashboard", async (req: Request, res: Response) => {
             isUrgent: sj.job.isUrgent,
           }))
         : [],
-      consentRequests: isApproved
-        ? doctorProfile.candidacies.flatMap((c) =>
-            c.hireRequestItems.map((item) => ({
-              id: item.identityRelease?.id || item.id,
-              hireRequestItemId: item.id,
-              candidateId: c.id,
-              applicationId: c.applicationId,
-              candidateCode: c.candidateCode,
-              jobId: c.job.id,
-              jobRef: `JO${String(c.job.referenceNumber).padStart(10, "0")}`,
-              jobTitle: c.job.title,
-              job: {
-                title: c.job.title,
-                facilityName: CONFIDENTIAL_FACILITY,
-                country: c.job.country.nameEn,
-                city: c.job.city.nameEn,
-              },
-              location: `${c.job.city.nameEn}, ${c.job.country.nameEn}`,
-              doctorConsentStatus: item.identityRelease?.doctorConsentStatus || "PENDING",
-              doctorConsentAt: item.identityRelease?.doctorConsentAt || null,
-              doctorConsentRevokedAt: item.identityRelease?.doctorConsentRevokedAt || null,
-              identityReleaseStatus: item.identityRelease?.status || "PENDING",
-              decidedAt: item.identityRelease?.decidedAt || null,
-              requestedAt: item.createdAt,
-              conversationId: item.identityRelease?.conversation?.id || null,
-              conversationStatus: item.identityRelease?.conversation?.status || null,
-              isOpen: consentIsOpen(item),
-              itemClosed: item.closedAt !== null,
-            }))
-          )
-        : [],
+      // Hiring updates: profile shared by Health Arabia and employment offers to answer.
+      offers: isApproved ? await loadDoctorOffers(doctorProfile.id) : [],
       notifications: effectiveNotifications,
     });
   } catch (error) {
@@ -351,7 +307,7 @@ doctorRouter.get("/jobs/:id/application-form", async (req: Request, res: Respons
       where: { jobId_doctorId: { jobId: job.id, doctorId: doctorProfile.id } },
       include: {
         application: { select: { id: true, submittedAt: true } },
-        hireRequestItems: { select: { closedAt: true, identityRelease: { select: { doctorConsentStatus: true } } } },
+        hireRequestItems: { select: { closedAt: true, offerStatus: true } },
       },
     });
     // A hidden RECOMMENDED candidacy (null status) is treated as "not applied" so it is not revealed.
@@ -751,388 +707,324 @@ doctorRouter.post("/jobs/:id/apply", async (req: Request, res: Response) => {
 });
 
 // ---------------------------------------------------------------------------
-// GET /api/doctor/consent-requests
-// Returns list of hiring inquiries / consent requests for this doctor
+// Employment offers. Identity disclosure is decided by Health Arabia (no consent step for the professional).
+// A hospital may then make an employment offer; only the professional answers it, here, from their account.
+//   GET  /api/doctor/offers
+//   POST /api/doctor/offers/:itemId/accept    body: { note?: string }
+//   POST /api/doctor/offers/:itemId/decline   body: { note?: string }
 // ---------------------------------------------------------------------------
-doctorRouter.get("/consent-requests", async (req: Request, res: Response) => {
+const OFFER_ITEM_INCLUDE = {
+  identityRelease: {
+    select: {
+      status: true,
+      doctorIdentityVisible: true,
+      hospitalIdentityVisible: true,
+      communicationEnabled: true,
+      conversation: { select: { id: true, status: true } },
+    },
+  },
+  jobCandidate: {
+    select: {
+      id: true,
+      status: true,
+      candidateCode: true,
+      doctorId: true,
+      job: {
+        select: {
+          id: true,
+          title: true,
+          status: true,
+          referenceNumber: true,
+          hideCity: true,
+          city: { select: { nameEn: true } },
+          country: { select: { nameEn: true } },
+          facility: { select: { name: true, userId: true, type: true, logoId: true } },
+        },
+      },
+    },
+  },
+} as const;
+
+type OfferItem = Prisma.HireRequestItemGetPayload<{ include: typeof OFFER_ITEM_INCLUDE }>;
+
+/**
+ * What the professional sees about one case. The hospital's identity only with the hospital-identity
+ * permission (Recruitment V2); never recruitment-officer contacts; never the candidate source.
+ */
+function offerView(item: OfferItem) {
+  const job = item.jobCandidate.job;
+  const perms = permissionsOf(item.identityRelease);
+  const hospital = hospitalForDoctor(job.facility, perms.hospitalIdentityVisible);
+  const chatVisible = perms.doctorIdentityVisible && perms.hospitalIdentityVisible;
+  return {
+    hireRequestItemId: item.id,
+    candidateCode: item.jobCandidate.candidateCode,
+    jobId: job.id,
+    jobRef: `JO${String(job.referenceNumber).padStart(10, "0")}`,
+    jobTitle: job.title,
+    facilityName: hospital.name,
+    hospital,
+    location: job.hideCity && !perms.hospitalIdentityVisible ? job.country.nameEn : `${job.city.nameEn}, ${job.country.nameEn}`,
+    profileShared: perms.doctorIdentityVisible,
+    offerStatus: item.offerStatus,
+    offeredAt: item.offeredAt,
+    // Offer text may identify the hospital: only while its identity is visible right now.
+    offerNote: perms.hospitalIdentityVisible ? item.offerNote : null,
+    respondedAt: item.offerRespondedAt,
+    responseNote: item.offerResponseNote,
+    canRespond: item.offerStatus === "PENDING" && item.closedAt === null,
+    outcome: item.status === "HIRED" ? "HIRED" : item.closedAt ? "CLOSED" : "OPEN",
+    conversationId: chatVisible ? item.identityRelease?.conversation?.id ?? null : null,
+    conversationStatus: chatVisible ? item.identityRelease?.conversation?.status ?? null : null,
+    recruitment: recruitmentFields({ status: item.jobCandidate.status, jobStatus: job.status }, item, "DOCTOR"),
+  };
+}
+
+/** Items the professional should see: their profile was shared, or an offer exists. */
+async function loadDoctorOffers(doctorProfileId: string) {
+  const items = await prisma.hireRequestItem.findMany({
+    where: {
+      jobCandidate: { doctorId: doctorProfileId },
+      OR: [
+        { offerStatus: { not: null } },
+        { identityRelease: { is: { hospitalIdentityVisible: true } } },
+        { identityRelease: { is: { doctorIdentityVisible: true } } },
+      ],
+    },
+    include: OFFER_ITEM_INCLUDE,
+    orderBy: { updatedAt: "desc" },
+  });
+  return items.map(offerView);
+}
+
+doctorRouter.get("/offers", async (req: Request, res: Response) => {
   try {
     const user = (req as any).doctorUser;
-    const doctorProfile = await prisma.doctorProfile.findUnique({
-      where: { userId: user.id },
-    });
-
-    if (!doctorProfile) {
+    const profile = await prisma.doctorProfile.findUnique({ where: { userId: user.id }, select: { id: true } });
+    if (!profile) {
       res.status(404).json({ status: "error", message: "Doctor profile not found." });
       return;
     }
+    res.json({ status: "success", offers: await loadDoctorOffers(profile.id) });
+  } catch (error) {
+    console.error("Doctor offers error:", error);
+    res.status(500).json({ status: "error", message: "Failed to load offers." });
+  }
+});
 
-    const items = await prisma.hireRequestItem.findMany({
-      where: {
-        jobCandidate: { doctorId: doctorProfile.id },
-      },
-      include: {
-        hireRequest: {
-          include: {
-            job: {
-              include: {
-                city: true,
-                country: true,
+async function answerOffer(req: Request, res: Response, answer: "ACCEPTED" | "DECLINED") {
+  try {
+    const user = (req as any).doctorUser;
+    if (user.status !== "APPROVED") {
+      res.status(403).json({ status: "error", code: "ACCOUNT_NOT_APPROVED", message: "Your account must be approved first." });
+      return;
+    }
+    const itemId = String(req.params.itemId);
+    const profile = await prisma.doctorProfile.findUnique({ where: { userId: user.id }, select: { id: true } });
+    const item = UUID_RE.test(itemId) && profile
+      ? await prisma.hireRequestItem.findFirst({
+          where: { id: itemId, jobCandidate: { doctorId: profile.id } },
+          include: OFFER_ITEM_INCLUDE,
+        })
+      : null;
+    if (!item) {
+      res.status(404).json({ status: "error", code: "NOT_FOUND", message: "Offer not found." });
+      return;
+    }
+    const note = typeof req.body?.note === "string" ? req.body.note.trim().slice(0, 1000) : "";
+    const now = new Date();
+    const updated = await prisma.$transaction(async (tx) => {
+      const claimed = await tx.hireRequestItem.updateMany({
+        where: { id: item.id, offerStatus: "PENDING", closedAt: null },
+        data: { offerStatus: answer, offerRespondedAt: now, offerResponseNote: note || null },
+      });
+      if (claimed.count === 0) return false;
+      const job = item.jobCandidate.job;
+      const word = answer === "ACCEPTED" ? "accepted" : "declined";
+      const admins = await tx.user.findMany({ where: { role: "PLATFORM_ADMIN", status: "APPROVED" }, select: { id: true } });
+      await tx.notification.createMany({
+        data: [
+          {
+            userId: job.facility.userId,
+            type: "EMPLOYMENT_OFFER" as const,
+            data: {
+              title: `Offer ${word}: ${job.title}`,
+              body: `Candidate ${item.jobCandidate.candidateCode} ${word} your employment offer.`,
+              hireRequestItemId: item.id,
+              candidateId: item.jobCandidate.id,
+              safe: true,
+            },
+          },
+          ...admins.map((a) => ({
+            userId: a.id,
+            type: "HIRE_REQUEST_UPDATE" as const,
+            data: {
+              title: `Offer ${word}: ${job.title}`,
+              body: answer === "ACCEPTED"
+                ? `Candidate ${item.jobCandidate.candidateCode} accepted the offer from ${job.facility.name}. Record the hire.`
+                : `Candidate ${item.jobCandidate.candidateCode} declined the offer from ${job.facility.name}. Record the outcome.`,
+              hireRequestItemId: item.id,
+            },
+          })),
+        ],
+      });
+      await tx.auditLog.create({
+        data: {
+          actorId: user.id,
+          action: answer === "ACCEPTED" ? "EMPLOYMENT_OFFER_ACCEPTED" : "EMPLOYMENT_OFFER_DECLINED",
+          entityType: "HireRequestItem",
+          entityId: item.id,
+          metadata: { candidateId: item.jobCandidate.id, note: note || null },
+        },
+      });
+      return true;
+    });
+    if (!updated) {
+      res.status(409).json({ status: "error", code: "OFFER_NOT_PENDING", message: "This offer is no longer waiting for your answer." });
+      return;
+    }
+    const fresh = await prisma.hireRequestItem.findUniqueOrThrow({ where: { id: item.id }, include: OFFER_ITEM_INCLUDE });
+    res.json({
+      status: "success",
+      message: answer === "ACCEPTED" ? "You accepted the offer. Health Arabia will complete your placement." : "You declined the offer.",
+      offer: offerView(fresh),
+    });
+  } catch (error) {
+    console.error("Doctor answer offer error:", error);
+    res.status(500).json({ status: "error", message: "Failed to save your answer." });
+  }
+}
+
+doctorRouter.post("/offers/:itemId/accept", (req, res) => answerOffer(req, res, "ACCEPTED"));
+
+// ---------------------------------------------------------------------------
+// GET /api/doctor/opportunities
+// "My Opportunities": every job the professional may see (applications, and database matches once the
+// hospital selected them), with the four-stage state, offer and the hospital only when disclosed.
+// Never reveals the source, internal notes or who decided.
+// ---------------------------------------------------------------------------
+doctorRouter.get("/opportunities", async (req: Request, res: Response) => {
+  try {
+    const user = (req as any).doctorUser;
+    const profile = await prisma.doctorProfile.findUnique({ where: { userId: user.id }, select: { id: true } });
+    if (!profile) {
+      res.status(404).json({ status: "error", message: "Doctor profile not found." });
+      return;
+    }
+    if (user.status !== "APPROVED") {
+      res.json({ status: "success", opportunities: [] });
+      return;
+    }
+    const candidacies = await prisma.jobCandidate.findMany({
+      where: { doctorId: profile.id },
+      orderBy: { createdAt: "desc" },
+      select: {
+        id: true,
+        status: true,
+        source: true,
+        candidateCode: true,
+        createdAt: true,
+        closedAt: true,
+        application: { select: { submittedAt: true } },
+        job: {
+          select: {
+            id: true,
+            title: true,
+            status: true,
+            referenceNumber: true,
+            hideCity: true,
+            city: { select: { nameEn: true } },
+            country: { select: { nameEn: true } },
+            specialty: { select: { nameEn: true } },
+            employmentType: { select: { nameEn: true } },
+            facility: { select: { name: true, userId: true, type: true, logoId: true } },
+          },
+        },
+        hireRequestItems: {
+          orderBy: { createdAt: "desc" },
+          select: {
+            id: true,
+            status: true,
+            closedAt: true,
+            offerStatus: true,
+            offeredAt: true,
+            offerNote: true,
+            offerRespondedAt: true,
+            offerResponseNote: true,
+            identityRelease: {
+              select: {
+                status: true,
+                doctorIdentityVisible: true,
+                hospitalIdentityVisible: true,
+                communicationEnabled: true,
+                conversation: { select: { id: true, status: true } },
               },
             },
           },
         },
-        jobCandidate: { select: { id: true, applicationId: true, candidateCode: true } },
-        identityRelease: {
-          include: {
-            conversation: {
-              select: { id: true, status: true },
-            },
-          },
-        },
       },
-      orderBy: { createdAt: "desc" },
     });
-
-    const consentRequests = items.map((item) => {
-      const release = item.identityRelease;
-      const job = item.hireRequest.job;
-      return {
-        id: release?.id || item.id,
-        hireRequestItemId: item.id,
-        candidateId: item.jobCandidate.id,
-        applicationId: item.jobCandidate.applicationId,
-        candidateCode: item.jobCandidate.candidateCode,
-        jobId: job.id,
-        jobRef: `JO${String(job.referenceNumber).padStart(10, "0")}`,
-        jobTitle: job.title,
-        // Recommended professionals first see the job here.
+    const opportunities = candidacies.flatMap((c) => {
+      // Same visibility rule as the dashboard: a database match stays hidden until the hospital selects it.
+      const visible = candidateDisplayStatus({ status: c.status, source: c.source, hireRequestItems: c.hireRequestItems });
+      if (!visible) return [];
+      const item = c.hireRequestItems[0] ?? null;
+      const perms = permissionsOf(item?.identityRelease);
+      const hospital = hospitalForDoctor(c.job.facility, !!item && perms.hospitalIdentityVisible);
+      const chatVisible = perms.doctorIdentityVisible && perms.hospitalIdentityVisible;
+      const rec = recruitmentFields({ status: c.status, jobStatus: c.job.status }, item, "DOCTOR");
+      return [{
+        candidateId: c.id,
+        candidateCode: c.candidateCode,
+        hireRequestItemId: item?.id ?? null,
         job: {
-          title: job.title,
-          facilityName: CONFIDENTIAL_FACILITY,
-          country: job.country.nameEn,
-          city: job.city.nameEn,
+          id: c.job.id,
+          ref: `JO${String(c.job.referenceNumber).padStart(10, "0")}`,
+          title: c.job.title,
+          specialty: c.job.specialty?.nameEn ?? null,
+          employmentType: c.job.employmentType?.nameEn ?? null,
+          location: c.job.hideCity && !hospital.identityVisible ? c.job.country.nameEn : `${c.job.city.nameEn}, ${c.job.country.nameEn}`,
         },
-        location: `${job.city.nameEn}, ${job.country.nameEn}`,
-        doctorConsentStatus: release?.doctorConsentStatus || "PENDING",
-        doctorConsentAt: release?.doctorConsentAt || null,
-        doctorConsentRevokedAt: release?.doctorConsentRevokedAt || null,
-        identityReleaseStatus: release?.status || "PENDING",
-        decidedAt: release?.decidedAt || null,
-        requestedAt: item.createdAt,
-        facilityNote: item.hireRequest.facilityNote,
-        conversationId: release?.conversation?.id || null,
-        conversationStatus: release?.conversation?.status || null,
-        // Grant/Decline are allowed only while this is true (same guard as the POST routes).
-        isOpen: consentIsOpen(item),
-        itemClosed: item.closedAt !== null,
-      };
+        hospital,
+        since: c.application?.submittedAt ?? c.createdAt,
+        // Simple doctor-facing status (never who decided or how the candidacy started).
+        displayStatus: visible,
+        completedAt: rec.stage === "COMPLETED" ? c.closedAt : null,
+        offer: item && item.offerStatus
+          ? {
+              status: item.offerStatus,
+              offeredAt: item.offeredAt,
+              // Offer text may identify the hospital: only while its identity is visible to the doctor right now.
+              note: perms.hospitalIdentityVisible ? item.offerNote : null,
+              respondedAt: item.offerRespondedAt,
+              responseNote: item.offerResponseNote,
+              canRespond: item.offerStatus === "PENDING" && item.closedAt === null,
+            }
+          : null,
+        conversationId: chatVisible ? item?.identityRelease?.conversation?.id ?? null : null,
+        ...rec,
+      }];
     });
-
-    res.json({
-      status: "success",
-      consentRequests,
-    });
+    res.json({ status: "success", opportunities });
   } catch (error) {
-    console.error("Get doctor consent requests error:", error);
-    res.status(500).json({ status: "error", message: "Failed to retrieve consent requests." });
+    console.error("Doctor opportunities error:", error);
+    res.status(500).json({ status: "error", message: "Failed to load your opportunities." });
   }
 });
+doctorRouter.post("/offers/:itemId/decline", (req, res) => answerOffer(req, res, "DECLINED"));
 
-// Grant/decline are one-shot: the release and consent must both still be PENDING and the item open.
-// Checked with a conditional update inside the transaction so double submits and races write nothing.
-class ConsentNotPending extends Error {}
-const CONSENT_NOT_PENDING_MESSAGE = "This request is no longer waiting for your answer.";
-const CONSENT_PENDING_WHERE = {
-  status: "PENDING",
-  doctorConsentStatus: "PENDING",
-  hireRequestItem: { is: { closedAt: null } },
-} satisfies Prisma.IdentityReleaseWhereInput;
-
-// ---------------------------------------------------------------------------
-// POST /api/doctor/consent/:id/grant
-// Doctor grants consent for platform to release identity to facility
-// ---------------------------------------------------------------------------
-doctorRouter.post("/consent/:id/grant", async (req: Request, res: Response) => {
-  try {
-    const user = (req as any).doctorUser;
-    const releaseId = String(req.params.id);
-
-    const doctorProfile = await prisma.doctorProfile.findUnique({
-      where: { userId: user.id },
-    });
-
-    if (!doctorProfile) {
-      res.status(404).json({ status: "error", message: "Doctor profile not found." });
-      return;
-    }
-
-    const release = await prisma.identityRelease.findUnique({
-      where: { id: releaseId },
-      include: {
-        hireRequestItem: {
-          include: {
-            jobCandidate: { select: { doctorId: true, applicationId: true } },
-            hireRequest: { include: { job: true, facility: true } },
-          },
-        },
-      },
-    });
-
-    if (!release || release.hireRequestItem.jobCandidate.doctorId !== doctorProfile.id) {
-      res.status(404).json({ status: "error", message: "Consent request not found or does not belong to you." });
-      return;
-    }
-
-    if (release.doctorConsentStatus === "REVOKED") {
-      res.status(400).json({
-        status: "error",
-        code: "CONSENT_REVOKED",
-        message: "A revoked consent request cannot be granted.",
-      });
-      return;
-    }
-
-    const now = new Date();
-    await prisma.$transaction(async (tx) => {
-      const claimed = await tx.identityRelease.updateMany({
-        where: { id: release.id, ...CONSENT_PENDING_WHERE },
-        data: {
-          doctorConsentStatus: "GRANTED",
-          doctorConsentAt: now,
-        },
-      });
-      if (claimed.count === 0) throw new ConsentNotPending();
-
-      await tx.hireRequestItem.update({
-        where: { id: release.hireRequestItemId },
-        data: {
-          status: "IN_COORDINATION",
-        },
-      });
-
-      await tx.auditLog.create({
-        data: {
-          actorId: user.id,
-          action: "DOCTOR_CONSENT_GRANTED",
-          entityType: "IdentityRelease",
-          entityId: release.id,
-          metadata: {
-            hireRequestItemId: release.hireRequestItemId,
-            jobCandidateId: release.hireRequestItem.jobCandidateId,
-            applicationId: release.hireRequestItem.jobCandidate.applicationId,
-          },
-        },
-      });
-
-      await tx.notification.create({
-        data: {
-          userId: user.id,
-          type: "IDENTITY_CONSENT_REQUEST",
-          data: {
-            title: "Consent Granted",
-            body: `You granted consent for the position '${release.hireRequestItem.hireRequest.job.title}'. Platform administration will review the release.`,
-            releaseId: release.id,
-          },
-        },
-      });
-    });
-
-    res.json({
-      status: "success",
-      message: "Consent granted successfully. Platform administrators have been notified to review the release.",
-    });
-  } catch (error) {
-    if (error instanceof ConsentNotPending) {
-      res.status(409).json({ status: "error", code: "CONSENT_NOT_PENDING", message: CONSENT_NOT_PENDING_MESSAGE });
-      return;
-    }
-    console.error("Grant consent error:", error);
-    res.status(500).json({ status: "error", message: "Failed to grant consent." });
-  }
-});
-
-// ---------------------------------------------------------------------------
-// POST /api/doctor/consent/:id/decline
-// Doctor declines consent for identity release
-// ---------------------------------------------------------------------------
-doctorRouter.post("/consent/:id/decline", async (req: Request, res: Response) => {
-  try {
-    const user = (req as any).doctorUser;
-    const releaseId = String(req.params.id);
-
-    const doctorProfile = await prisma.doctorProfile.findUnique({
-      where: { userId: user.id },
-    });
-
-    if (!doctorProfile) {
-      res.status(404).json({ status: "error", message: "Doctor profile not found." });
-      return;
-    }
-
-    const release = await prisma.identityRelease.findUnique({
-      where: { id: releaseId },
-      include: {
-        hireRequestItem: {
-          include: {
-            jobCandidate: { select: { doctorId: true, applicationId: true } },
-            hireRequest: { include: { job: true } },
-          },
-        },
-      },
-    });
-
-    if (!release || release.hireRequestItem.jobCandidate.doctorId !== doctorProfile.id) {
-      res.status(404).json({ status: "error", message: "Consent request not found." });
-      return;
-    }
-
-    const now = new Date();
-    await prisma.$transaction(async (tx) => {
-      const claimed = await tx.identityRelease.updateMany({
-        where: { id: release.id, ...CONSENT_PENDING_WHERE },
-        data: {
-          doctorConsentStatus: "DECLINED",
-          doctorConsentAt: now,
-          status: "REJECTED",
-          decidedAt: now,
-          decisionNote: "Doctor declined identity release consent.",
-        },
-      });
-      if (claimed.count === 0) throw new ConsentNotPending();
-
-      await tx.hireRequestItem.update({
-        where: { id: release.hireRequestItemId },
-        data: {
-          status: "REJECTED",
-          closedAt: now,
-        },
-      });
-
-      await syncCandidateFromItem(tx, release.hireRequestItemId);
-
-      await tx.auditLog.create({
-        data: {
-          actorId: user.id,
-          action: "DOCTOR_CONSENT_DECLINED",
-          entityType: "IdentityRelease",
-          entityId: release.id,
-          metadata: {
-            hireRequestItemId: release.hireRequestItemId,
-            jobCandidateId: release.hireRequestItem.jobCandidateId,
-            applicationId: release.hireRequestItem.jobCandidate.applicationId,
-          },
-        },
-      });
-    });
-
-    res.json({
-      status: "success",
-      message: "Consent declined. The hire request has been closed.",
-    });
-  } catch (error) {
-    if (error instanceof ConsentNotPending) {
-      res.status(409).json({ status: "error", code: "CONSENT_NOT_PENDING", message: CONSENT_NOT_PENDING_MESSAGE });
-      return;
-    }
-    console.error("Decline consent error:", error);
-    res.status(500).json({ status: "error", message: "Failed to decline consent." });
-  }
-});
-
-// ---------------------------------------------------------------------------
-// POST /api/doctor/consent/:id/revoke
-// Doctor revokes previously granted consent; makes conversation read-only
-// ---------------------------------------------------------------------------
-doctorRouter.post("/consent/:id/revoke", async (req: Request, res: Response) => {
-  try {
-    const user = (req as any).doctorUser;
-    const releaseId = String(req.params.id);
-
-    const doctorProfile = await prisma.doctorProfile.findUnique({
-      where: { userId: user.id },
-    });
-
-    if (!doctorProfile) {
-      res.status(404).json({ status: "error", message: "Doctor profile not found." });
-      return;
-    }
-
-    const release = await prisma.identityRelease.findUnique({
-      where: { id: releaseId },
-      include: {
-        hireRequestItem: {
-          include: {
-            jobCandidate: { select: { doctorId: true, applicationId: true } },
-            hireRequest: { include: { job: true } },
-          },
-        },
-      },
-    });
-
-    if (!release || release.hireRequestItem.jobCandidate.doctorId !== doctorProfile.id) {
-      res.status(404).json({ status: "error", message: "Consent record not found." });
-      return;
-    }
-
-    if (release.doctorConsentStatus === "REVOKED") {
-      res.status(400).json({
-        status: "error",
-        code: "ALREADY_REVOKED",
-        message: "Consent has already been revoked.",
-      });
-      return;
-    }
-
-    const now = new Date();
-    await prisma.$transaction(async (tx) => {
-      // Trigger conversation_read_only_on_revocation will automatically set Conversation to READ_ONLY
-      await tx.identityRelease.update({
-        where: { id: release.id },
-        data: {
-          doctorConsentStatus: "REVOKED",
-          doctorConsentRevokedAt: now,
-          status: "REVOKED",
-          revokedAt: now,
-          revocationReason: "DOCTOR_CONSENT_REVOKED",
-        },
-      });
-
-      // Close hire request item if not already closed
-      if (!release.hireRequestItem.closedAt) {
-        await tx.hireRequestItem.update({
-          where: { id: release.hireRequestItemId },
-          data: {
-            status: "WITHDRAWN",
-            closedAt: now,
-          },
-        });
-        await syncCandidateFromItem(tx, release.hireRequestItemId);
-      }
-
-      await tx.auditLog.create({
-        data: {
-          actorId: user.id,
-          action: "DOCTOR_CONSENT_REVOKED",
-          entityType: "IdentityRelease",
-          entityId: release.id,
-          metadata: {
-            hireRequestItemId: release.hireRequestItemId,
-            jobCandidateId: release.hireRequestItem.jobCandidateId,
-            applicationId: release.hireRequestItem.jobCandidate.applicationId,
-          },
-        },
-      });
-    });
-
-    res.json({
-      status: "success",
-      message: "Consent revoked successfully. Active conversation is now read-only and facility access to your identity has been terminated.",
-    });
-  } catch (error) {
-    console.error("Revoke consent error:", error);
-    res.status(500).json({ status: "error", message: "Failed to revoke consent." });
-  }
-});
+// The old consent step is gone: identity disclosure is Health Arabia's decision.
+const consentRemoved = (_req: Request, res: Response) => {
+  res.status(410).json({
+    status: "error",
+    code: "CONSENT_STEP_REMOVED",
+    message: "Health Arabia decides when your profile is shared with a hospital. You answer employment offers from your dashboard.",
+  });
+};
+doctorRouter.get("/consent-requests", consentRemoved);
+doctorRouter.post("/consent/:id/grant", consentRemoved);
+doctorRouter.post("/consent/:id/decline", consentRemoved);
+doctorRouter.post("/consent/:id/revoke", consentRemoved);
 
 // ---------------------------------------------------------------------------
 // POST /api/doctor/jobs/:id/save

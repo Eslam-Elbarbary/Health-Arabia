@@ -7,6 +7,8 @@ import { Eye, EyeSlash, ArrowRight2, ArrowDown2 } from "iconsax-react";
 import type { ManagedCity, PublicPlan } from "@/lib/public-content";
 import { PlanOptionList } from "@/components/plans/PlanOptionList";
 import styles from "./pages.module.css";
+import { passwordPolicyError } from "@/lib/password-policy";
+import { PasswordRules } from "./PasswordRules";
 
 const STEPS = [
   { id: 1, label: "Hospital Details" },
@@ -160,13 +162,54 @@ export function FacilityRegistrationWizard({ initialCities = [], initialPlans = 
       return;
     }
 
+    if (uploadingLogo) {
+      setErrorMessage("Please wait until the logo finishes uploading.");
+      return;
+    }
+    if (!logoAssetId) {
+      setErrorMessage("Please upload the hospital logo.");
+      return;
+    }
+    if (!description.trim()) {
+      setErrorMessage("Please enter the Hospital Details.");
+      return;
+    }
+    if (!cityId) {
+      setErrorMessage("Please select the City.");
+      return;
+    }
+    if (!locationUrl.trim()) {
+      setErrorMessage("Please enter the Location URL.");
+      return;
+    }
+    if (!/^https?:\/\/\S+$/i.test(locationUrl.trim())) {
+      setErrorMessage("Please enter a valid Location URL (starting with http:// or https://).");
+      return;
+    }
+    if (!address.trim()) {
+      setErrorMessage("Please enter the Location details.");
+      return;
+    }
+    if (!employeeCount.trim()) {
+      setErrorMessage("Please enter the No. of Employees.");
+      return;
+    }
+    if (!/^\d+$/.test(employeeCount.trim()) || Number(employeeCount.trim()) < 1) {
+      setErrorMessage("No. of Employees must be a number.");
+      return;
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(hospitalEmail.trim())) {
+      setErrorMessage("Please enter a valid Hospital Email.");
+      return;
+    }
+
     if (!password) {
       setErrorMessage("Please enter a password for your facility portal account.");
       return;
     }
 
-    if (password.length < 8) {
-      setErrorMessage("Password must be at least 8 characters long.");
+    if (passwordPolicyError(password)) {
+      setErrorMessage(passwordPolicyError(password) as string);
       return;
     }
 
@@ -202,12 +245,21 @@ export function FacilityRegistrationWizard({ initialCities = [], initialPlans = 
     }
 
     if (!officerEmail.trim() || !officerEmail.includes("@")) {
-      setErrorMessage("Please enter a valid Recruitment Officer Email (used for account login).");
+      setErrorMessage("Please enter a valid Recruitment Officer Email (used for contact only).");
+      return false;
+    }
+    if (officerEmail.trim().toLowerCase() === hospitalEmail.trim().toLowerCase()) {
+      setErrorMessage("The recruitment officer email must be different from the hospital email.");
       return false;
     }
 
     if (!officerPhoneNumber.trim()) {
       setErrorMessage("Please enter the Recruitment Officer Phone Number.");
+      return false;
+    }
+
+    if (!organizationType) {
+      setErrorMessage("Please select the Organization Type.");
       return false;
     }
     return true;
@@ -378,7 +430,7 @@ export function FacilityRegistrationWizard({ initialCities = [], initialPlans = 
                 </div>
 
                 <div className={styles.wizardFormGroup}>
-                  <label className={styles.wizardLabel}>Upload Logo (Optional)</label>
+                  <label className={styles.wizardLabel}>Upload Logo <span style={{ color: "#e02d3c" }}>*</span></label>
                   <input
                     ref={logoInputRef}
                     type="file"
@@ -432,7 +484,7 @@ export function FacilityRegistrationWizard({ initialCities = [], initialPlans = 
 
                 <div className={styles.wizardFormGroup}>
                   <label htmlFor="facility-description" className={styles.wizardLabel}>
-                    Hospital Details
+                    Hospital Details <span style={{ color: "#e02d3c" }}>*</span>
                   </label>
                   <textarea
                     id="facility-description"
@@ -446,7 +498,7 @@ export function FacilityRegistrationWizard({ initialCities = [], initialPlans = 
 
                 <div className={styles.wizardFormGroup}>
                   <label htmlFor="facility-city" className={styles.wizardLabel}>
-                    City
+                    City <span style={{ color: "#e02d3c" }}>*</span>
                   </label>
                   <div style={{ position: "relative" }}>
                     <select
@@ -485,7 +537,7 @@ export function FacilityRegistrationWizard({ initialCities = [], initialPlans = 
 
                 <div className={styles.wizardFormGroup}>
                   <label htmlFor="facility-location-url" className={styles.wizardLabel}>
-                    Location URL
+                    Location URL <span style={{ color: "#e02d3c" }}>*</span>
                   </label>
                   <div style={{ position: "relative" }}>
                     <input
@@ -517,7 +569,7 @@ export function FacilityRegistrationWizard({ initialCities = [], initialPlans = 
 
                 <div className={styles.wizardFormGroup}>
                   <label htmlFor="facility-address" className={styles.wizardLabel}>
-                    Location
+                    Location <span style={{ color: "#e02d3c" }}>*</span>
                   </label>
                   <textarea
                     id="facility-address"
@@ -531,7 +583,7 @@ export function FacilityRegistrationWizard({ initialCities = [], initialPlans = 
 
                 <div className={styles.wizardFormGroup}>
                   <label htmlFor="facility-employees" className={styles.wizardLabel}>
-                    No. of Employees
+                    No. of Employees <span style={{ color: "#e02d3c" }}>*</span>
                   </label>
                   <input
                     id="facility-employees"
@@ -545,7 +597,7 @@ export function FacilityRegistrationWizard({ initialCities = [], initialPlans = 
 
                 <div className={styles.wizardFormGroup}>
                   <label htmlFor="facility-email" className={styles.wizardLabel}>
-                    Hospital Email
+                    Hospital Email (you sign in with it) <span style={{ color: "#e02d3c" }}>*</span>
                   </label>
                   <input
                     id="facility-email"
@@ -593,6 +645,7 @@ export function FacilityRegistrationWizard({ initialCities = [], initialPlans = 
                         {showPassword ? <EyeSlash size={20} color="currentColor" /> : <Eye size={20} color="currentColor" />}
                       </button>
                     </div>
+                    <PasswordRules value={password} />
                   </div>
 
                   <div className={styles.wizardFormGroup}>
@@ -666,7 +719,7 @@ export function FacilityRegistrationWizard({ initialCities = [], initialPlans = 
 
                 <div className={styles.wizardFormGroup}>
                   <label htmlFor="officer-email" className={styles.wizardLabel}>
-                    Recruitment Officer Email (Login Email) <span style={{ color: "#e02d3c" }}>*</span>
+                    Recruitment Officer Email (contact only) <span style={{ color: "#e02d3c" }}>*</span>
                   </label>
                   <input
                     id="officer-email"
@@ -713,7 +766,7 @@ export function FacilityRegistrationWizard({ initialCities = [], initialPlans = 
 
                 <div className={styles.wizardFormGroup}>
                   <label htmlFor="organization-type" className={styles.wizardLabel}>
-                    Organization Type
+                    Organization Type <span style={{ color: "#e02d3c" }}>*</span>
                   </label>
                   <select
                     id="organization-type"

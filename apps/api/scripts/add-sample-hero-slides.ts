@@ -24,7 +24,7 @@ const SAMPLES = [
   {
     title: "Hiring for Your Hospital or Clinic?",
     body: "Tell us the roles you need. We screen qualified doctors, nurses and allied health professionals and send you the candidates who fit.",
-    trustLine: "Screened candidates, shared only with your consent",
+    trustLine: "Screened candidates, shared only when we decide it fits",
     primaryLabel: "Request Medical Staff",
     primaryHref: "/request-medical-staff",
     secondaryLabel: "Register Your Facility",

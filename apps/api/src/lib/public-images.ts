@@ -58,3 +58,43 @@ export function imageDimensions(buffer: Buffer, mime: string): { width: number; 
   }
   return null;
 }
+
+// ---------------------------------------------------------------------------------------------------------------
+// Raster image validation for every image upload (public CMS images, hospital logos, profile photos, image
+// certificates). The real format is read from the bytes: the file name and the declared MIME type are ignored,
+// so SVG, HTML or any other content disguised as an image is rejected. The header must be well formed and its
+// pixel size within limits, which keeps decompression bombs (tiny files that decode to huge bitmaps) out of the
+// image optimizer and browsers. Nothing is decoded here. Documents (PDF, Word) never go through this.
+// ---------------------------------------------------------------------------------------------------------------
+export const IMAGE_MAX_SIDE = 10_000; // px
+export const IMAGE_MAX_PIXELS = 50_000_000; // 50 MP (about 200 MB once decoded to RGBA)
+
+export type RasterImageCheck =
+  | { ok: true; mime: "image/jpeg" | "image/png" | "image/webp"; width: number; height: number }
+  | { ok: false; code: "INVALID_IMAGE" | "IMAGE_TOO_LARGE"; message: string };
+
+function detectRasterType(b: Buffer): "image/jpeg" | "image/png" | "image/webp" | null {
+  for (const s of SIGNATURES) if (s.test(b)) return s.mime as "image/jpeg" | "image/png" | "image/webp";
+  return null;
+}
+
+function wellFormed(b: Buffer, mime: string): boolean {
+  if (mime === "image/png") return b.length >= 33 && b.toString("ascii", 12, 16) === "IHDR" && b.readUInt32BE(8) === 13;
+  if (mime === "image/webp") return b.length >= 30 && ["VP8 ", "VP8L", "VP8X"].includes(b.toString("ascii", 12, 16)) && b.readUInt32LE(4) + 8 <= b.length + 1;
+  return true; // JPEG: structure is confirmed by finding a frame header in imageDimensions()
+}
+
+export function validateRasterImage(buffer: Buffer, maxBytes: number): RasterImageCheck {
+  if (buffer.length === 0) return { ok: false, code: "INVALID_IMAGE", message: "The image file is empty." };
+  if (buffer.length > maxBytes) {
+    return { ok: false, code: "IMAGE_TOO_LARGE", message: `The image is larger than ${Math.round(maxBytes / (1024 * 1024))}MB. Choose a smaller file.` };
+  }
+  const mime = detectRasterType(buffer);
+  if (!mime || !wellFormed(buffer, mime)) return { ok: false, code: "INVALID_IMAGE", message: "Use a JPEG, PNG or WebP image." };
+  const size = imageDimensions(buffer, mime);
+  if (!size || size.width < 1 || size.height < 1) return { ok: false, code: "INVALID_IMAGE", message: "The image could not be read. Use a JPEG, PNG or WebP image." };
+  if (size.width > IMAGE_MAX_SIDE || size.height > IMAGE_MAX_SIDE || size.width * size.height > IMAGE_MAX_PIXELS) {
+    return { ok: false, code: "IMAGE_TOO_LARGE", message: `The image is too large (${size.width}×${size.height} px). Use at most ${IMAGE_MAX_SIDE} px per side.` };
+  }
+  return { ok: true, mime, width: size.width, height: size.height };
+}

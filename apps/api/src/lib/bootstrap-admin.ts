@@ -42,5 +42,5 @@ export async function bootstrapPlatformAdmin(): Promise<void> {
       passwordHash,
     },
   });
-  console.log(`[BOOTSTRAP] Initial Platform Administrator created (${adminEmail})`);
+  console.log("[BOOTSTRAP] Initial Platform Administrator created");
 }

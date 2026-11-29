@@ -47,18 +47,20 @@ export const ITEM_STATUS: Record<string, Labeled> = {
   CANCELLED: { label: "Cancelled", tone: "neutral" },
 };
 
-export const CONSENT_STATUS: Record<string, Labeled> = {
-  PENDING: { label: "Waiting for doctor", tone: "warning" },
-  GRANTED: { label: "Doctor agreed", tone: "success" },
-  DECLINED: { label: "Doctor declined", tone: "danger" },
-  REVOKED: { label: "Doctor withdrew consent", tone: "danger" },
+/** The hospital's employment offer, answered only by the candidate. */
+export const OFFER_STATUS: Record<string, Labeled> = {
+  NONE: { label: "No offer yet", tone: "neutral" },
+  PENDING: { label: "Waiting for the candidate", tone: "warning" },
+  ACCEPTED: { label: "Candidate accepted", tone: "success" },
+  DECLINED: { label: "Candidate declined", tone: "danger" },
+  WITHDRAWN: { label: "Offer withdrawn", tone: "neutral" },
 };
 
 export const RELEASE_STATUS: Record<string, Labeled> = {
-  PENDING: { label: "Not released", tone: "neutral" },
-  APPROVED: { label: "Identity released", tone: "success" },
-  REJECTED: { label: "Release declined", tone: "danger" },
-  REVOKED: { label: "Release revoked", tone: "danger" },
+  PENDING: { label: "Not disclosed", tone: "neutral" },
+  APPROVED: { label: "Identity disclosed", tone: "success" },
+  REJECTED: { label: "Disclosure declined", tone: "danger" },
+  REVOKED: { label: "Disclosure revoked", tone: "danger" },
 };
 
 export const CONTACT_STATUS: Record<string, Labeled> = {
@@ -69,35 +71,47 @@ export const CONTACT_STATUS: Record<string, Labeled> = {
 };
 
 export const HISTORY_ACTION: Record<string, string> = {
-  DOCTOR_CONSENT_GRANTED: "Doctor agreed to share their identity",
-  DOCTOR_CONSENT_DECLINED: "Doctor declined to share their identity",
-  DOCTOR_CONSENT_REVOKED: "Doctor withdrew consent",
-  IDENTITY_RELEASE_APPROVED: "Identity release approved",
-  IDENTITY_RELEASE_REJECTED: "Identity release declined",
-  IDENTITY_RELEASE_REVOKED: "Identity release revoked",
-  PLACEMENT_COMPLETED: "Placement completed",
+  // Old rows from before disclosure became an admin-only decision
+  DOCTOR_CONSENT_GRANTED: "Doctor agreed to share their identity (old flow)",
+  DOCTOR_CONSENT_DECLINED: "Doctor declined to share their identity (old flow)",
+  DOCTOR_CONSENT_REVOKED: "Doctor withdrew consent (old flow)",
+  IDENTITY_RELEASE_APPROVED: "Identity disclosed to the hospital",
+  IDENTITY_RELEASE_REJECTED: "Disclosure declined",
+  IDENTITY_RELEASE_REVOKED: "Disclosure revoked",
+  EMPLOYMENT_OFFER_MADE: "Hospital made an offer",
+  EMPLOYMENT_OFFER_WITHDRAWN: "Hospital withdrew the offer",
+  EMPLOYMENT_OFFER_ACCEPTED: "Candidate accepted the offer",
+  EMPLOYMENT_OFFER_DECLINED: "Candidate declined the offer",
+  HIRE_ITEM_CLOSED_WITHOUT_HIRE: "Recorded as not hired",
+  PLACEMENT_COMPLETED: "Hire recorded",
 };
 
-export type NextActionKind = "decide" | "complete" | "wait" | "done" | "none";
+export type NextActionKind = "decide" | "complete" | "close" | "wait" | "done" | "none";
 export interface NextAction { kind: NextActionKind; text: string; tone: Tone }
 
 interface ItemLike {
   status: string;
-  identityRelease: { status: string; doctorConsentStatus: string; conversationId?: string | null; conversation?: { id: string } | null } | null;
+  offerStatus?: string | null;
+  offer?: { status: string | null } | null;
+  identityRelease: { status: string; conversationId?: string | null; conversation?: { id: string } | null } | null;
 }
 
-/** The single next step for one applicant, following the platform's existing lifecycle rules. */
+/**
+ * The single next step for one hire-request item.
+ * Disclosure is the admin's decision (no doctor consent). The hospital may then make an offer; only the candidate
+ * answers it. The admin records the outcome: hired after an accepted offer, or not hired.
+ */
 export function nextAction(item: ItemLike): NextAction {
   const r = item.identityRelease;
-  if (item.status === "HIRED") return { kind: "done", text: "Placement completed", tone: "success" };
+  const offer = item.offer?.status ?? item.offerStatus ?? null;
+  if (item.status === "HIRED") return { kind: "done", text: "Hire recorded", tone: "success" };
   if (["REJECTED", "WITHDRAWN", "CANCELLED"].includes(item.status)) return { kind: "done", text: "Closed — no further action", tone: "neutral" };
-  if (!r) return { kind: "none", text: "No identity release started", tone: "neutral" };
-  const hasChat = !!(r.conversationId ?? r.conversation?.id);
-  if (r.status === "PENDING" && r.doctorConsentStatus === "PENDING") return { kind: "wait", text: "Waiting for the doctor to respond", tone: "warning" };
-  if (r.status === "PENDING" && r.doctorConsentStatus === "GRANTED") return { kind: "decide", text: "Your decision: approve or decline the identity release", tone: "warning" };
-  if (r.status === "PENDING") return { kind: "done", text: "Doctor did not agree — identity cannot be released", tone: "danger" };
-  if (r.status === "APPROVED" && r.doctorConsentStatus === "GRANTED" && item.status === "AGREED" && hasChat) return { kind: "complete", text: "Ready to complete the placement", tone: "success" };
-  if (r.status === "APPROVED") return { kind: "wait", text: "Identity released — the facility and doctor are coordinating", tone: "info" };
-  if (r.status === "REJECTED") return { kind: "done", text: "Identity release was declined", tone: "neutral" };
-  return { kind: "done", text: "Identity release was revoked", tone: "neutral" };
+  if (!r) return { kind: "none", text: "No disclosure decision started", tone: "neutral" };
+  if (r.status === "PENDING") return { kind: "decide", text: "Your decision: disclose this candidate to the hospital, or decline", tone: "warning" };
+  if (r.status === "REJECTED") return { kind: "done", text: "Disclosure was declined", tone: "neutral" };
+  if (r.status === "REVOKED") return { kind: "done", text: "Disclosure was revoked", tone: "neutral" };
+  if (offer === "ACCEPTED") return { kind: "complete", text: "The candidate accepted the offer — record the hire", tone: "success" };
+  if (offer === "DECLINED") return { kind: "close", text: "The candidate declined the offer — record the outcome", tone: "danger" };
+  if (offer === "PENDING") return { kind: "wait", text: "Waiting for the candidate to answer the hospital's offer", tone: "warning" };
+  return { kind: "wait", text: "Identity disclosed — waiting for the hospital to make an offer", tone: "info" };
 }

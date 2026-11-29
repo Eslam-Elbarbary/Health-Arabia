@@ -1,5 +1,6 @@
 "use client";
 
+import { fetchSessionResponse } from "@/lib/session-client";
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -86,7 +87,7 @@ export default function DoctorProfilePage() {
       setError(null);
 
       // Verify active session & role
-      const sessionRes = await fetch("/api/auth/me", { credentials: "include" });
+      const sessionRes = await fetchSessionResponse();
       if (!sessionRes.ok) {
         router.replace("/login/doctor?returnTo=/profile/doctor");
         return;

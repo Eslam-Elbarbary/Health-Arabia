@@ -1,29 +1,33 @@
-# Claude handoff (2026-11-08, dashboard redesign)
+# Claude handoff (2026-11-28, T-12 audit done)
 
-On `main` (the client merged `feature/candidate-pipeline` and committed up to `18c1a1d`). Everything below is uncommitted on `main`. History: `docs/client-requirements-progress.md`.
+Branch `main`. Nothing committed since `18c1a1d`; all work is uncommitted.
+Rules: `docs/business-rules.md` · Tasks: `docs/tasks.md` · History: `docs/client-requirements-progress.md`.
 
-## Done, uncommitted (verified)
-- Homepage Phase 1 (`docs/health-arabia-homepage-enhancement.md`, checklist ticked): hero photos, compact search, jobs carousel, one-row ticker with pause, preloader min 0.7 s / cap 3 s.
-- Home hero slider (spec `docs/superpowers/specs/2026-11-05-home-hero-slider-design.md`): table `HomeHeroSlide` (migration `20261110100000_home_hero_slides`, applied; backup in session scratchpad), admin API `/admin/content/hero-slides`, dashboard page `/home-banners`, web `HeroSlider` with CSS 3D depth. 3 slides published (`apps/api/scripts/add-sample-hero-slides.ts`). Tests: `apps/api/test-hero-slides.ts` 71 PASS, `scripts/e2e/hero-banners-admin.cjs`, `scripts/e2e/hero-slider.cjs`.
-- Dashboard redesign Phase 1 (spec `docs/superpowers/specs/2026-11-08-dashboard-redesign-phase1.md`): Inter font (`@fontsource-variable/inter`), tokens, `src/status.ts` (human labels), new ui components, regrouped sidebar, new Applications list (row opens page) and Application page (actions, stepper, prev/next). API: detail returns submission/documents/reviewQueue. Test `scripts/e2e/dashboard-p1.cjs` PASS; `test-candidate-pipeline.ts` PASS; dashboard tsc + vite build OK.
-- Admin token helper for local tests: `scripts/e2e/admin-token.ts` (cookie `ha_admin_session`; `--revoke <t>`).
+## State
+- Main dev DB: migrations up to `20261128100000_candidate_requests_quantity` (no schema change in T-06).
+- Dev stack: API :4000 (`npm run dev`, log `apps/api/api-dev.log`), web :3000, dashboard :5173. Isolated stacks and scratch DBs removed.
+- Isolated stack recipe: copy DB via pg_dump/restore, API :4200 with `DATABASE_URL` + `CORS_ORIGINS` (+3200, 5274), dashboard `VITE_API_URL=…:4200/api npx vite --port 5274`, web = temp copy of `apps/web` (junction node_modules/public, tsconfig extends `../tsconfig.base.json`) with `API_ORIGIN=…:4200 next dev --port 3200`.
+
+## Done
+- T-12 final integration & privacy audit: 53/55 on isolated stack (2 test errors re-checked clean). Only fix: hospital `FacilityData.tsx` refresh + close stale profile/chat after revocation. Services :3000/:4000/:5173 healthy. Isolated stacks removed.
+- T-05 closed: admin request UI browser-checked (8/8).
+- T-06: `apps/web/src/components/doctor/MyOpportunities.tsx` (+ `opportunities.module.css`) replaces "Hiring updates" and "My Applications" on `/dashboard/doctor`; stages, counts, needs-answer filter, hospital only when authorized, chat by permission, Accept/Decline dialogs, read-only Completed, refresh on focus/60 s clears revoked data.
+- API `routes/doctor.ts`: opportunities add `displayStatus`, `completedAt`, own `responseNote`; offer note only while hospital identity is visible (also in `/doctor/offers`).
+- Verified on isolated stack: 31/32 + debug (see tasks).
+
+- Phase 08 production review: env, CORS, storage, cookies, admin bootstrap, anonymous-job gate OK; no code change. Guide + blockers: `docs/deployment.md`.
+
+- Full QA done (3 passes): `docs/qa-checklist.md`, Arabic UAT guide `docs/client-uat-guide-ar.md` (button names verified against the screens). Admin may close an accepted offer without hire (reason mandatory, acceptance preserved) in every screen. Isolated browser stack recipe: clone DB, API :4100 (CORS 3200,5274), dashboard `VITE_API_URL=…:4100/api vite --port 5274`, web temp copy INSIDE the repo root (`.iso-web`, junction node_modules/public, tsconfig extends `../tsconfig.base.json`) with `API_ORIGIN`, `API_URL`, `NEXT_PUBLIC_API_URL` = isolated API. Remove `.iso-web` after. Seed fixtures: `scripts/e2e/recruitment-synthetic-seed.ts`.
+
+- Hospital + officer emails must differ (API + form + profile change).
+- Hospital account: login = hospital email (`User.email`), `Facility.officerEmail` = contact only (migration `20261129200000`, applied to main 2026-11-28 after backup `D:eslambackupsbackup-20261128T164145Z`). Demo hospitals now sign in with `info@…`, `contact@…`, `hello@…` (password unchanged).
 
 ## Open
-- Site content still shows duplicate "60 Employers" stats and "Location/Job Type" labels (client edits in Site content).
-- Some applied candidates have no Application row (list shows id null; opens job page) — data check.
-- `prisma migrate dev` broken on shadow DB (hospital_plans migration needs SAR); use `migrate diff` + `migrate deploy`.
-- Plans code (Starter/Professional/Enterprise, job limit enforced) conflicts with the homepage brief Phase 2 — client decision pending.
-- Two orphan API `tsx watch` processes (PIDs 1572, 8812) may still exist; API was restarted from a Claude session.
-
-- Dashboard redesign Phase 2 (spec `docs/superpowers/specs/2026-11-08-dashboard-redesign-phase2.md`): Jobs list (tabs, row opens job), Job page (Candidates / Job details / History, header actions), Recommend from Suggestions / a Healthcare list / Search. API: `GET /admin/jobs/:jobId/candidates/list-preview`, `POST /admin/jobs/:jobId/candidates/recommend-list` (skips ineligible), shared `recommendProfessionals()`. Tests: `test-recommend-list.ts`, `test-candidate-pipeline.ts`, `scripts/e2e/dashboard-p2.cjs` (67) + p1 PASS.
-
-- Dashboard redesign Phase 3 (spec `...-phase3.md`): Talent pool at `/healthcare-database` (lists panel, filter chips + More filters drawer, saved searches, selection: add/remove list, recommend to job), old `/healthcare-lists` URLs redirect; profile page restyled with candidacies + activity. API: `POST /admin/candidates/recommend-to-job`, `?listId=` on profile search. Tests: `test-recommend-list.ts`, `scripts/e2e/dashboard-p3.cjs` (74) + p1/p2 PASS. If the dashboard looks stale on Windows, restart Vite.
-
-- Dashboard redesign Phase 4: every page full width on the shared components (CSS in `src/styles/phase4-a.css` + `phase4-b.css`; `.appsPage`/`.talentPage` caps removed; tabs never show a scrollbar). Plan requests rows open the hospital account (Plan card: Activate/Decline/Cancel). Registrations "All" tab bug fixed. Unused: `KpiStatsBar`, `FilterBar`, `ReviewQueueTable`, `AdminHeader` (not deleted). Checks: dashboard tsc + vite build OK; e2e p1/p2/p3/hero-banners-admin PASS.
-
-- 2026-11-10 (uncommitted): Hiring rework: `/hiring` desk (API `GET /admin/hiring/desk`, one sidebar badge), job Candidates tab is a pipeline board (API adds `hire` stage per candidate), Hire requests 3 tabs (`attention=action|waiting`, `status=COMPLETED,CANCELLED`), Applications removed from sidebar (pages kept, alias to desk). Also: Media library `/media` + `ImageField` (API `/admin/content/media`), dashboard polish layer `styles/polish.css`, sidebar regrouped (Healthcare professionals / facilities), plan form + subscribers tab, facility page officer card, registration form required fields (`DoctorProfile.otherSpecialty`, migration `20261111100000`). e2e p1/p2 updated and PASS. Production needs `NEXT_PUBLIC_SITE_URL` for uploaded sharing images.
-
-- 2026-11-10 (uncommitted): Dashboard bilingual EN/AR. `src/i18n.ts` (`t`/`tr`, lang in localStorage `ha_admin_lang`, switching reloads), Arabic in `src/i18n-ar.ts` keyed by English text (missing = English). Toggle in top bar and login. RTL: `styles/rtl.css` (manual) + `styles/rtl-auto.css` generated by `node scripts/gen-dashboard-rtl.cjs` (re-run after CSS changes). Arabic font IBM Plex Sans Arabic. Phone/email values isolated LTR (`ltrValue`). Still English: data from the DB (specialties, cities, healthcare types, employment types, content text) — needs API to return Arabic names. e2e p1/p2/p3/hero-banners-admin PASS (p3 updated for approved-only talent pool).
+- Phase 09 finalized: main DB backed up (`D:eslambackupsbackup-20261128T144001Z`, restore verified), migrations `20261108090000` + `20261129100000` applied to main, Prisma regenerated, API restarted. Reset UI browser-tested (web + admin) with isolated SMTP, 15/15. Main services healthy; recruitment V2 65/65 on clone. Details: `docs/deployment.md`.
+- Pending at deployment: real SMTP (+TLS test), backup scheduling + off-host copies, log shipping, PUBLIC_SITE_URL/PUBLIC_DASHBOARD_URL.
+- Data: seed job description of "Consultant Cardiologist" names Al Noor (public job text; admin content review).
+- `/doctor/dashboard` still returns `applications`/`offers` (unused by the page now; left as is).
+- T-07 client review + commit; T-08 stale tests; T-09–T-11.
 
 ## Single next task
-Ask the client for feedback on the redesigned dashboard; then commit the dashboard + homepage work (nothing committed since `18c1a1d`) when they approve.
+T-07 client review, then commit on a branch when the user asks. Deployment not started (needs `NEXT_PUBLIC_SITE_URL`, `CORS_ORIGINS`, `PRIVATE_STORAGE_PATH`, T-11).

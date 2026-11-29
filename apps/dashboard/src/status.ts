@@ -11,7 +11,7 @@ export interface StatusInfo { label: string; tone: StatusTone }
 /** Which enum a value belongs to. Pass it when the same code means different things (e.g. PENDING). */
 export type StatusKind =
   | "account" | "job" | "application" | "candidate" | "hireRequest" | "hireRequestItem"
-  | "identityRelease" | "consent" | "profileChange" | "dataflow" | "deletion"
+  | "identityRelease" | "offer" | "profileChange" | "dataflow" | "deletion"
   | "staffingRequest" | "contact" | "subscription";
 
 type StatusMap = Record<string, StatusInfo>;
@@ -43,12 +43,13 @@ const BY_KIND: Record<StatusKind, StatusMap> = {
     HIRED: s("Hired", "success"), REJECTED: s("Not selected", "neutral"), WITHDRAWN: s("Withdrawn", "neutral"), CANCELLED: s("Cancelled", "neutral"),
   },
   identityRelease: {
-    PENDING: s("Not released", "neutral"), APPROVED: s("Identity released", "success"),
-    REJECTED: s("Release declined", "danger"), REVOKED: s("Release revoked", "danger"),
+    PENDING: s("Not disclosed", "neutral"), APPROVED: s("Identity disclosed", "success"),
+    REJECTED: s("Disclosure declined", "danger"), REVOKED: s("Disclosure revoked", "danger"),
   },
-  consent: {
-    PENDING: s("Waiting for doctor", "warning"), GRANTED: s("Doctor agreed", "success"),
-    DECLINED: s("Doctor declined", "danger"), REVOKED: s("Doctor withdrew consent", "danger"),
+  // The hospital's employment offer; only the candidate answers it.
+  offer: {
+    NONE: s("No offer yet", "neutral"), PENDING: s("Waiting for the candidate", "warning"),
+    ACCEPTED: s("Candidate accepted", "success"), DECLINED: s("Candidate declined", "danger"), WITHDRAWN: s("Offer withdrawn", "neutral"),
   },
   profileChange: {
     PENDING: s("Waiting for review", "warning"), APPROVED: s("Approved", "success"),

@@ -10,13 +10,16 @@ import { useEffect, useRef } from "react";
 //                             script in app/layout.tsx; `?preloader=1` in the address always shows it again)
 //   data-route="go"           a client navigation is in flight: a quick branded veil (never takes clicks or focus)
 
-// Tune here. The preloader lifts as soon as the page is ready, but never sooner than this brief minimum (so it does
-// not flash) and never later than the hard cap. It never holds a ready page for a fixed long time.
-export const PRELOADER_MIN_MS = 700;
-const PRELOADER_MIN_REDUCED_MS = 300; // calm static logo for people who prefer reduced motion
+// Tune here. The preloader (first visit of a tab session only) lifts as soon as the page is hydrated and its fonts
+// are ready, never later than the hard cap. No fixed minimum: it used to hold a ready page for 700 ms.
+export const PRELOADER_MIN_MS = 0;
+const PRELOADER_MIN_REDUCED_MS = 0;
+const PRELOADER_PREVIEW_MS = 700; // ?preloader=1 (design preview) keeps the old visible minimum
 const PRELOADER_HARD_CAP_MS = 3000; // never block longer than this, however slow the page is (CSS has the same cap)
 const MAX_FONT_WAIT_MS = 1200;
-const ROUTE_MIN_MS = 250; // a page-to-page veil only avoids a flash; it never holds a ready page
+// No minimum: the veil is only revealed (by CSS, after a short delay) when a navigation is actually slow, and it
+// goes the moment the new page is ready. A fixed minimum used to hold every ready page behind the veil for ~250 ms.
+const ROUTE_MIN_MS = 0;
 const ROUTE_FAILSAFE_MS = 10000; // a stalled or failed navigation can never leave the veil up
 const SEEN_KEY = "ha-preloader-seen";
 
@@ -36,7 +39,8 @@ export function RouteTransitions() {
     const root = document.documentElement;
     if (root.dataset.preloader === "skip" || root.dataset.preloader === "done") return;
     const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const min = reduce ? PRELOADER_MIN_REDUCED_MS : PRELOADER_MIN_MS;
+    const preview = /[?&]preloader=1/.test(window.location.search);
+    const min = preview ? PRELOADER_PREVIEW_MS : reduce ? PRELOADER_MIN_REDUCED_MS : PRELOADER_MIN_MS;
     root.style.setProperty("--pl-min", `${min}ms`);
 
     let finished = false;
@@ -86,6 +90,8 @@ export function RouteTransitions() {
 
       fromHistory.current = false;
       if (reduce) return;
+      // Inside a dashboard app moves between its own pages feel instant: no branded veil.
+      if (url.pathname.startsWith("/dashboard/") && window.location.pathname.startsWith("/dashboard/")) return;
       window.clearTimeout(hideTimer.current);
       window.clearTimeout(failsafeTimer.current);
       routeStarted.current = performance.now();
@@ -107,7 +113,7 @@ export function RouteTransitions() {
     };
   }, []);
 
-  // Navigation end: the veil stays for its minimum half second, then goes; a new page starts at the top unless it
+  // Navigation end: the veil goes as soon as the new page is rendered; a new page starts at the top unless it
   // came from history or targets a section
   useEffect(() => {
     const root = document.documentElement;

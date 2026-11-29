@@ -14,8 +14,8 @@ const { spawnSync } = require("child_process");
 const { chromium } = require("playwright");
 
 const ROOT = path.resolve(__dirname, "../..");
-const DASH = "http://localhost:5173";
-const API = "http://localhost:4000/api";
+const DASH = process.env.DASH || "http://localhost:5173";
+const API = process.env.API || "http://localhost:4000/api";
 const SHOTS = process.env.DP3_SHOTS || "C:/Users/qeema/AppData/Local/Temp/claude/592b4bcd2530d7db/9c6d650e-0a63-407c-afb8-77a961bfbd21/scratchpad";
 
 let failed = 0;

@@ -1174,7 +1174,7 @@
 
 /* Hero copy and motion live in hero-slider.module.css; the search card rises in after the preloader (--enter-delay) */
 .searchBar {
-  animation: rise-in 0.8s var(--ease-out) calc(var(--enter-delay) + 360ms) both;
+  animation: enter-settle 0.8s var(--ease-out) calc(var(--enter-delay) + 360ms) both;
 }
 
 .cvBannerButton,

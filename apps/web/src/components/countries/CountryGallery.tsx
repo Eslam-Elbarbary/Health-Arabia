@@ -1,5 +1,6 @@
 "use client";
 
+import { OptimizedImg } from "@/components/site/OptimizedImg";
 import { ArrowLeft2, ArrowRight2, CloseCircle, SearchZoomIn1 } from "iconsax-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -64,7 +65,7 @@ export function CountryGallery({ photos, countryName }: { photos: CountryGallery
               onClick={(e) => show(0, e.currentTarget)}
               aria-label={`Open photo: ${photos[0].alt}`}
             >
-              <img src={photos[0].url} alt={photos[0].alt} className={cc.tileImg} loading="lazy" decoding="async" sizes="(max-width: 720px) 100vw, 1248px" />
+              <OptimizedImg src={photos[0].url} alt={photos[0].alt} className={cc.tileImg} loading="lazy" decoding="async" sizes="(max-width: 720px) 100vw, 1248px" />
               <span className={cc.tileShade} aria-hidden="true" />
               <span className={cc.tileCaption}>
                 {photos[0].caption ? <span className={cc.tileCaptionText}>{photos[0].caption}</span> : null}
@@ -85,7 +86,7 @@ export function CountryGallery({ photos, countryName }: { photos: CountryGallery
                 onClick={(e) => show(i, e.currentTarget)}
                 aria-label={`Open photo ${i + 1} of ${photos.length}: ${photo.alt}`}
               >
-                <img
+                <OptimizedImg
                   src={photo.url}
                   alt={photo.alt}
                   className={cc.tileImg}
@@ -276,7 +277,7 @@ function Lightbox({ photos, start, countryName, onClose }: { photos: CountryGall
         ) : null}
 
         <figure className={cc.lbFigure}>
-          <img key={photo.id} src={photo.url} alt={photo.alt} className={cc.lbImg} draggable={false} />
+          <OptimizedImg key={photo.id} src={photo.url} alt={photo.alt} sizes="100vw" eager className={cc.lbImg} draggable={false} />
           <figcaption className={cc.lbCaption}>
             {photo.caption ? <div className={cc.lbCaptionText}>{photo.caption}</div> : null}
             <div className={cc.lbAttribution}>
@@ -306,7 +307,7 @@ function Lightbox({ photos, start, countryName, onClose }: { photos: CountryGall
                 setIndex(i);
               }}
             >
-              <img src={p.url} alt="" loading="lazy" decoding="async" />
+              <OptimizedImg src={p.url} alt="" sizes="96px" loading="lazy" decoding="async" />
             </button>
           ))}
         </div>

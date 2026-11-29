@@ -213,6 +213,17 @@ button {
   line-height: 1.5;
 }
 
+.loginAlertSuccess {
+  background-color: var(--emerald-light);
+  border: 1px solid var(--emerald-border);
+  color: var(--emerald-dark);
+  border-radius: var(--radius-md);
+  padding: 12px 14px;
+  margin-bottom: 20px;
+  font-size: 13px;
+  font-weight: 500;
+}
+
 .loginAlertError {
   background-color: var(--crimson-light);
   border: 1px solid var(--crimson-border);

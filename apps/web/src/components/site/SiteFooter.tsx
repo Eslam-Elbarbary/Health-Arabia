@@ -1,10 +1,11 @@
+import { HideInFacilityShell } from "@/components/facility/shell-flag";
 import Image from "next/image";
 import Link from "next/link";
 import type { FooterContent } from "@/lib/home-content";
 import { Copyright } from "./Copyright";
 import styles from "./site.module.css";
 
-export function SiteFooter({ content }: { content: FooterContent }) {
+function SiteFooterInner({ content }: { content: FooterContent }) {
   return (
     <footer className={styles.footer}>
       <div className={`container ${styles.footerGrid}`} data-reveal-stagger="blur">
@@ -55,5 +56,14 @@ export function SiteFooter({ content }: { content: FooterContent }) {
         <Copyright {...content.copyright} />
       </div>
     </footer>
+  );
+}
+
+// Hidden inside the hospital dashboard shell (it has its own sidebar and top bar).
+export function SiteFooter(props: Parameters<typeof SiteFooterInner>[0]) {
+  return (
+    <HideInFacilityShell>
+      <SiteFooterInner {...props} />
+    </HideInFacilityShell>
   );
 }

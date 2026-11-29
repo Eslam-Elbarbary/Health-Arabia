@@ -120,13 +120,12 @@
   background: rgba(255, 255, 255, 0.22);
 }
 
+/* Hero chips are above the fold: visible at once, with a small settle */
 @keyframes chip-in {
   from {
-    opacity: 0;
     transform: translateY(14px) scale(0.94);
   }
   to {
-    opacity: 1;
     transform: none;
   }
 }
@@ -138,11 +137,9 @@
 
 @keyframes fact-pop {
   from {
-    opacity: 0;
     transform: scale(0.5) rotate(-12deg);
   }
   to {
-    opacity: 1;
     transform: none;
   }
 }

@@ -1,5 +1,7 @@
 import { Router, type Request, type Response } from "express";
+import { facilityFileAccess } from "../lib/recruitment-privacy";
 import { savePrivateFile, getPrivateFile } from "../lib/storage";
+import { validateRasterImage } from "../lib/public-images";
 import type { FileKind } from "../generated/prisma/client";
 import { getAuthenticatedUser } from "./auth";
 import { prisma } from "../lib/prisma";
@@ -16,7 +18,8 @@ const ALLOWED_KINDS: FileKind[] = [
 ];
 
 // Uploads are served inline from the API origin, so only inert document and raster-image types are accepted
-// (never HTML or SVG). Bytes are stored as sent; the type check is on the declared MIME type.
+// (never HTML or SVG). Images are checked from their bytes (real format, structure, pixel size: see
+// validateRasterImage); the declared MIME type only chooses which check applies. Documents are stored as sent.
 const IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp"];
 const DOCUMENT_TYPES = [
   "application/pdf",
@@ -78,12 +81,24 @@ filesRouter.post("/upload-private", uploadRateLimiter, async (req: Request, res:
       return;
     }
 
+    // Image uploads (hospital logos, profile photos, image certificates): verify the actual content and store the
+    // detected type, so a disguised file (for example SVG or HTML labelled as PNG) can never be stored as an image.
+    let storedMime = String(mimeType).toLowerCase();
+    if (IMAGE_TYPES.includes(storedMime)) {
+      const check = validateRasterImage(buffer, maxBytes);
+      if (!check.ok) {
+        res.status(400).json({ status: "error", message: check.message, code: check.code });
+        return;
+      }
+      storedMime = check.mime;
+    }
+
     const authUser = await getAuthenticatedUser(req);
 
     const fileAsset = await savePrivateFile({
       buffer,
       originalName: String(filename),
-      mimeType: String(mimeType),
+      mimeType: storedMime,
       kind: kind as FileKind,
       ownerId: authUser ? authUser.id : null,
     });
@@ -154,53 +169,26 @@ async function serveFileAsset(req: Request, res: Response) {
 
       if (fileData.asset.ownerId && fileData.asset.ownerId !== user.id && user.role !== "PLATFORM_ADMIN") {
         if (user.role === "FACILITY") {
-          // Re-check authorization on every request:
-          // Facility can download private file ONLY IF an active APPROVED release with doctor consent GRANTED exists
-          const facility = await prisma.facility.findUnique({ where: { userId: user.id } });
-          let hasApprovedRelease = false;
-          if (facility) {
-            const release = await prisma.identityRelease.findFirst({
-              where: {
-                status: "APPROVED",
-                doctorConsentStatus: "GRANTED",
-                hireRequestItem: {
-                  hireRequest: { facilityId: facility.id },
-                  jobCandidate: {
-                    OR: [
-                      { application: { submission: { cvId: fileData.asset.id } } },
-                      { doctor: { cvId: fileData.asset.id } },
-                      { application: { documents: { some: { fileId: fileData.asset.id } } } },
-                    ],
-                  },
-                },
-              },
-            });
-            if (release) {
-              hasApprovedRelease = true;
-              // Audit log every access to revealed documents
-              await prisma.auditLog.create({
-                data: {
-                  actorId: user.id,
-                  action: "DOWNLOAD_REVEALED_CV",
-                  entityType: "FileAsset",
-                  entityId: fileData.asset.id,
-                  metadata: {
-                    facilityId: facility.id,
-                    identityReleaseId: release.id,
-                  },
-                },
-              });
-            }
-          }
-
-          if (!hasApprovedRelease) {
+          // Recruitment V2: the doctor's identity permission for one of this hospital's OPEN cases shares the
+          // profile CV and professional documents. Re-checked on every request (revocation is immediate).
+          const access = await facilityFileAccess(user.id, fileData.asset.id);
+          if (!access) {
             res.status(403).json({
               status: "error",
-              message: "Forbidden. Access to candidate private documents requires platform-approved identity release with granted doctor consent.",
+              message: "This document is available only after Health Arabia shares the candidate's profile with you.",
               code: "FORBIDDEN",
             });
             return;
           }
+          await prisma.auditLog.create({
+            data: {
+              actorId: user.id,
+              action: "DOWNLOAD_REVEALED_DOCUMENT",
+              entityType: "FileAsset",
+              entityId: fileData.asset.id,
+              metadata: { facilityId: access.facilityId, identityReleaseId: access.releaseId },
+            },
+          });
         } else {
           res.status(403).json({
             status: "error",
@@ -244,7 +232,8 @@ async function serveFileAsset(req: Request, res: Response) {
       "Cache-Control",
       isPublicKind ? "public, max-age=3600" : "private, no-cache, no-store, must-revalidate"
     );
-    res.setHeader("Content-Disposition", `inline; filename*=UTF-8''${encodeURIComponent(fileData.asset.originalName)}`);
+    const disposition = req.query.download === "1" ? "attachment" : "inline";
+    res.setHeader("Content-Disposition", `${disposition}; filename*=UTF-8''${encodeURIComponent(fileData.asset.originalName)}`);
     res.send(fileData.buffer);
   } catch (error) {
     console.error("File download error:", error);

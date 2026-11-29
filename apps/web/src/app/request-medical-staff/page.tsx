@@ -1,5 +1,6 @@
 "use client";
 
+import { fetchSessionResponse } from "@/lib/session-client";
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -7,6 +8,7 @@ import { TickCircle, ArrowLeft, InfoCircle, Briefcase } from "iconsax-react";
 import { SiteHeader } from "@/components/site/SiteHeader";
 import { SimpleAuthFooter } from "@/components/site/SimpleAuthFooter";
 import { portalHeaderContent } from "@/lib/home-content";
+import { useInFacilityShell } from "@/components/facility/shell-flag";
 import { ChangePlanDialog } from "@/components/plans/ChangePlanDialog";
 import planStyles from "@/components/plans/plans.module.css";
 import styles from "@/components/portal/portal.module.css";
@@ -45,6 +47,7 @@ interface SubmittedJobData {
 }
 
 export default function RequestMedicalStaffPage() {
+  const inShell = useInFacilityShell();
   const router = useRouter();
 
   const [loadingMeta, setLoadingMeta] = useState(true);
@@ -99,14 +102,19 @@ export default function RequestMedicalStaffPage() {
         setLoadingMeta(true);
 
         // 1. Check authenticated session
-        const sessionRes = await fetch("/api/auth/me", { credentials: "include" }).catch(() => null);
+        const sessionRes = await fetchSessionResponse().catch(() => null);
         if (!sessionRes || !sessionRes.ok) {
-          router.replace("/login/facility?returnTo=/request-medical-staff");
+          router.replace("/login/facility?returnTo=/dashboard/facility/jobs/new");
           return;
         }
         const sessionData = await sessionRes.json();
         if (sessionData.user?.role !== "FACILITY") {
-          router.replace("/login/facility?returnTo=/request-medical-staff");
+          router.replace("/login/facility?returnTo=/dashboard/facility/jobs/new");
+          return;
+        }
+        // Hospitals post jobs from inside their dashboard.
+        if (!inShell) {
+          router.replace("/dashboard/facility/jobs/new");
           return;
         }
 
@@ -159,6 +167,27 @@ export default function RequestMedicalStaffPage() {
     }
     if (!formData.description.trim()) {
       setErrorMessage("Please outline the clinical job description.");
+      return;
+    }
+    const missing: Array<[boolean, string]> = [
+      [!formData.aboutHospital.trim(), "Please write About the Hospital."],
+      [!(Number(formData.positions) >= 1), "Please enter the Number of Positions."],
+      [formData.minYearsExperience == null || Number.isNaN(Number(formData.minYearsExperience)), "Please select the Minimum Experience."],
+      [!formData.employmentTypeId, "Please select the Contract Type."],
+      [!formData.countryId, "Please select the Country."],
+      [!formData.cityId, "Please select the City."],
+      [!(Number(formData.salaryMin) > 0), "Please enter the Minimum Salary."],
+      [!(Number(formData.salaryMax) > 0), "Please enter the Maximum Salary."],
+      [Number(formData.salaryMax) < Number(formData.salaryMin), "Maximum Salary must be more than or equal to Minimum Salary."],
+      [!formData.salaryCurrencyCode, "Please select the Currency."],
+      [!formData.responsibilities.trim(), "Please add the Key Responsibilities (one per line)."],
+      [!formData.requirements.trim(), "Please add the Requirements (one per line)."],
+      [!formData.benefits.trim(), "Please add the Benefits & Perks (one per line)."],
+    ];
+    const firstMissing = missing.find(([bad]) => bad);
+    if (firstMissing) {
+      setErrorMessage(firstMissing[1]);
+      window.scrollTo({ top: 0, behavior: "smooth" });
       return;
     }
 
@@ -431,7 +460,7 @@ export default function RequestMedicalStaffPage() {
                 {/* 1. About the Hospital (Figma 440:3528 - Anonymous overview) */}
                 <div className={styles.formField}>
                   <label className={styles.formLabel}>
-                    About the Hospital
+                    About the Hospital *
                     <span style={{ fontSize: "12px", color: "#64748b", fontWeight: 400, marginLeft: "8px" }}>
                       (Displayed anonymously on public job page)
                     </span>
@@ -567,7 +596,7 @@ export default function RequestMedicalStaffPage() {
                 {/* 6. Salary Range & Currency (3 Columns) */}
                 <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1.2fr", gap: "16px" }}>
                   <div className={styles.formField}>
-                    <label className={styles.formLabel}>Minimum Salary</label>
+                    <label className={styles.formLabel}>Minimum Salary *</label>
                     <input
                       type="number"
                       className={styles.formInput}
@@ -578,7 +607,7 @@ export default function RequestMedicalStaffPage() {
                   </div>
 
                   <div className={styles.formField}>
-                    <label className={styles.formLabel}>Maximum Salary</label>
+                    <label className={styles.formLabel}>Maximum Salary *</label>
                     <input
                       type="number"
                       className={styles.formInput}
@@ -589,7 +618,7 @@ export default function RequestMedicalStaffPage() {
                   </div>
 
                   <div className={styles.formField}>
-                    <label className={styles.formLabel}>Currency</label>
+                    <label className={styles.formLabel}>Currency *</label>
                     <select
                       className={styles.formInput}
                       value={formData.salaryCurrencyCode}
@@ -630,7 +659,7 @@ export default function RequestMedicalStaffPage() {
                 {/* 8. Key Responsibilities (Figma 440:3528 & 421:6082) */}
                 <div className={styles.formField}>
                   <label className={styles.formLabel}>
-                    Key Responsibilities
+                    Key Responsibilities *
                     <span style={{ fontSize: "12px", color: "#64748b", fontWeight: 400, marginLeft: "8px" }}>
                       (Enter one responsibility per line)
                     </span>
@@ -647,7 +676,7 @@ export default function RequestMedicalStaffPage() {
                 {/* 9. Requirements (Figma 440:3528 & 421:6082) */}
                 <div className={styles.formField}>
                   <label className={styles.formLabel}>
-                    Requirements
+                    Requirements *
                     <span style={{ fontSize: "12px", color: "#64748b", fontWeight: 400, marginLeft: "8px" }}>
                       (Enter one requirement per line)
                     </span>
@@ -664,7 +693,7 @@ export default function RequestMedicalStaffPage() {
                 {/* 10. Benefits & Perks (Figma 440:3528 & 421:6082) */}
                 <div className={styles.formField}>
                   <label className={styles.formLabel}>
-                    Benefits & Perks
+                    Benefits & Perks *
                     <span style={{ fontSize: "12px", color: "#64748b", fontWeight: 400, marginLeft: "8px" }}>
                       (Enter one benefit per line)
                     </span>

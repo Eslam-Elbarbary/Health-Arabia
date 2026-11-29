@@ -113,8 +113,8 @@ export function OverviewPage() {
   const funnelRows = [
     { key: "applied", label: tr("Applications received"), value: funnel.applied },
     { key: "hireRequested", label: tr("A facility asked to hire"), value: funnel.hireRequested },
-    { key: "consentGranted", label: tr("Doctor agreed to share their identity"), value: funnel.consentGranted },
-    { key: "identityReleased", label: tr("Identity released by you"), value: funnel.identityReleased },
+    { key: "identityReleased", label: tr("Identity disclosed by you"), value: funnel.identityReleased },
+    { key: "offered", label: tr("The hospital made an offer"), value: funnel.offered },
     { key: "hired", label: tr("Hired"), value: funnel.hired },
   ];
   const appRows = Object.entries(o.applications.byStatus)
@@ -203,7 +203,7 @@ export function OverviewPage() {
           </div>
           <div className="ovPanel">
             <h3 className="ovPanelTitle">{tr("Hire requests by status")}</h3>
-            <p className="ovPanelNote">{o.hireRequests.releasesAwaitingConsent} {tr("waiting for a doctor to respond.")}</p>
+            <p className="ovPanelNote">{o.hireRequests.offersAwaitingCandidate} {tr("offers waiting for the candidate's answer.")}</p>
             {hireRows.length === 0 ? <p className="emptyStateSubtitle">{tr("No hire requests yet.")}</p> : <BarList rows={hireRows} onRow={(k) => navigate(`/hire-requests?status=${k}`)} />}
           </div>
           <div className="ovPanel">
