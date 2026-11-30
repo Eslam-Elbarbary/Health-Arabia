@@ -21,3 +21,6 @@ Thumbs.db
 graphify-out/
 
 .superpowers/
+
+.vercel
+.env*
